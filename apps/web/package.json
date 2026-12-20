@@ -11,7 +11,7 @@
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
-    "@sentry/react": "^11.6.0",
+    "@sentry/react": "^11.28.0",
     "@tanstack/react-router": "1.168.23",
     "@teacher-exam/shared": "workspace:*",
     "@teacher-exam/ui": "workspace:*",
