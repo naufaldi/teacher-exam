@@ -1,15 +1,17 @@
-import { pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core"
+import { sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { createdAtMs, idText, timestampMs } from "./columns"
+import { jobStatusEnum } from "./enums"
 import { pdfUploads } from "./pdf-uploads"
 
-export const jobStatusEnum = pgEnum("job_status", ["queued", "running", "completed", "failed"])
+export { jobStatusEnum }
 
-export const ingestJobs = pgTable("ingest_jobs", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  pdfUploadId: uuid("pdf_upload_id").notNull()
+export const ingestJobs = sqliteTable("ingest_jobs", {
+  id: idText(),
+  pdfUploadId: text("pdf_upload_id").notNull()
     .references(() => pdfUploads.id, { onDelete: "cascade" }),
   status: jobStatusEnum("status").default("queued").notNull(),
   error: text("error"),
-  startedAt: timestamp("started_at", { withTimezone: true }),
-  finishedAt: timestamp("finished_at", { withTimezone: true }),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
+  startedAt: timestampMs("started_at"),
+  finishedAt: timestampMs("finished_at"),
+  createdAt: createdAtMs()
 })

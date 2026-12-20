@@ -6,19 +6,24 @@
   "main": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./schema": "./src/schema/index.ts"
+    "./schema": "./src/schema/index.ts",
+    "./sqlite-path": "./src/sqlite-path.ts",
+    "./apply-sqlite-migrations": "./src/apply-sqlite-migrations.ts"
   },
   "scripts": {
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "node --import tsx/esm src/migrate-cli.ts",
     "db:studio": "drizzle-kit studio",
     "test": "vitest run"
   },
   "dependencies": {
+    "better-sqlite3": "^13.2.0",
     "drizzle-orm": "^0.45.4"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^25.6.0",
+    "tsx": "^4.23.16",
     "drizzle-kit": "^0.31.11",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12"

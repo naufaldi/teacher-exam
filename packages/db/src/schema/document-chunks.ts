@@ -1,13 +1,15 @@
-import { jsonb, pgEnum, pgTable, real, text, timestamp, uuid } from "drizzle-orm/pg-core"
+import { sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { createdAtMs, idText, jsonText } from "./columns"
+import { chunkSourceEnum } from "./enums"
 
-export const chunkSourceEnum = pgEnum("chunk_source", ["corpus", "teacher_pdf"])
+export { chunkSourceEnum }
 
-export const documentChunks = pgTable("document_chunks", {
-  id: uuid("id").primaryKey().defaultRandom(),
+export const documentChunks = sqliteTable("document_chunks", {
+  id: idText(),
   docId: text("doc_id").notNull(),
   source: chunkSourceEnum("source").notNull(),
   content: text("content").notNull(),
-  metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}).notNull(),
-  embedding: real("embedding").array(),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
+  metadata: jsonText<Record<string, unknown>>("metadata").default({}).notNull(),
+  embedding: jsonText<Array<number>>("embedding"),
+  createdAt: createdAtMs()
 })

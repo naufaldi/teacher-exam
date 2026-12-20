@@ -3,7 +3,7 @@ import { vi } from "vitest"
 import { db } from "@teacher-exam/db"
 import { initAuth } from "./src/lib/auth.js"
 
-process.env["DATABASE_URL"] ??= "postgres://test:test@127.0.0.1:5432/test"
+process.env["DATABASE_URL"] ??= "file:./.tmp-vitest.sqlite"
 process.env["SESSION_SECRET"] ??= "vitest-session-secret-minimum-32-characters"
 process.env["GOOGLE_CLIENT_ID"] ??= "vitest-google-client-id"
 process.env["GOOGLE_CLIENT_SECRET"] ??= "vitest-google-client-secret"

@@ -1,4 +1,5 @@
 export * from "./classes"
+export * from "./columns"
 export * from "./document-chunks"
 export * from "./enums"
 export * from "./exam-templates"

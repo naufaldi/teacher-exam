@@ -1,17 +1,18 @@
-import { integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core"
+import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { createdAtMs, idText, jsonText, timestampMs } from "./columns"
 import { exams } from "./exams"
 import { jobStatusEnum } from "./ingest-jobs"
 
-export const generationJobs = pgTable("generation_jobs", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  examId: uuid("exam_id").notNull()
+export const generationJobs = sqliteTable("generation_jobs", {
+  id: idText(),
+  examId: text("exam_id").notNull()
     .references(() => exams.id, { onDelete: "cascade" }),
   status: jobStatusEnum("status").default("queued").notNull(),
   questionsTarget: integer("questions_target").notNull(),
   questionsDone: integer("questions_done").default(0).notNull(),
-  inputJson: jsonb("input_json").$type<Record<string, unknown>>(),
+  inputJson: jsonText<Record<string, unknown>>("input_json"),
   error: text("error"),
-  startedAt: timestamp("started_at", { withTimezone: true }),
-  finishedAt: timestamp("finished_at", { withTimezone: true }),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
+  startedAt: timestampMs("started_at"),
+  finishedAt: timestampMs("finished_at"),
+  createdAt: createdAtMs()
 })

@@ -1,11 +1,12 @@
-import { index, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core"
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { createdAtMs, idText, updatedAtMs } from "./columns"
 import { examSubjectEnum } from "./enums"
 import { user } from "./users"
 
-export const classes = pgTable(
+export const classes = sqliteTable(
   "classes",
   {
-    id: uuid("id").primaryKey().defaultRandom(),
+    id: idText(),
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -19,22 +20,22 @@ export const classes = pgTable(
     defaultDurationMinutes: integer("default_duration_minutes"),
     defaultInstructions: text("default_instructions"),
     semester: text("semester"),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
+    createdAt: createdAtMs(),
+    updatedAt: updatedAtMs()
   },
   (t) => [index("classes_user_id_idx").on(t.userId)]
 )
 
-export const students = pgTable(
+export const students = sqliteTable(
   "students",
   {
-    id: uuid("id").primaryKey().defaultRandom(),
-    classId: uuid("class_id")
+    id: idText(),
+    classId: text("class_id")
       .notNull()
       .references(() => classes.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     identifier: text("identifier"),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
+    createdAt: createdAtMs()
   },
   (t) => [index("students_class_id_idx").on(t.classId)]
 )

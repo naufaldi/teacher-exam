@@ -31,12 +31,11 @@ if (!process.env["DATABASE_URL"]) {
   loadRootEnvFile()
 }
 
-const DATABASE_URL = process.env["DATABASE_URL"]
-if (!DATABASE_URL) throw new Error("DATABASE_URL is not set")
+const DATABASE_URL = process.env["DATABASE_URL"] ?? "file:../../data/teacher-exam.sqlite"
 
 export default {
   schema: "./src/schema/index.ts",
   out: "./src/migrations",
-  dialect: "postgresql",
+  dialect: "sqlite",
   dbCredentials: { url: DATABASE_URL }
 } satisfies Config

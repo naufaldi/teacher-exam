@@ -1,30 +1,34 @@
-import { pgEnum } from "drizzle-orm/pg-core"
+import { text } from "drizzle-orm/sqlite-core"
 
-export const examSubjectEnum = pgEnum("exam_subject", [
+export const examSubjects = [
   "bahasa_indonesia",
   "pendidikan_pancasila",
   "ipas",
   "bahasa_inggris",
   "matematika"
-])
-export const examDifficultyEnum = pgEnum("exam_difficulty", [
-  "mudah",
-  "sedang",
-  "sulit",
-  "campuran"
-])
-export const reviewModeEnum = pgEnum("review_mode", ["fast", "slow"])
-export const examStatusEnum = pgEnum("exam_status", ["draft", "final"])
-export const pdfUploadStatusEnum = pgEnum("pdf_upload_status", [
-  "uploaded",
-  "processing",
-  "ready",
-  "failed"
-])
-export const sourceModeEnum = pgEnum("source_mode", ["default", "pdf_guru", "combine"])
-export const questionStatusEnum = pgEnum("question_status", [
-  "pending",
-  "accepted",
-  "rejected"
-])
-export const answerEnum = pgEnum("answer", ["a", "b", "c", "d"])
+] as const
+
+export const examDifficulties = ["mudah", "sedang", "sulit", "campuran"] as const
+export const reviewModes = ["fast", "slow"] as const
+export const examStatuses = ["draft", "final"] as const
+export const pdfUploadStatuses = ["uploaded", "processing", "ready", "failed"] as const
+export const sourceModes = ["default", "pdf_guru", "combine"] as const
+export const questionStatuses = ["pending", "accepted", "rejected"] as const
+export const answers = ["a", "b", "c", "d"] as const
+export const examSessionStatuses = ["scheduled", "open", "closed"] as const
+export const gradedStatuses = ["auto", "manual", "pending"] as const
+export const jobStatuses = ["queued", "running", "completed", "failed"] as const
+export const chunkSources = ["corpus", "teacher_pdf"] as const
+
+export const examSubjectEnum = (name: string) => text(name, { enum: examSubjects })
+export const examDifficultyEnum = (name: string) => text(name, { enum: examDifficulties })
+export const reviewModeEnum = (name: string) => text(name, { enum: reviewModes })
+export const examStatusEnum = (name: string) => text(name, { enum: examStatuses })
+export const pdfUploadStatusEnum = (name: string) => text(name, { enum: pdfUploadStatuses })
+export const sourceModeEnum = (name: string) => text(name, { enum: sourceModes })
+export const questionStatusEnum = (name: string) => text(name, { enum: questionStatuses })
+export const answerEnum = (name: string) => text(name, { enum: answers })
+export const examSessionStatusEnum = (name: string) => text(name, { enum: examSessionStatuses })
+export const gradedStatusEnum = (name: string) => text(name, { enum: gradedStatuses })
+export const jobStatusEnum = (name: string) => text(name, { enum: jobStatuses })
+export const chunkSourceEnum = (name: string) => text(name, { enum: chunkSources })

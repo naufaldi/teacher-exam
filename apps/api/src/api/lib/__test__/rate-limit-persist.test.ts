@@ -1,5 +1,8 @@
+import { applySqliteMigrations } from "@teacher-exam/db/apply-sqlite-migrations"
 import { Effect } from "effect"
-import { existsSync, readFileSync } from "node:fs"
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import {
   AI_GENERATE_RATE_WINDOWS,
@@ -7,22 +10,6 @@ import {
   createRateLimitChecker,
   takePersistedRateLimitHit
 } from "../rate-limit-core"
-
-function useRepoDatabaseUrl(): void {
-  const envUrl = new URL("../../../../../../.env", import.meta.url)
-  if (!existsSync(envUrl)) {
-    if (process.env["DATABASE_URL"]) return
-    throw new Error("DATABASE_URL is missing")
-  }
-  const envText = readFileSync(envUrl, "utf8")
-  for (const line of envText.split("\n")) {
-    const trimmed = line.trim()
-    if (!trimmed.startsWith("DATABASE_URL=")) continue
-    process.env["DATABASE_URL"] = trimmed.slice("DATABASE_URL=".length)
-    return
-  }
-  throw new Error("DATABASE_URL is missing from the repo env file")
-}
 
 describe("AI day window", () => {
   it("returns the rate-limit error on the 31st hit in a day", () => {
@@ -38,8 +25,10 @@ describe("AI day window", () => {
 })
 
 describe("persisted rate limit counters", () => {
-  beforeAll(() => {
-    useRepoDatabaseUrl()
+  beforeAll(async () => {
+    const dir = mkdtempSync(join(tmpdir(), "teacher-exam-rate-limit-"))
+    process.env["DATABASE_URL"] = join(dir, "rate-limit.sqlite")
+    await applySqliteMigrations(process.env["DATABASE_URL"])
   })
 
   afterAll(async () => {

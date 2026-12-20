@@ -28,7 +28,7 @@ export function withDbSpan<A, E, R>(
   name: string,
   effect: Effect.Effect<A, E, R>
 ): Effect.Effect<A, E, R> {
-  return Effect.withSpan(name, { attributes: { "db.system": "postgresql" } })(effect)
+  return Effect.withSpan(name, { attributes: { "db.system": "sqlite" } })(effect)
 }
 
 export function withAiSpan<A, E, R>(

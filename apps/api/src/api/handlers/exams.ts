@@ -42,7 +42,7 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
             db
               .select({
                 examId: questions.examId,
-                questionCount: sql<number>`count(*)::int`
+                questionCount: sql<number>`count(*)`
               })
               .from(questions)
               .where(and(inArray(questions.examId, examIds), eq(questions.status, "accepted")))

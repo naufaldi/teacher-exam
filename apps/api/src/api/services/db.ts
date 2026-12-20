@@ -1,26 +1,26 @@
-import * as PgDrizzle from "@effect/sql-drizzle/Pg"
+import * as SqliteDrizzle from "@effect/sql-drizzle/Sqlite"
 import * as schema from "@teacher-exam/db/schema"
-import type { PgRemoteDatabase } from "drizzle-orm/pg-proxy"
+import type { SqliteRemoteDatabase } from "drizzle-orm/sqlite-proxy"
 import { Context, Effect, Layer } from "effect"
 import { AppConfigLive } from "./app-config"
-import { PgClientLive } from "./pg-client"
+import { SqliteClientLive } from "./sqlite-client"
 
-export type AppDb = PgRemoteDatabase<typeof schema>
+export type AppDb = SqliteRemoteDatabase<typeof schema>
 
 export class DbClient extends Context.Tag("DbClient")<DbClient, AppDb>() {}
 
-const PgDrizzleLayer = Layer.effect(
+const SqliteDrizzleLayer = Layer.effect(
   DbClient,
   Effect.map(
-    PgDrizzle.makeWithConfig(
-      { schema: schema as Record<string, unknown> } as Parameters<typeof PgDrizzle.makeWithConfig>[0]
+    SqliteDrizzle.makeWithConfig(
+      { schema: schema as Record<string, unknown> } as Parameters<typeof SqliteDrizzle.makeWithConfig>[0]
     ),
     (db) => db as unknown as AppDb
   )
 )
 
-export const DbLayer = PgDrizzleLayer.pipe(
-  Layer.provideMerge(PgClientLive),
+export const DbLayer = SqliteDrizzleLayer.pipe(
+  Layer.provideMerge(SqliteClientLive),
   Layer.provide(AppConfigLive),
   Layer.orDie
 )
