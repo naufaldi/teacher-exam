@@ -1,14 +1,7 @@
-type D1PreparedStatement = {
-  first: <T = unknown>() => Promise<T | null>
-}
+import type { WorkerBindings } from "./worker-env"
+import { handleWorkerRequest, runWorkerJobs } from "./worker-runtime"
 
-type D1Database = {
-  prepare: (query: string) => D1PreparedStatement
-}
-
-export type WorkerEnv = {
-  readonly DB: D1Database
-}
+export type WorkerEnv = WorkerBindings
 
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
@@ -21,13 +14,13 @@ export default {
         timestamp: new Date().toISOString()
       })
     }
+    if (url.pathname.startsWith("/api/")) {
+      return handleWorkerRequest(request, env)
+    }
+    return Response.json({ error: "Not found" }, { status: 404 })
+  },
 
-    return Response.json(
-      {
-        error: "Cloudflare Worker API adapter is not fully wired yet",
-        hint: "Local Node API uses SQLite via DATABASE_URL. D1 is bound for deploy prep only."
-      },
-      { status: 501 }
-    )
+  async scheduled(_controller: unknown, env: WorkerEnv): Promise<void> {
+    await runWorkerJobs(env)
   }
 }

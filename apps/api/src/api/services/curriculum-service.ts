@@ -1,8 +1,8 @@
-import * as FileSystem from "@effect/platform/FileSystem"
 import type { CurriculumBabTopic, ExamSubject } from "@teacher-exam/shared"
 import { Context, Data, Effect, Layer, Ref } from "effect"
 import { listBabTopicsFromCorpusText } from "../../curriculum/bab-topics.js"
-import { curriculumMdPath, getCurriculumFallback, SUBJECT_SLUG } from "../../lib/curriculum"
+import { CURRICULUM_CORPUS } from "../../curriculum/corpus.js"
+import { curriculumMdFilename, getCurriculumFallback, SUBJECT_SLUG } from "../../lib/curriculum"
 import { logWarn } from "../../lib/server-log"
 
 export class CurriculumReadError extends Data.TaggedError("CurriculumReadError")<{
@@ -27,29 +27,23 @@ export class CurriculumService extends Context.Tag("CurriculumService")<
 >() {}
 
 function loadCurriculumText(
-  fs: FileSystem.FileSystem,
   subject: ExamSubject,
   grade: number
 ): Effect.Effect<string, CurriculumReadError> {
-  return Effect.gen(function*() {
-    const path = curriculumMdPath(subject, grade)
-    const result = yield* Effect.either(fs.readFileString(path, "utf8"))
-    if (result._tag === "Right") {
-      return result.right
+  return Effect.sync(() => {
+    const filename = curriculumMdFilename(subject, grade)
+    const bundled = CURRICULUM_CORPUS[filename]
+    if (bundled !== undefined && bundled.length > 0) {
+      return bundled
     }
-    const err = result.left
-    if (err._tag === "SystemError" && err.reason === "NotFound") {
-      logWarn(`[curriculum] missing ${path} — using PRD §8 fallback`)
-      return getCurriculumFallback(subject)
-    }
-    return yield* Effect.fail(new CurriculumReadError({ cause: err }))
+    logWarn(`[curriculum] missing ${filename} — using PRD §8 fallback`)
+    return getCurriculumFallback(subject)
   })
 }
 
 export const CurriculumServiceLive = Layer.effect(
   CurriculumService,
   Effect.gen(function*() {
-    const fs = yield* FileSystem.FileSystem
     const cacheRef = yield* Ref.make(new Map<string, string>())
 
     const getText = (
@@ -63,7 +57,7 @@ export const CurriculumServiceLive = Layer.effect(
         if (cached !== undefined) {
           return cached
         }
-        const text = yield* loadCurriculumText(fs, subject, grade)
+        const text = yield* loadCurriculumText(subject, grade)
         yield* Ref.update(cacheRef, (current) => {
           const next = new Map(current)
           next.set(key, text)

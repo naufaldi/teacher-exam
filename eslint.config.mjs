@@ -26,7 +26,8 @@ export default [
       "**/routeTree.gen.ts",
       "**/.test-proof/**",
       "**/*.md",
-      "**/.pnpmfile.cjs"
+      "**/.pnpmfile.cjs",
+      "**/curriculum/corpus-data.ts"
     ]
   },
   ...compat.extends(

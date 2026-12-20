@@ -104,7 +104,21 @@ export function persistedRateLimitsEnabled(): boolean {
   return process.env["VITEST"] !== "true"
 }
 
+type D1RateLimit = {
+  prepare: (query: string) => {
+    bind: (...params: Array<unknown>) => {
+      run: () => Promise<unknown>
+      first: <T = unknown>() => Promise<T | null>
+    }
+  }
+}
+
 let sqlite: Database.Database | undefined
+let d1: D1RateLimit | undefined
+
+export function setRateLimitD1(binding: D1RateLimit | undefined): void {
+  d1 = binding
+}
 
 function rateLimitDb(): Database.Database {
   if (sqlite !== undefined) return sqlite
@@ -163,6 +177,22 @@ async function writePersistedHit(
   if (windows.length === 0) {
     throw new Error("takePersistedRateLimitHit requires at least one window")
   }
+  if (d1 !== undefined) {
+    await d1.prepare(
+      `INSERT INTO rate_limit_counters (bucket_key, hits)
+       VALUES (?, '{}')
+       ON CONFLICT (bucket_key) DO NOTHING`
+    ).bind(key).run()
+    const selected = await d1.prepare(
+      "SELECT hits FROM rate_limit_counters WHERE bucket_key = ?"
+    ).bind(key).first<{ hits: unknown }>()
+    const decision = decideRateLimit(seriesFromStoredHits(selected?.hits, windows), windows, nowMs)
+    await d1.prepare(
+      "UPDATE rate_limit_counters SET hits = ?, updated_at = ? WHERE bucket_key = ?"
+    ).bind(hitsPayload(decision.next, windows), Date.now(), key).run()
+    return decision.result
+  }
+
   const db = rateLimitDb()
   const write = db.transaction(() => {
     db.prepare(

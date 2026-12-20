@@ -4,10 +4,13 @@ This branch prepares Teacher Exam for Cloudflare. It does **not** deploy, and it
 
 ## What is ready
 
-- App schema and Drizzle runtime use SQLite instead of Postgres.
+- App schema and Drizzle runtime use SQLite locally and D1 on the Worker.
 - Local/dev/CI persist to a SQLite file (`DATABASE_URL=file:./data/teacher-exam.sqlite`).
-- `wrangler.jsonc` declares a Worker, static web assets, and a D1 binding named `DB`.
-- D1 migrations reuse `packages/db/src/migrations`.
+- `wrangler.jsonc` declares a Worker, static web assets, D1 `DB`, Browser Run `BROWSER`, and a one-minute cron.
+- The Worker `fetch` handler serves `/api/health`, better-auth `/api/auth/*`, and the Effect HttpApi.
+- Curriculum markdown is bundled, so Worker reads do not use the Node filesystem.
+- PDF export uses Cloudflare Browser Run when the `BROWSER` binding is present. Local Node still uses Playwright.
+- Queued ingest/generation jobs run from the Worker `scheduled` handler instead of `setInterval`.
 
 ## Local SQLite
 
@@ -30,9 +33,10 @@ pnpm exec wrangler dev
 
 Replace the placeholder `database_id` in `wrangler.jsonc` after `wrangler d1 create teacher-exam`. Do not put secrets in wrangler config; use Wrangler secrets.
 
-## Still required before a real Cloudflare cutover
+## Still limited on Cloudflare
 
-- Port the Effect HttpApi Node server, better-auth cookies, and session bootstrap onto the Worker `fetch` handler.
-- Replace Playwright Chromium PDF export with a Worker-compatible renderer.
-- Move curriculum filesystem reads and background poll workers off Node process APIs.
-- Point production traffic at Workers/D1 only after those runtime gaps are closed.
+- D1 has no interactive SQL transactions. Multi-statement writes that used `withTransaction` run sequentially.
+- Worker object storage is in-memory unless a durable R2 binding is added later.
+- Playwright remains the local Node PDF renderer; Cloudflare PDF needs the Browser Run binding at runtime.
+- Sentry Node and OpenTelemetry Node SDK stay on the Node server path.
+- Creating the real D1/R2 resources and deploying are out of scope for this branch.
