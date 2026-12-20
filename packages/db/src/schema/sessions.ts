@@ -1,30 +1,28 @@
-import { index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core"
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
 import { classes, students } from "./classes"
+import { createdAtMs, idText, jsonText, timestampMs, updatedAtMs } from "./columns"
+import { examSessionStatusEnum } from "./enums"
 import { exams } from "./exams"
 
-export const examSessionStatusEnum = pgEnum("exam_session_status", [
-  "scheduled",
-  "open",
-  "closed"
-])
+export { examSessionStatusEnum }
 
-export const examSessions = pgTable(
+export const examSessions = sqliteTable(
   "exam_sessions",
   {
-    id: uuid("id").primaryKey().defaultRandom(),
-    examId: uuid("exam_id")
+    id: idText(),
+    examId: text("exam_id")
       .notNull()
       .references(() => exams.id, { onDelete: "cascade" }),
-    classId: uuid("class_id")
+    classId: text("class_id")
       .notNull()
       .references(() => classes.id, { onDelete: "cascade" }),
     sessionCode: text("session_code").notNull(),
-    opensAt: timestamp("opens_at", { withTimezone: true }).notNull(),
-    closesAt: timestamp("closes_at", { withTimezone: true }).notNull(),
+    opensAt: timestampMs("opens_at").notNull(),
+    closesAt: timestampMs("closes_at").notNull(),
     durationMinutes: integer("duration_minutes"),
     status: examSessionStatusEnum("status").notNull().default("scheduled"),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
+    createdAt: createdAtMs(),
+    updatedAt: updatedAtMs()
   },
   (t) => [
     index("exam_sessions_exam_id_idx").on(t.examId),
@@ -33,20 +31,20 @@ export const examSessions = pgTable(
   ]
 )
 
-export const sessionStudents = pgTable(
+export const sessionStudents = sqliteTable(
   "session_students",
   {
-    id: uuid("id").primaryKey().defaultRandom(),
-    sessionId: uuid("session_id")
+    id: idText(),
+    sessionId: text("session_id")
       .notNull()
       .references(() => examSessions.id, { onDelete: "cascade" }),
-    studentId: uuid("student_id").references(() => students.id, { onDelete: "cascade" }),
+    studentId: text("student_id").references(() => students.id, { onDelete: "cascade" }),
     studentName: text("student_name").notNull(),
     identifier: text("identifier"),
     token: text("token").notNull(),
-    joinedAt: timestamp("joined_at", { withTimezone: true }).defaultNow().notNull(),
-    submittedAt: timestamp("submitted_at", { withTimezone: true }),
-    answers: jsonb("answers")
+    joinedAt: createdAtMs("joined_at"),
+    submittedAt: timestampMs("submitted_at"),
+    answers: jsonText<unknown>("answers")
   },
   (t) => [
     index("session_students_session_id_idx").on(t.sessionId),

@@ -1,53 +1,27 @@
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, test } from "vitest"
 
-describe("question shape repair migration", () => {
-  test("adds missing type and payload columns idempotently", () => {
-    const sql = readFileSync(
-      join(process.cwd(), "src/migrations/0003_repair_question_shape_columns.sql"),
-      "utf8"
-    )
+const migrationsDir = join(process.cwd(), "src/migrations")
 
-    expect(sql).toContain("ADD COLUMN IF NOT EXISTS \"type\"")
-    expect(sql).toContain("ADD COLUMN IF NOT EXISTS \"payload\"")
-    expect(sql).toContain("ALTER COLUMN \"option_a\" DROP NOT NULL")
-    expect(sql).toContain("ALTER COLUMN \"correct_answer\" DROP NOT NULL")
-  })
-})
+describe("SQLite baseline migration", () => {
+  test("ships a SQLite journal and baseline SQL", () => {
+    const journal = JSON.parse(readFileSync(join(migrationsDir, "meta/_journal.json"), "utf8")) as {
+      dialect: string
+      entries: Array<{ tag: string }>
+    }
+    expect(journal.dialect).toBe("sqlite")
+    expect(journal.entries.length).toBeGreaterThan(0)
 
-describe("subject enum phase 1 migration", () => {
-  test("appends IPAS and Bahasa Inggris enum values", () => {
-    const sql = readFileSync(
-      join(process.cwd(), "src/migrations/0005_brown_chronomancer.sql"),
-      "utf8"
-    )
+    const sqlFiles = readdirSync(migrationsDir).filter((name) => name.endsWith(".sql"))
+    expect(sqlFiles.length).toBeGreaterThan(0)
 
-    expect(sql).toContain("ADD VALUE 'ipas'")
-    expect(sql).toContain("ADD VALUE 'bahasa_inggris'")
-  })
-})
-
-describe("subject enum matematika migration", () => {
-  test("appends Matematika enum value idempotently", () => {
-    const sql = readFileSync(
-      join(process.cwd(), "src/migrations/0007_add_matematika_subject.sql"),
-      "utf8"
-    )
-
-    expect(sql).toContain(
-      "ALTER TYPE \"public\".\"exam_subject\" ADD VALUE IF NOT EXISTS 'matematika'"
-    )
-  })
-})
-
-describe("drop bank_questions migration", () => {
-  test("drops bank_questions table", () => {
-    const sql = readFileSync(
-      join(process.cwd(), "src/migrations/0015_drop_bank_questions.sql"),
-      "utf8"
-    )
-
-    expect(sql).toContain("DROP TABLE IF EXISTS \"bank_questions\"")
+    const baseline = readFileSync(join(migrationsDir, sqlFiles[0]!), "utf8")
+    expect(baseline).toContain("CREATE TABLE `user`")
+    expect(baseline).toContain("CREATE TABLE `exams`")
+    expect(baseline).toContain("CREATE TABLE `rate_limit_counters`")
+    expect(baseline).not.toContain("CREATE TYPE")
+    expect(baseline).not.toContain("jsonb")
+    expect(baseline).not.toContain("gen_random_uuid")
   })
 })

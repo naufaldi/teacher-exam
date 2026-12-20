@@ -1,5 +1,6 @@
 import { type ExamWithQuestions, type ExportOptions, type PublicExamWithQuestions } from "@teacher-exam/shared"
 import { Context, Data, Effect, Layer } from "effect"
+import { getWorkerBrowserRun, renderPdfWithBrowserRun } from "./export-browser-run.js"
 import { isAllowedExportResourceUrl, MAX_CONCURRENT_PDF_RENDERS } from "./export-chromium-guard.js"
 import { renderExamDocx } from "./export-docx.js"
 import { renderExamHtml } from "./export-render.js"
@@ -99,6 +100,13 @@ export const ExportServiceLive = Layer.effect(
       pdfSlots.withPermits(1)(
         Effect.gen(function*() {
           const html = renderExamHtml(exam, opts.variant)
+          const browserRun = getWorkerBrowserRun()
+          if (browserRun !== undefined) {
+            return yield* Effect.tryPromise({
+              try: () => renderPdfWithBrowserRun(browserRun, html),
+              catch: (e) => new ExportError({ reason: "Failed to render PDF with Browser Run", cause: e })
+            })
+          }
           const browser = yield* getBrowser()
           const page = yield* Effect.tryPromise({
             try: () => browser.newPage(),

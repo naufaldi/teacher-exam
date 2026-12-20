@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, cursor/security-fixes-3603]
   push:
     branches: [main]
   workflow_call:
@@ -22,20 +22,6 @@ env:
 jobs:
   quality:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: school_exam
-          POSTGRES_PASSWORD: ci_test_password
-          POSTGRES_DB: school_exam
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U school_exam"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - uses: actions/checkout@v4
 
@@ -68,7 +54,7 @@ jobs:
 
       - name: Apply migrations
         env:
-          DATABASE_URL: postgresql://school_exam:ci_test_password@localhost:5432/school_exam
+          DATABASE_URL: file:./data/ci-teacher-exam.sqlite
         run: pnpm --filter @teacher-exam/db db:migrate
 
       - name: Bab manifest matches corpus files
@@ -76,25 +62,11 @@ jobs:
 
       - name: API test
         env:
-          DATABASE_URL: postgresql://school_exam:ci_test_password@localhost:5432/school_exam
+          DATABASE_URL: file:./data/ci-teacher-exam.sqlite
         run: pnpm --filter @teacher-exam/api test
 
   db-migrate:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: school_exam
-          POSTGRES_PASSWORD: ci_test_password
-          POSTGRES_DB: school_exam
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U school_exam"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - uses: actions/checkout@v4
 
@@ -115,7 +87,7 @@ jobs:
 
       - name: Apply migrations on empty database
         env:
-          DATABASE_URL: postgresql://school_exam:ci_test_password@localhost:5432/school_exam
+          DATABASE_URL: file:./data/ci-teacher-exam.sqlite
         run: pnpm --filter @teacher-exam/db db:migrate
 
   web:

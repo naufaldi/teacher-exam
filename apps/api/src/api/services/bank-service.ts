@@ -87,7 +87,9 @@ function appendSheetBrowseFilters(
     conditions.push(eq(exams.difficulty, query.difficulty))
   }
   if (query.topic) {
-    conditions.push(sql`${exams.topics} @> ${JSON.stringify([query.topic])}::jsonb`)
+    conditions.push(
+      sql`EXISTS (SELECT 1 FROM json_each(${exams.topics}) WHERE json_each.value = ${query.topic})`
+    )
   }
   if (query.search) {
     const searchTerm = `%${query.search.toLowerCase()}%`
@@ -171,7 +173,7 @@ export const BankServiceLive = Layer.effect(
           db
             .select({
               examId: questions.examId,
-              questionCount: sql<number>`count(*)::int`
+              questionCount: sql<number>`count(*)`
             })
             .from(questions)
             .where(and(inArray(questions.examId, [...examIds]), eq(questions.status, "accepted")))
@@ -200,7 +202,7 @@ export const BankServiceLive = Layer.effect(
 
         const countRows = yield* runDb(
           db
-            .select({ count: sql<number>`count(*)::int` })
+            .select({ count: sql<number>`count(*)` })
             .from(exams)
             .where(whereClause!)
         )
@@ -257,7 +259,7 @@ export const BankServiceLive = Layer.effect(
 
         const countRows = yield* runDb(
           db
-            .select({ count: sql<number>`count(*)::int` })
+            .select({ count: sql<number>`count(*)` })
             .from(exams)
             .innerJoin(user, eq(exams.userId, user.id))
             .where(whereClause!)

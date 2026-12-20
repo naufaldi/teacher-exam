@@ -1,10 +1,11 @@
-import { boolean, integer, jsonb, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core"
+import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { boolInt, createdAtMs, idText, jsonText, timestampMs, updatedAtMs } from "./columns"
 import { examDifficultyEnum, examStatusEnum, examSubjectEnum, reviewModeEnum, sourceModeEnum } from "./enums"
 import { pdfUploads } from "./pdf-uploads"
 import { user } from "./users"
 
-export const exams = pgTable("exams", {
-  id: uuid("id").primaryKey().defaultRandom(),
+export const exams = sqliteTable("exams", {
+  id: idText(),
   userId: text("user_id").notNull()
     .references(() => user.id, { onDelete: "cascade" }),
   title: text("title").notNull(),
@@ -12,7 +13,7 @@ export const exams = pgTable("exams", {
   subjectLabel: text("subject_label"),
   grade: integer("grade").notNull(),
   difficulty: examDifficultyEnum("difficulty").notNull(),
-  topics: jsonb("topics").$type<Array<string>>().notNull().default([]),
+  topics: jsonText<Array<string>>("topics").notNull().default([]),
   reviewMode: reviewModeEnum("review_mode").default("fast").notNull(),
   status: examStatusEnum("status").default("draft").notNull(),
   schoolName: text("school_name"),
@@ -24,14 +25,14 @@ export const exams = pgTable("exams", {
   semester: text("semester"),
   classContext: text("class_context"),
   sourceMode: sourceModeEnum("source_mode").default("default").notNull(),
-  pdfUploadId: uuid("pdf_upload_id")
+  pdfUploadId: text("pdf_upload_id")
     .references(() => pdfUploads.id, { onDelete: "set null" }),
   freeTopic: text("free_topic"),
   discussionMd: text("discussion_md"),
-  isPublic: boolean("is_public").default(false).notNull(),
+  isPublic: boolInt("is_public").default(false).notNull(),
   publicShareSlug: text("public_share_slug").unique(),
-  publishedAt: timestamp("published_at", { withTimezone: true }),
-  bankedAt: timestamp("banked_at", { withTimezone: true }),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
+  publishedAt: timestampMs("published_at"),
+  bankedAt: timestampMs("banked_at"),
+  createdAt: createdAtMs(),
+  updatedAt: updatedAtMs()
 })

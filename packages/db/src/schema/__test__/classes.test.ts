@@ -45,24 +45,24 @@ describe("students table schema", () => {
   })
 })
 
-describe("classes + students migration", () => {
+describe("classes + students SQLite migration", () => {
   const sql = readFileSync(
-    join(process.cwd(), "src/migrations/0010_add_classes_students.sql"),
+    join(process.cwd(), "src/migrations/0000_sqlite_baseline.sql"),
     "utf8"
   )
 
   test("creates classes table", () => {
-    expect(sql).toContain("CREATE TABLE \"classes\"")
-    expect(sql).toContain("\"user_id\" text NOT NULL")
-    expect(sql).toContain("\"name\" text NOT NULL")
-    expect(sql).toContain("\"grade\" integer")
+    expect(sql).toContain("CREATE TABLE `classes`")
+    expect(sql).toContain("`user_id` text NOT NULL")
+    expect(sql).toContain("`name` text NOT NULL")
+    expect(sql).toContain("`grade` integer")
   })
 
   test("creates students table", () => {
-    expect(sql).toContain("CREATE TABLE \"students\"")
-    expect(sql).toContain("\"class_id\" uuid NOT NULL")
-    expect(sql).toContain("\"name\" text NOT NULL")
-    expect(sql).toContain("\"identifier\" text")
+    expect(sql).toContain("CREATE TABLE `students`")
+    expect(sql).toContain("`class_id` text NOT NULL")
+    expect(sql).toContain("`name` text NOT NULL")
+    expect(sql).toContain("`identifier` text")
   })
 
   test("creates the two indexes", () => {
@@ -71,35 +71,17 @@ describe("classes + students migration", () => {
   })
 
   test("adds foreign key constraints", () => {
-    expect(sql).toContain("classes_user_id_user_id_fk")
-    expect(sql).toContain("students_class_id_classes_id_fk")
+    expect(sql).toContain("FOREIGN KEY (`user_id`) REFERENCES `user`(`id`)")
+    expect(sql).toContain("FOREIGN KEY (`class_id`) REFERENCES `classes`(`id`)")
   })
-})
 
-describe("class sheet defaults migration", () => {
-  const sql = readFileSync(
-    join(process.cwd(), "src/migrations/0019_add_class_sheet_defaults.sql"),
-    "utf8"
-  )
-
-  test("adds reusable worksheet metadata columns", () => {
-    expect(sql).toContain("ALTER TABLE \"classes\" ADD COLUMN \"school_name\" text")
-    expect(sql).toContain("ALTER TABLE \"classes\" ADD COLUMN \"academic_year\" text")
-    expect(sql).toContain("ALTER TABLE \"classes\" ADD COLUMN \"default_exam_type\" text")
-    expect(sql).toContain("ALTER TABLE \"classes\" ADD COLUMN \"default_exam_date\" text")
-    expect(sql).toContain("ALTER TABLE \"classes\" ADD COLUMN \"default_duration_minutes\" integer")
-    expect(sql).toContain("ALTER TABLE \"classes\" ADD COLUMN \"default_instructions\" text")
-  })
-})
-
-describe("semester migration", () => {
-  const sql = readFileSync(
-    join(process.cwd(), "src/migrations/0022_add_semester.sql"),
-    "utf8"
-  )
-
-  test("adds semester on classes and exams", () => {
-    expect(sql).toContain("ALTER TABLE \"classes\" ADD COLUMN \"semester\" text")
-    expect(sql).toContain("ALTER TABLE \"exams\" ADD COLUMN \"semester\" text")
+  test("includes reusable worksheet metadata columns", () => {
+    expect(sql).toContain("`school_name` text")
+    expect(sql).toContain("`academic_year` text")
+    expect(sql).toContain("`default_exam_type` text")
+    expect(sql).toContain("`default_exam_date` text")
+    expect(sql).toContain("`default_duration_minutes` integer")
+    expect(sql).toContain("`default_instructions` text")
+    expect(sql).toContain("`semester` text")
   })
 })

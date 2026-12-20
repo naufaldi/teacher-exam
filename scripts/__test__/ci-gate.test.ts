@@ -66,7 +66,13 @@ describe("ci gate", () => {
   it("keeps quality on a pull request to main", () => {
     const ci = loadWorkflow("ci.yml")
 
-    expect(ci.on?.pull_request?.branches).toEqual(["main"])
+    expect(ci.on?.pull_request?.branches).toContain("main")
+  })
+
+  it("also runs quality on pull requests stacked on the security-fixes branch", () => {
+    const ci = loadWorkflow("ci.yml")
+
+    expect(ci.on?.pull_request?.branches).toContain("cursor/security-fixes-3603")
   })
 
   it("lets deploy call the CI workflow", () => {

@@ -11,7 +11,6 @@ import type {
 } from "@teacher-exam/shared"
 import { and, eq } from "drizzle-orm"
 import { Context, Data, Effect, Layer, Match } from "effect"
-import { randomInt } from "node:crypto"
 import { toExam } from "../../lib/exams-query"
 import { rowToQuestion } from "../../lib/question-mapper"
 import type { ApiDatabaseError } from "../errors/http"
@@ -83,10 +82,16 @@ type SessionStudentRow = typeof sessionStudents.$inferSelect
 
 const SESSION_CODE_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
+function randomIndex(max: number): number {
+  const bytes = new Uint32Array(1)
+  crypto.getRandomValues(bytes)
+  return bytes[0]! % max
+}
+
 export function makeSessionCode(): string {
   let code = ""
   for (let i = 0; i < 6; i++) {
-    code += SESSION_CODE_ALPHABET[randomInt(SESSION_CODE_ALPHABET.length)]
+    code += SESSION_CODE_ALPHABET[randomIndex(SESSION_CODE_ALPHABET.length)]
   }
   return code
 }

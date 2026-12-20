@@ -1,4 +1,3 @@
-import { NodeContext } from "@effect/platform-node"
 import type { ExamSubject } from "@teacher-exam/shared"
 import { Effect } from "effect"
 import { describe, expect, test } from "vitest"
@@ -16,7 +15,7 @@ describe("Matematika curriculum corpus", () => {
       Effect.gen(function*() {
         const curriculum = yield* CurriculumService
         return yield* curriculum.getText("matematika" as ExamSubject, 5)
-      }).pipe(Effect.provide(CurriculumServiceLive), Effect.provide(NodeContext.layer))
+      }).pipe(Effect.provide(CurriculumServiceLive))
     )
 
     expect(text).toMatch(/^# Matematika — Kelas (5|V) /m)

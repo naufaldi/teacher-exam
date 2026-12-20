@@ -1,4 +1,5 @@
 import type { SqlClient } from "@effect/sql/SqlClient"
+import { applySqliteMigrations } from "@teacher-exam/db/apply-sqlite-migrations"
 import { Context, Effect, Layer, ManagedRuntime } from "effect"
 import { type AppDb, DbClient, DbLayer } from "./db"
 
@@ -12,6 +13,12 @@ export async function startDatabase(): Promise<AppDb> {
   if (sharedContext) {
     return Context.get(sharedContext, DbClient)
   }
+
+  const databaseUrl = process.env["DATABASE_URL"]
+  if (databaseUrl === undefined || databaseUrl.length === 0) {
+    throw new Error("DATABASE_URL is not set")
+  }
+  await applySqliteMigrations(databaseUrl)
 
   sharedContext = await databaseRuntime.runPromise(
     Effect.gen(function*() {

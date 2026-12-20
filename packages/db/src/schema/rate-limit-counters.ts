@@ -1,7 +1,8 @@
-import { jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core"
+import { sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { jsonText, updatedAtMs } from "./columns"
 
-export const rateLimitCounters = pgTable("rate_limit_counters", {
+export const rateLimitCounters = sqliteTable("rate_limit_counters", {
   bucketKey: text("bucket_key").primaryKey(),
-  hits: jsonb("hits").$type<Record<string, Array<number>>>().notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
+  hits: jsonText<Record<string, Array<number>>>("hits").notNull(),
+  updatedAt: updatedAtMs()
 })

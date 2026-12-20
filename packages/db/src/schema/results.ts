@@ -1,20 +1,22 @@
-import { index, integer, jsonb, pgEnum, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core"
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { createdAtMs, idText, jsonText, timestampMs, updatedAtMs } from "./columns"
+import { gradedStatusEnum } from "./enums"
 import { exams } from "./exams"
 import { examSessions, sessionStudents } from "./sessions"
 
-export const gradedStatusEnum = pgEnum("graded_status", ["auto", "manual", "pending"])
+export { gradedStatusEnum }
 
-export const sessionResults = pgTable(
+export const sessionResults = sqliteTable(
   "session_results",
   {
-    id: uuid("id").primaryKey().defaultRandom(),
-    sessionStudentId: uuid("session_student_id")
+    id: idText(),
+    sessionStudentId: text("session_student_id")
       .notNull()
       .references(() => sessionStudents.id, { onDelete: "cascade" }),
-    sessionId: uuid("session_id")
+    sessionId: text("session_id")
       .notNull()
       .references(() => examSessions.id, { onDelete: "cascade" }),
-    examId: uuid("exam_id")
+    examId: text("exam_id")
       .notNull()
       .references(() => exams.id, { onDelete: "cascade" }),
     studentName: text("student_name").notNull(),
@@ -22,10 +24,10 @@ export const sessionResults = pgTable(
     correctCount: integer("correct_count").notNull(),
     totalCount: integer("total_count").notNull(),
     gradedStatus: gradedStatusEnum("graded_status").notNull().default("auto"),
-    answers: jsonb("answers"),
-    gradedAt: timestamp("graded_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
+    answers: jsonText<unknown>("answers"),
+    gradedAt: timestampMs("graded_at"),
+    createdAt: createdAtMs(),
+    updatedAt: updatedAtMs()
   },
   (t) => [
     index("session_results_session_id_idx").on(t.sessionId),

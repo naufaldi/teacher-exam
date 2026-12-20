@@ -20,3 +20,9 @@ apps/web/.tanstack/
 
 # Runtime API uploads (local/dev) — never commit
 apps/api/uploads/
+
+# Local SQLite / Wrangler state
+data/
+*.sqlite
+.wrangler/
+apps/api/.tmp-vitest.sqlite

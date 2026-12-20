@@ -37,22 +37,22 @@ describe("session_students table schema", () => {
 
 describe("exam_sessions + session_students migration", () => {
   const sql = readFileSync(
-    join(process.cwd(), "src/migrations/0011_add_exam_sessions.sql"),
+    join(process.cwd(), "src/migrations/0000_sqlite_baseline.sql"),
     "utf8"
   )
 
   test("creates exam_sessions table", () => {
-    expect(sql).toContain("CREATE TABLE \"exam_sessions\"")
-    expect(sql).toContain("\"session_code\" text NOT NULL")
-    expect(sql).toContain("\"duration_minutes\" integer")
-    expect(sql).toContain("\"status\" \"exam_session_status\"")
+    expect(sql).toContain("CREATE TABLE `exam_sessions`")
+    expect(sql).toContain("`session_code` text NOT NULL")
+    expect(sql).toContain("`duration_minutes` integer")
+    expect(sql).toContain("`status` text")
   })
 
   test("creates session_students table", () => {
-    expect(sql).toContain("CREATE TABLE \"session_students\"")
-    expect(sql).toContain("\"session_id\" uuid NOT NULL")
-    expect(sql).toContain("\"student_id\" uuid")
-    expect(sql).toContain("\"token\" text NOT NULL")
+    expect(sql).toContain("CREATE TABLE `session_students`")
+    expect(sql).toContain("`session_id` text NOT NULL")
+    expect(sql).toContain("`student_id` text")
+    expect(sql).toContain("`token` text NOT NULL")
   })
 
   test("creates indexes", () => {
@@ -62,8 +62,8 @@ describe("exam_sessions + session_students migration", () => {
   })
 
   test("adds foreign key constraints", () => {
-    expect(sql).toContain("exam_sessions_exam_id_exams_id_fk")
-    expect(sql).toContain("exam_sessions_class_id_classes_id_fk")
-    expect(sql).toContain("session_students_session_id_exam_sessions_id_fk")
+    expect(sql).toContain("FOREIGN KEY (`exam_id`) REFERENCES `exams`(`id`)")
+    expect(sql).toContain("FOREIGN KEY (`class_id`) REFERENCES `classes`(`id`)")
+    expect(sql).toContain("FOREIGN KEY (`session_id`) REFERENCES `exam_sessions`(`id`)")
   })
 })

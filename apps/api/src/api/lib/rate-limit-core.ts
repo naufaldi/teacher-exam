@@ -1,5 +1,6 @@
+import { resolveSqliteFilename } from "@teacher-exam/db/sqlite-path"
+import Database from "better-sqlite3"
 import { Data, Effect, Match, Schema } from "effect"
-import pg from "pg"
 
 export type RateWindow = {
   readonly windowMs: number
@@ -103,23 +104,39 @@ export function persistedRateLimitsEnabled(): boolean {
   return process.env["VITEST"] !== "true"
 }
 
-let pool: pg.Pool | undefined
+type D1RateLimit = {
+  prepare: (query: string) => {
+    bind: (...params: Array<unknown>) => {
+      run: () => Promise<unknown>
+      first: <T = unknown>() => Promise<T | null>
+    }
+  }
+}
 
-function rateLimitPool(): pg.Pool {
-  if (pool !== undefined) return pool
-  const connectionString = process.env["DATABASE_URL"]
-  if (connectionString === undefined || connectionString.length === 0) {
+let sqlite: Database.Database | undefined
+let d1: D1RateLimit | undefined
+
+export function setRateLimitD1(binding: D1RateLimit | undefined): void {
+  d1 = binding
+}
+
+function rateLimitDb(): Database.Database {
+  if (sqlite !== undefined) return sqlite
+  const databaseUrl = process.env["DATABASE_URL"]
+  if (databaseUrl === undefined || databaseUrl.length === 0) {
     throw new Error("DATABASE_URL is not set")
   }
-  pool = new pg.Pool({ connectionString, max: 4 })
-  return pool
+  sqlite = new Database(resolveSqliteFilename(databaseUrl))
+  sqlite.pragma("foreign_keys = ON")
+  sqlite.pragma("busy_timeout = 5000")
+  return sqlite
 }
 
 export async function closeRateLimitStore(): Promise<void> {
-  if (pool === undefined) return
-  const current = pool
-  pool = undefined
-  await current.end()
+  if (sqlite === undefined) return
+  const current = sqlite
+  sqlite = undefined
+  current.close()
 }
 
 function seriesFromStoredHits(raw: unknown, windows: ReadonlyArray<RateWindow>): Array<Array<number>> {
@@ -160,32 +177,39 @@ async function writePersistedHit(
   if (windows.length === 0) {
     throw new Error("takePersistedRateLimitHit requires at least one window")
   }
-  const client = await rateLimitPool().connect()
-  try {
-    await client.query("BEGIN")
-    await client.query(
+  if (d1 !== undefined) {
+    await d1.prepare(
       `INSERT INTO rate_limit_counters (bucket_key, hits)
-       VALUES ($1, '{}'::jsonb)
-       ON CONFLICT (bucket_key) DO NOTHING`,
-      [key]
-    )
-    const selected = await client.query<{ hits: unknown }>(
-      "SELECT hits FROM rate_limit_counters WHERE bucket_key = $1 FOR UPDATE",
-      [key]
-    )
-    const decision = decideRateLimit(seriesFromStoredHits(selected.rows[0]?.hits, windows), windows, nowMs)
-    await client.query(
-      "UPDATE rate_limit_counters SET hits = $2::jsonb, updated_at = now() WHERE bucket_key = $1",
-      [key, hitsPayload(decision.next, windows)]
-    )
-    await client.query("COMMIT")
+       VALUES (?, '{}')
+       ON CONFLICT (bucket_key) DO NOTHING`
+    ).bind(key).run()
+    const selected = await d1.prepare(
+      "SELECT hits FROM rate_limit_counters WHERE bucket_key = ?"
+    ).bind(key).first<{ hits: unknown }>()
+    const decision = decideRateLimit(seriesFromStoredHits(selected?.hits, windows), windows, nowMs)
+    await d1.prepare(
+      "UPDATE rate_limit_counters SET hits = ?, updated_at = ? WHERE bucket_key = ?"
+    ).bind(hitsPayload(decision.next, windows), Date.now(), key).run()
     return decision.result
-  } catch (cause) {
-    await client.query("ROLLBACK")
-    throw cause
-  } finally {
-    client.release()
   }
+
+  const db = rateLimitDb()
+  const write = db.transaction(() => {
+    db.prepare(
+      `INSERT INTO rate_limit_counters (bucket_key, hits)
+       VALUES (?, '{}')
+       ON CONFLICT (bucket_key) DO NOTHING`
+    ).run(key)
+    const selected = db.prepare(
+      "SELECT hits FROM rate_limit_counters WHERE bucket_key = ?"
+    ).get(key) as { hits: unknown } | undefined
+    const decision = decideRateLimit(seriesFromStoredHits(selected?.hits, windows), windows, nowMs)
+    db.prepare(
+      "UPDATE rate_limit_counters SET hits = ?, updated_at = ? WHERE bucket_key = ?"
+    ).run(hitsPayload(decision.next, windows), Date.now(), key)
+    return decision.result
+  })
+  return write()
 }
 
 export function takePersistedRateLimitHit(

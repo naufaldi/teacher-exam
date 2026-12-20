@@ -1,9 +1,10 @@
-import { integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core"
+import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { createdAtMs, idText, timestampMs } from "./columns"
 import { pdfUploadStatusEnum } from "./enums"
 import { user } from "./users"
 
-export const pdfUploads = pgTable("pdf_uploads", {
-  id: uuid("id").primaryKey().defaultRandom(),
+export const pdfUploads = sqliteTable("pdf_uploads", {
+  id: idText(),
   userId: text("user_id").notNull()
     .references(() => user.id, { onDelete: "cascade" }),
   fileName: text("file_name").notNull(),
@@ -13,7 +14,7 @@ export const pdfUploads = pgTable("pdf_uploads", {
   errorMessage: text("error_message"),
   pageCount: integer("page_count"),
   extractedText: text("extracted_text"),
-  uploadedAt: timestamp("uploaded_at", { withTimezone: true }).defaultNow().notNull(),
-  readyAt: timestamp("ready_at", { withTimezone: true }),
-  deletedAt: timestamp("deleted_at", { withTimezone: true })
+  uploadedAt: createdAtMs("uploaded_at"),
+  readyAt: timestampMs("ready_at"),
+  deletedAt: timestampMs("deleted_at")
 })
