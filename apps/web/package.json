@@ -11,12 +11,12 @@
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
-    "@sentry/react": "^11.6.0",
-    "@tanstack/react-router": "^1.93.4",
+    "@sentry/react": "^11.28.0",
+    "@tanstack/react-router": "1.168.23",
     "@teacher-exam/shared": "workspace:*",
     "@teacher-exam/ui": "workspace:*",
-    "better-auth": "~1.7.7",
-    "effect": "^3.21.1",
+    "better-auth": "~1.7.31",
+    "effect": "^3.22.6",
     "katex": "^0.18.2",
     "lucide-react": "^1.8.0",
     "react": "^19.0.0",
@@ -25,7 +25,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
-    "@tanstack/router-plugin": "^1.167.22",
+    "@tanstack/router-plugin": "1.167.22",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.7",
@@ -33,12 +33,12 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.1.2",
-    "@vitest/coverage-v8": "^4.1.5",
+    "@vitest/coverage-v8": "^4.1.12",
     "jsdom": "^29.0.2",
-    "shadcn": "^4.4.0",
+    "shadcn": "^4.24.1",
     "tailwindcss": "^4.0.0",
     "typescript": "^6.0.3",
-    "vite": "^8.0.16",
-    "vitest": "^4.1.5"
+    "vite": "^8.3.7",
+    "vitest": "^4.1.12"
   }
 }

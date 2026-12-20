@@ -1,4 +1,4 @@
-import { brandExamId } from "@teacher-exam/shared"
+import { brandExamId, brandUserId } from "@teacher-exam/shared"
 import { describe, expect, it } from "vitest"
 import { makeExam } from "../../../test/fixtures/exam.js"
 import { bankSheetToSheetRow, examToSheetRow } from "../sheet-table.adapters.js"
@@ -24,7 +24,7 @@ describe("bankSheetToSheetRow", () => {
     const exam = makeExam()
     const row = bankSheetToSheetRow({
       id: exam.id,
-      userId: exam.userId,
+      userId: exam.userId ?? brandUserId("user-1"),
       title: "IPAS K5",
       subject: "ipas",
       subjectLabel: null,

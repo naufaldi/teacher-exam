@@ -1,6 +1,7 @@
+import { Either } from "effect"
 import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest"
 import { makeExamWithQuestions, makeMcqSingle } from "../../test/fixtures/exam.js"
-import { api, ApiError, apiFetch, RateLimitedError, unwrapApiEither } from "../api.js"
+import { api, ApiError, apiFetch, apiFetchEither, RateLimitedError, unwrapApiEither } from "../api.js"
 
 // Make apiFetch testable by exporting it — see implementation
 
@@ -95,6 +96,17 @@ describe("apiFetch", () => {
       if (!(err instanceof ApiError)) return false
       return err.code === "UNKNOWN" && err.status === 500
     })
+  })
+
+  it("treats a 204 empty body as success for void endpoints", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 204,
+      json: () => Promise.reject(new SyntaxError("Unexpected end of JSON input"))
+    })
+
+    const result = await apiFetchEither<void>("/exams/exam-1/unshare", { method: "POST" })
+    expect(Either.isRight(result)).toBe(true)
   })
 
   it("falls back to statusText when JSON parsing fails", async () => {

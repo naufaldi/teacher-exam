@@ -1,3 +1,4 @@
+import { brandUserId } from "@teacher-exam/shared"
 import { describe, expect, it } from "vitest"
 import { makeExam } from "../../../test/fixtures/exam.js"
 import { getSheetActions, getSheetColumns, resolveTitleClickAction } from "../sheet-table.actions.js"
@@ -34,7 +35,7 @@ describe("getSheetActions", () => {
   const finalRow = examToSheetRow(makeExam({ status: "final" }))
   const bankRow = bankSheetToSheetRow({
     id: makeExam().id,
-    userId: makeExam().userId,
+    userId: makeExam().userId ?? brandUserId("user-1"),
     title: "Bank",
     subject: "matematika",
     subjectLabel: null,

@@ -38,6 +38,7 @@ vi.mock("../../lib/api.js", async (importOriginal) => {
         remove: vi.fn(),
         duplicate: vi.fn(),
         share: vi.fn(),
+        unshare: vi.fn(),
         get: vi.fn()
       }
     }
@@ -50,6 +51,7 @@ const mockApi = api as unknown as {
     remove: ReturnType<typeof vi.fn>
     duplicate: ReturnType<typeof vi.fn>
     share: ReturnType<typeof vi.fn>
+    unshare: ReturnType<typeof vi.fn>
     get: ReturnType<typeof vi.fn>
   }
 }
@@ -338,5 +340,30 @@ describe("HistoryPage", () => {
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/share/share-abc123`)
     expect(await screen.findByText("Link publik berhasil disalin")).toBeInTheDocument()
     expect(screen.getAllByText("Final untuk Dibagikan").length).toBeGreaterThan(0)
+  })
+
+  it("revokes a public share link from the Bagikan dialog", async () => {
+    const user = userEvent.setup()
+    mockApiResolvedValueOnce(mockApi.exams.list, [
+      makeExam({ id: "exam-share", status: "final", title: "Final untuk Dibagikan" })
+    ])
+    mockApiResolvedValueOnce(mockApi.exams.share, {
+      slug: "share-abc123",
+      publicUrlPath: "/share/share-abc123",
+      publishedAt: "2026-05-08T00:00:00.000Z"
+    })
+    mockApiResolvedValueOnce(mockApi.exams.unshare, undefined)
+
+    renderHistoryPage()
+
+    await user.click(await screen.findByRole("button", { name: /^Bagikan$/i }))
+    expect(await screen.findByRole("heading", { name: "Bagikan lembar" })).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: /nonaktifkan link/i }))
+
+    await waitFor(() => {
+      expect(mockApi.exams.unshare).toHaveBeenCalledWith("exam-share")
+    })
+    expect(await screen.findByText("Link publik dinonaktifkan")).toBeInTheDocument()
   })
 })

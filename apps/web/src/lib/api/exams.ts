@@ -34,6 +34,7 @@ export const examsApi = {
     }
     return decodeEither(ExamShareResponseSchema, raw.right)
   },
+  unshare: (id: string) => apiFetchEither<void>(`/exams/${id}/unshare`, { method: "POST" }),
   finalize: (id: string) => fetchDecoded(`/exams/${id}/finalize`, ExamWithQuestionsSchema, { method: "POST" }),
   validateCurriculum: async (id: string): Promise<Either.Either<ExamWithQuestions, ApiClientFailure>> => {
     const raw = await apiFetchEither<unknown>(`/exams/${id}/validate-curriculum`, { method: "POST" })

@@ -2,7 +2,7 @@ import { createRequire } from "node:module"
 import { pathToFileURL } from "node:url"
 
 /**
- * `@effect/ai-openai` 4.0.2 runs on Effect 4. The API stays on Effect 3.21.2,
+ * `@effect/ai-openai` 4.0.2 runs on Effect 4. The API stays on Effect 3.22.6,
  * so this module loads the Effect 4 copy nested under that package.
  */
 const nodeRequire = createRequire(import.meta.url)

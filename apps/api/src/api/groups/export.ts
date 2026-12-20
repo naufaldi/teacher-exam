@@ -5,6 +5,7 @@ import { ExportUrlParamsSchema } from "@teacher-exam/shared"
 import { Schema } from "effect"
 import { ApiBadRequest, ApiNotFound } from "../errors/http"
 import { Authorization } from "../middleware/auth"
+import { PublicBankIpRateLimit } from "../middleware/ip-rate-limit"
 import { GlobalRateLimit } from "../middleware/rate-limit"
 
 const idParam = HttpApiSchema.param("id", Schema.String)
@@ -26,4 +27,5 @@ export const PublicExportsGroup = HttpApiGroup.make("publicExports").add(
     .addSuccess(Schema.Unknown)
     .addError(ApiNotFound, { status: 404 })
     .addError(ApiBadRequest, { status: 400 })
+    .middleware(PublicBankIpRateLimit)
 )

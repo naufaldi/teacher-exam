@@ -1,5 +1,6 @@
 import { Config, Context, Effect, Layer } from "effect"
 import { readAiProvider } from "../../lib/production-ai-config"
+import { assertSessionSecretLength } from "../../lib/session-secret"
 
 export type AiProviderName = "anthropic" | "minimax" | "openai"
 
@@ -35,6 +36,7 @@ export const AppConfigLive = Layer.effect(
   Effect.gen(function*() {
     const databaseUrl = yield* Config.string("DATABASE_URL")
     const sessionSecret = yield* Config.string("SESSION_SECRET")
+    assertSessionSecretLength(sessionSecret)
     const googleClientId = yield* Config.string("GOOGLE_CLIENT_ID")
     const googleClientSecret = yield* Config.string("GOOGLE_CLIENT_SECRET")
     const appUrl = yield* Config.string("APP_URL")
@@ -70,7 +72,11 @@ export function readAppConfigFromEnv(): AppConfigValue {
 
   return {
     databaseUrl: requireEnv("DATABASE_URL"),
-    sessionSecret: requireEnv("SESSION_SECRET"),
+    sessionSecret: (() => {
+      const value = requireEnv("SESSION_SECRET")
+      assertSessionSecretLength(value)
+      return value
+    })(),
     googleClientId: requireEnv("GOOGLE_CLIENT_ID"),
     googleClientSecret: requireEnv("GOOGLE_CLIENT_SECRET"),
     appUrl: requireEnv("APP_URL"),

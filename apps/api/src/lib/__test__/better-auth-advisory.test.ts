@@ -14,8 +14,15 @@ function installedBetterAuthVersion(): string {
 }
 
 describe("better-auth advisory floor", () => {
-  it("resolves 1.7.7, which closes the OAuth state replay and proxy takeover advisories", () => {
-    expect(installedBetterAuthVersion()).toBe("1.7.7")
+  it("resolves at least 1.7.16, the 2026-11-03 security release", () => {
+    const version = installedBetterAuthVersion()
+    const parts = version.split(".").map((part) => Number(part))
+    const major = parts[0] ?? 0
+    const minor = parts[1] ?? 0
+    const patch = parts[2] ?? 0
+    expect(major).toBe(1)
+    expect(minor).toBe(7)
+    expect(patch).toBeGreaterThanOrEqual(16)
   })
 })
 

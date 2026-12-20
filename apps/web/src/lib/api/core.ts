@@ -131,6 +131,10 @@ export async function apiFetchEither<T>(
     return Either.left(err)
   }
 
+  if (res.status === 204) {
+    return Either.right(undefined as T)
+  }
+
   const json = (await res.json()) as T
   return Either.right(json)
 }

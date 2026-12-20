@@ -1,5 +1,6 @@
 import { type ExamWithQuestions, type ExportOptions, type PublicExamWithQuestions } from "@teacher-exam/shared"
 import { Context, Data, Effect, Layer } from "effect"
+import { isAllowedExportResourceUrl, MAX_CONCURRENT_PDF_RENDERS } from "./export-chromium-guard.js"
 import { renderExamDocx } from "./export-docx.js"
 import { renderExamHtml } from "./export-render.js"
 
@@ -54,9 +55,15 @@ const launchPlaywright: BrowserLauncher = () =>
         return {
           close: () => browser.close(),
           newPage: async () => {
-            const page = await browser.newPage()
+            const page = await browser.newPage({ javaScriptEnabled: false })
+            await page.route("**/*", (route) => {
+              if (isAllowedExportResourceUrl(route.request().url())) {
+                return route.continue()
+              }
+              return route.abort()
+            })
             return {
-              setContent: (html: string) => page.setContent(html, { waitUntil: "networkidle" }),
+              setContent: (html: string) => page.setContent(html, { waitUntil: "load" }),
               pdf: (opts) => page.pdf(opts),
               close: () => page.close()
             }
@@ -71,6 +78,7 @@ export const ExportServiceLive = Layer.effect(
   ExportService,
   Effect.gen(function*() {
     let browserPromise: Promise<BrowserHandle> | null = null
+    const pdfSlots = yield* Effect.makeSemaphore(MAX_CONCURRENT_PDF_RENDERS)
 
     const getBrowser = (): Effect.Effect<BrowserHandle, ExportError> =>
       Effect.gen(function*() {
@@ -88,27 +96,29 @@ export const ExportServiceLive = Layer.effect(
       exam: ExportExam,
       opts: ExportOptions
     ): Effect.Effect<Uint8Array, ExportError> =>
-      Effect.gen(function*() {
-        const html = renderExamHtml(exam, opts.variant)
-        const browser = yield* getBrowser()
-        const page = yield* Effect.tryPromise({
-          try: () => browser.newPage(),
-          catch: (e) => new ExportError({ reason: "Failed to open browser page", cause: e })
+      pdfSlots.withPermits(1)(
+        Effect.gen(function*() {
+          const html = renderExamHtml(exam, opts.variant)
+          const browser = yield* getBrowser()
+          const page = yield* Effect.tryPromise({
+            try: () => browser.newPage(),
+            catch: (e) => new ExportError({ reason: "Failed to open browser page", cause: e })
+          })
+          const bytes = yield* Effect.tryPromise({
+            try: async () => {
+              await page.setContent(html)
+              return page.pdf({
+                format: "A4",
+                printBackground: true,
+                margin: { top: "12mm", bottom: "12mm", left: "14mm", right: "14mm" }
+              })
+            },
+            catch: (e) => new ExportError({ reason: "Failed to render PDF from exam HTML", cause: e })
+          })
+          yield* Effect.tryPromise(() => page.close()).pipe(Effect.ignore)
+          return bytes
         })
-        const bytes = yield* Effect.tryPromise({
-          try: async () => {
-            await page.setContent(html)
-            return page.pdf({
-              format: "A4",
-              printBackground: true,
-              margin: { top: "12mm", bottom: "12mm", left: "14mm", right: "14mm" }
-            })
-          },
-          catch: (e) => new ExportError({ reason: "Failed to render PDF from exam HTML", cause: e })
-        })
-        yield* Effect.tryPromise(() => page.close()).pipe(Effect.ignore)
-        return bytes
-      })
+      )
 
     const exportExamDocx = (
       exam: ExportExam,

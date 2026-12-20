@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { PDFDocument, StandardFonts } from "pdf-lib"
 import { describe, expect, it } from "vitest"
-import { extractPdfText } from "../pdf-text-extract"
+import { extractPdfText, readPdfPageCount } from "../pdf-text-extract"
 
 const fixturePath = join(
   fileURLToPath(new URL("../../__test__/fixtures/sample-worksheet.pdf", import.meta.url))
@@ -72,6 +72,15 @@ describe("extractPdfText", () => {
 
     expect(result.pageCount).toBeGreaterThan(0)
     expect(result.text.toLowerCase()).toContain("ekosistem")
+  })
+
+  it("fails closed when the PDF is encrypted", async () => {
+    const doc = await PDFDocument.create()
+    doc.addPage()
+    const plain = Buffer.from(await doc.save())
+    const bytes = Buffer.concat([plain, Buffer.from("\ntrailer\n<< /Encrypt 5 0 R >>\n")])
+
+    await expect(readPdfPageCount(bytes)).rejects.toThrow(/encrypt/i)
   })
 
   it("does not throw on the legacy minimal fixture PDF", async () => {

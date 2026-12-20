@@ -154,7 +154,7 @@ export type Question = typeof QuestionSchema.Type
 // ── Exam (without questions) ───────────────────────────────
 export const ExamSchema = Schema.Struct({
   id: ExamIdSchema,
-  userId: UserIdSchema,
+  userId: Schema.optional(UserIdSchema),
   title: Schema.String,
   subject: Schema.NullOr(ExamSubjectSchema),
   subjectLabel: Schema.NullOr(Schema.String),
@@ -170,8 +170,8 @@ export const ExamSchema = Schema.Struct({
   examDate: Schema.NullOr(Schema.String),
   durationMinutes: Schema.NullOr(Schema.Int),
   instructions: Schema.NullOr(Schema.String),
-  classContext: Schema.NullOr(Schema.String),
-  discussionMd: Schema.NullOr(Schema.String),
+  classContext: Schema.NullOr(Schema.String.pipe(Schema.maxLength(4000))),
+  discussionMd: Schema.NullOr(Schema.String.pipe(Schema.maxLength(20000))),
   createdAt: Schema.String,
   updatedAt: Schema.String,
   bankedAt: Schema.optional(Schema.NullOr(Schema.String)),
@@ -207,8 +207,8 @@ export const PublicExamSchema = Schema.Struct({
   examDate: Schema.NullOr(Schema.String),
   durationMinutes: Schema.NullOr(Schema.Int),
   instructions: Schema.NullOr(Schema.String),
-  classContext: Schema.NullOr(Schema.String),
-  discussionMd: Schema.NullOr(Schema.String),
+  classContext: Schema.NullOr(Schema.String.pipe(Schema.maxLength(4000))),
+  discussionMd: Schema.NullOr(Schema.String.pipe(Schema.maxLength(20000))),
   publishedAt: Schema.String,
   createdAt: Schema.String,
   updatedAt: Schema.String

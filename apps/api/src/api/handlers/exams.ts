@@ -90,9 +90,19 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
           db.select().from(questions).where(eq(questions.examId, id)).orderBy(questions.number)
         )
 
+        const exam = toExam(examRow)
+        const questionsForExam = questionRows.map((q) => rowToQuestion(q))
+        if (!isOwner) {
+          const { userId: _ownerId, ...redacted } = exam
+          const result: ExamWithQuestions = {
+            ...redacted,
+            questions: questionsForExam
+          }
+          return result
+        }
         const result: ExamWithQuestions = {
-          ...toExam(examRow),
-          questions: questionRows.map((q) => rowToQuestion(q))
+          ...exam,
+          questions: questionsForExam
         }
         return result
       }))
@@ -320,6 +330,38 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
           publishedAt: publishedAt.toISOString()
         }
         return result
+      }))
+    .handle("unshareExam", ({ path }) =>
+      Effect.gen(function*() {
+        const { userId } = yield* CurrentUser
+        const { id } = path
+        const db = yield* DbClient
+
+        const examRows = yield* runDb(
+          db
+            .select()
+            .from(exams)
+            .where(and(eq(exams.id, id), eq(exams.userId, userId)))
+            .limit(1)
+        )
+
+        const examRow = examRows[0]
+        if (!examRow) {
+          return yield* Effect.fail(
+            new ApiNotFound({ error: "Exam not found", code: "NOT_FOUND" })
+          )
+        }
+
+        yield* runDb(
+          db
+            .update(exams)
+            .set({
+              publicShareSlug: null,
+              publishedAt: null,
+              updatedAt: new Date()
+            })
+            .where(and(eq(exams.id, id), eq(exams.userId, userId)))
+        )
       }))
     .handle("validateCurriculum", ({ path }) =>
       Effect.gen(function*() {

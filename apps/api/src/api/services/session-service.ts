@@ -11,6 +11,7 @@ import type {
 } from "@teacher-exam/shared"
 import { and, eq } from "drizzle-orm"
 import { Context, Data, Effect, Layer, Match } from "effect"
+import { randomInt } from "node:crypto"
 import { toExam } from "../../lib/exams-query"
 import { rowToQuestion } from "../../lib/question-mapper"
 import type { ApiDatabaseError } from "../errors/http"
@@ -80,8 +81,14 @@ export class SessionService extends Context.Tag("SessionService")<
 type SessionRow = typeof examSessions.$inferSelect
 type SessionStudentRow = typeof sessionStudents.$inferSelect
 
-function makeSessionCode(): string {
-  return Math.random().toString(36).slice(2, 8).toUpperCase()
+const SESSION_CODE_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+export function makeSessionCode(): string {
+  let code = ""
+  for (let i = 0; i < 6; i++) {
+    code += SESSION_CODE_ALPHABET[randomInt(SESSION_CODE_ALPHABET.length)]
+  }
+  return code
 }
 
 function makeToken(): string {

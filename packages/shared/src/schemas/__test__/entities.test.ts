@@ -244,6 +244,43 @@ const VALID_EXAM = {
   updatedAt: "2026-01-01T00:00:00.000Z"
 } as const
 
+describe("ExamSchema public-bank redaction", () => {
+  it("accepts an exam payload without userId", () => {
+    const withoutOwner = {
+      id: VALID_EXAM.id,
+      title: VALID_EXAM.title,
+      subject: VALID_EXAM.subject,
+      subjectLabel: VALID_EXAM.subjectLabel,
+      grade: VALID_EXAM.grade,
+      difficulty: VALID_EXAM.difficulty,
+      topics: VALID_EXAM.topics,
+      reviewMode: VALID_EXAM.reviewMode,
+      status: VALID_EXAM.status,
+      schoolName: VALID_EXAM.schoolName,
+      academicYear: VALID_EXAM.academicYear,
+      semester: VALID_EXAM.semester,
+      examType: VALID_EXAM.examType,
+      examDate: VALID_EXAM.examDate,
+      durationMinutes: VALID_EXAM.durationMinutes,
+      instructions: VALID_EXAM.instructions,
+      classContext: VALID_EXAM.classContext,
+      discussionMd: VALID_EXAM.discussionMd,
+      createdAt: VALID_EXAM.createdAt,
+      updatedAt: VALID_EXAM.updatedAt
+    }
+    const result = Schema.decodeUnknownEither(ExamSchema)(withoutOwner)
+    expect(Either.isRight(result)).toBe(true)
+  })
+
+  it("rejects discussionMd longer than 20000 characters", () => {
+    const result = Schema.decodeUnknownEither(ExamSchema)({
+      ...VALID_EXAM,
+      discussionMd: "x".repeat(20001)
+    })
+    expect(Either.isLeft(result)).toBe(true)
+  })
+})
+
 describe("ExamSchema.topics", () => {
   it("decodes topics as string array", () => {
     const result = Schema.decodeUnknownEither(ExamSchema)(VALID_EXAM)
