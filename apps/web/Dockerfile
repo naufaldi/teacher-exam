@@ -28,6 +28,7 @@ COPY apps/web/Caddyfile /etc/caddy/Caddyfile
 COPY apps/web/docker-entrypoint.sh /docker-entrypoint.sh
 COPY apps/web/server/preview-server.mjs /opt/preview/preview-server.mjs
 COPY apps/web/src/lib/share-preview.ts /opt/preview/share-preview.ts
+COPY apps/web/src/lib/preview-origin.ts /opt/preview/preview-origin.ts
 COPY --from=build /app/apps/web/dist /srv
 RUN chmod +x /docker-entrypoint.sh
 EXPOSE 80

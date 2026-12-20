@@ -56,6 +56,11 @@ export const ExamsGroup = HttpApiGroup.make("exams")
       .addError(ApiNotFound, { status: 404 })
   )
   .add(
+    HttpApiEndpoint.post("unshareExam")`/exams/${idParam}/unshare`
+      .addSuccess(Schema.Void)
+      .addError(ApiNotFound, { status: 404 })
+  )
+  .add(
     HttpApiEndpoint.post("validateCurriculum")`/exams/${idParam}/validate-curriculum`
       .addSuccess(ExamWithQuestionsSchema)
       .addError(ApiNotFound, { status: 404 })

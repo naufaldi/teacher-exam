@@ -292,7 +292,7 @@ These rules are enforceable across `apps/api`, `apps/web`, `packages/shared`, an
 
 ### Runtime version
 
-Production and CI pin **`effect@3.21.2`** (see root `package.json` `pnpm.overrides`). Use [effect.website](https://effect.website/docs/code-style/guidelines/) and `effect-solutions` against **v3** APIs. The optional v4 clone under `~/.local/share/effect-solutions/effect` is reference-only.
+Production and CI pin **`effect@3.22.6`** (see root `package.json` `pnpm.overrides`). Use [effect.website](https://effect.website/docs/code-style/guidelines/) and `effect-solutions` against **v3** APIs. The optional v4 clone under `~/.local/share/effect-solutions/effect` is reference-only.
 
 ### Error model (two tiers)
 
@@ -344,7 +344,7 @@ Never guess at Effect patterns — check the guide first.
 ## Local Effect Source
 
 The Effect v4 repository is cloned to `~/.local/share/effect-solutions/effect` for optional deep reference.
-Runtime code targets **Effect v3.21.2**; do not assume v4 APIs without checking the installed version.
+Runtime code targets **Effect v3.22.6**; do not assume v4 APIs without checking the installed version.
 
 ## Cursor Cloud specific instructions
 

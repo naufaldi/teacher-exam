@@ -18,6 +18,7 @@ function renderMath(value: string, displayMode: boolean): string | null {
 function escapeHtml(value: string): string {
   return value
     .replaceAll("&", "&amp;")
+    .replaceAll("\"", "&quot;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
 }

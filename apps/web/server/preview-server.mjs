@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { createServer } from "node:http"
+import { resolvePreviewOrigin } from "./preview-origin.ts"
 import { injectSharePreview, previewSubjectLabel, sharePreviewFromExam } from "./share-preview.ts"
 
 const indexHtml = readFileSync(process.env["INDEX_HTML"] ?? "/srv/index.html", "utf8")
@@ -14,10 +15,9 @@ const server = createServer((req, res) => {
     return
   }
   const slug = match[1] ?? ""
-  const hostHeader = req.headers["x-forwarded-host"] ?? req.headers.host ?? "ujian-sekolah.naufaldi.com"
-  const host = Array.isArray(hostHeader) ? hostHeader[0] ?? "ujian-sekolah.naufaldi.com" : hostHeader
-  const local = host.startsWith("localhost") || host.startsWith("127.0.0.1")
-  const origin = `${local ? "http" : "https"}://${host}`
+  const origin = resolvePreviewOrigin({
+    publicOrigin: process.env["PUBLIC_WEB_ORIGIN"] ?? process.env["VITE_APP_ORIGIN"]
+  })
 
   void fetch(`${apiBase}/api/public/exams/${slug}`).then(async (response) => {
     if (!response.ok) {

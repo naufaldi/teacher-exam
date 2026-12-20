@@ -174,6 +174,24 @@ describe("CurriculumCatalogResponseSchema", () => {
   })
 })
 
+describe("GenerateExamInputSchema prompt field bounds", () => {
+  it("rejects classContext longer than 4000 characters", () => {
+    const result = Schema.decodeUnknownEither(GenerateExamInputSchema)({
+      ...VALID_BASE,
+      classContext: "x".repeat(4001)
+    })
+    expect(Either.isLeft(result)).toBe(true)
+  })
+
+  it("rejects exampleQuestions longer than 8000 characters", () => {
+    const result = Schema.decodeUnknownEither(GenerateExamInputSchema)({
+      ...VALID_BASE,
+      exampleQuestions: "x".repeat(8001)
+    })
+    expect(Either.isLeft(result)).toBe(true)
+  })
+})
+
 describe("UpdateExamInputSchema examDate", () => {
   it("stores 12 Oktober 2026 as 2026-10-12", () => {
     const decoded = Schema.decodeUnknownEither(UpdateExamInputSchema)({

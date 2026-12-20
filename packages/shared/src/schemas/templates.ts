@@ -9,8 +9,8 @@ export const TemplateConfigSchema = Schema.Struct({
   topics: Schema.Array(Schema.NonEmptyString).pipe(Schema.minItems(1), Schema.maxItems(8)),
   reviewMode: ReviewModeSchema,
   examType: Schema.optional(ExamTypeSchema),
-  classContext: Schema.optional(Schema.String),
-  exampleQuestions: Schema.optional(Schema.String),
+  classContext: Schema.optional(Schema.String.pipe(Schema.maxLength(4000))),
+  exampleQuestions: Schema.optional(Schema.String.pipe(Schema.maxLength(8000))),
   totalSoal: Schema.optional(Schema.Int.pipe(Schema.between(5, 50))),
   composition: Schema.optional(
     Schema.Struct({
@@ -55,8 +55,8 @@ export const TemplateApplyResponseSchema = Schema.Struct({
   topics: Schema.Array(Schema.NonEmptyString).pipe(Schema.minItems(1), Schema.maxItems(8)),
   reviewMode: ReviewModeSchema,
   examType: Schema.optional(ExamTypeSchema),
-  classContext: Schema.optional(Schema.String),
-  exampleQuestions: Schema.optional(Schema.String),
+  classContext: Schema.optional(Schema.String.pipe(Schema.maxLength(4000))),
+  exampleQuestions: Schema.optional(Schema.String.pipe(Schema.maxLength(8000))),
   totalSoal: Schema.optional(Schema.Int.pipe(Schema.between(5, 50))),
   composition: Schema.optional(
     Schema.Struct({

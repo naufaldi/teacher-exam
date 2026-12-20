@@ -90,7 +90,9 @@ function HistoryPage() {
   const [sort, setSort] = useState<SortOrder>("terbaru")
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(8)
-  const [shareSheet, setShareSheet] = useState<{ title: string; publicUrl: string } | null>(null)
+  const [shareSheet, setShareSheet] = useState<
+    { examId: string; title: string; publicUrl: string } | null
+  >(null)
 
   function loadExams() {
     setLoading(true)
@@ -127,9 +129,21 @@ function HistoryPage() {
     try {
       const share = unwrapApiEither(await api.exams.share(exam.id))
       const publicUrl = `${window.location.origin}${share.publicUrlPath}`
-      setShareSheet({ title: exam.title, publicUrl })
+      setShareSheet({ examId: exam.id, title: exam.title, publicUrl })
     } catch (err: unknown) {
       const message = err instanceof ApiError ? err.message : "Gagal membuat link publik"
+      toast({ variant: "error", title: message })
+    }
+  }
+
+  async function handleUnshare() {
+    if (!shareSheet) return
+    try {
+      unwrapApiEither(await api.exams.unshare(shareSheet.examId))
+      setShareSheet(null)
+      toast({ variant: "success", title: "Link publik dinonaktifkan" })
+    } catch (err: unknown) {
+      const message = err instanceof ApiError ? err.message : "Gagal menonaktifkan link publik"
       toast({ variant: "error", title: message })
     }
   }
@@ -381,6 +395,16 @@ function HistoryPage() {
                 }}
               >
                 Salin link
+              </Button>
+              <Button
+                variant="secondary"
+                size="md"
+                className="w-full"
+                onClick={() => {
+                  void handleUnshare()
+                }}
+              >
+                Nonaktifkan link
               </Button>
             </div>
           )}

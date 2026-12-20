@@ -18,11 +18,25 @@ export type PdfExtractResult =
   | { readonly _tag: "too_many_pages"; readonly pageCount: number }
   | { readonly _tag: "scanned"; readonly pageCount: number }
 
+function pdfHasEncryptDictionary(bytes: Buffer): boolean {
+  return /\/Encrypt[\s/<]/.test(bytes.toString("latin1"))
+}
+
 export async function readPdfPageCount(bytes: Buffer): Promise<number> {
+  if (pdfHasEncryptDictionary(bytes)) {
+    throw new Error("Encrypted PDF files are not supported")
+  }
   try {
-    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true })
+    const doc = await PDFDocument.load(bytes)
+    if (doc.isEncrypted) {
+      throw new Error("Encrypted PDF files are not supported")
+    }
     return doc.getPageCount()
-  } catch {
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : String(cause)
+    if (/encrypt/i.test(message)) {
+      throw new Error("Encrypted PDF files are not supported", { cause })
+    }
     return 1
   }
 }

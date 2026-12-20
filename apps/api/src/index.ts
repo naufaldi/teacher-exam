@@ -3,6 +3,7 @@ import { Effect, ManagedRuntime } from "effect"
 import { createBridgeServer } from "./api/bridge/create-bridge-server"
 import { adjustGenerateResponseStatus } from "./api/lib/generate-response"
 import { attachRateLimitHeaders } from "./api/lib/rate-limit-response"
+import { refreshTrustedProxyHosts } from "./api/middleware/ip-rate-limit"
 import { setAuthEffectRunner } from "./api/services/auth-service"
 import { databaseRuntime, disposeDatabase, startDatabase } from "./api/services/bootstrap-db"
 import { withHttpSpan } from "./api/telemetry"
@@ -13,6 +14,7 @@ import { assertDevAuthNotEnabledInProduction } from "./lib/dev-auth"
 import { assertAiProviderReady } from "./lib/production-ai-config"
 import { initApiSentry } from "./lib/sentry"
 import { logError, logInfo } from "./lib/server-log"
+import { assertSessionSecretLength } from "./lib/session-secret"
 
 process.on("uncaughtException", (err) => {
   logError("uncaught_exception", {
@@ -23,6 +25,7 @@ process.on("uncaughtException", (err) => {
 })
 
 assertDevAuthNotEnabledInProduction()
+assertSessionSecretLength()
 
 process.on("unhandledRejection", (reason) => {
   if (reason instanceof Error) {
@@ -37,6 +40,7 @@ process.on("unhandledRejection", (reason) => {
 
 async function main() {
   assertAiProviderReady()
+  await refreshTrustedProxyHosts()
   await initApiSentry()
   const db = await startDatabase()
   setAuthEffectRunner((effect) => databaseRuntime.runPromise(effect))

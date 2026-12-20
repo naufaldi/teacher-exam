@@ -29,12 +29,12 @@ export const GenerateExamInputSchema = Schema.Struct({
   ),
   reviewMode: ReviewModeSchema,
   examType: Schema.optional(ExamTypeSchema),
-  classContext: Schema.optional(Schema.String),
-  freeTopic: Schema.optional(Schema.String),
+  classContext: Schema.optional(Schema.String.pipe(Schema.maxLength(4000))),
+  freeTopic: Schema.optional(Schema.String.pipe(Schema.maxLength(500))),
   pdfUploadId: Schema.optional(PdfUploadIdSchema),
   includePdfImages: Schema.optional(Schema.Boolean),
   asyncJob: Schema.optional(Schema.Boolean),
-  exampleQuestions: Schema.optional(Schema.String),
+  exampleQuestions: Schema.optional(Schema.String.pipe(Schema.maxLength(8000))),
   totalSoal: Schema.optional(Schema.Int.pipe(Schema.between(5, 50))),
   composition: Schema.optional(Schema.Struct({
     mcqSingle: Schema.Int.pipe(Schema.greaterThanOrEqualTo(0)),
@@ -56,7 +56,7 @@ export const UpdateExamInputSchema = Schema.Struct({
   examDate: Schema.optional(ExamDateInputSchema),
   durationMinutes: Schema.optional(Schema.Int),
   instructions: Schema.optional(Schema.String),
-  classContext: Schema.optional(Schema.String),
+  classContext: Schema.optional(Schema.String.pipe(Schema.maxLength(4000))),
   status: Schema.optional(Schema.Literal("draft", "final")),
   reviewMode: Schema.optional(ReviewModeSchema)
 })

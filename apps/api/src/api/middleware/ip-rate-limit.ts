@@ -63,10 +63,46 @@ export function stampSocketPeer(
   if (isBoundedClientIp(remote)) headers.set(TEACHER_EXAM_PEER_HEADER, remote)
 }
 
+let resolvedTrustedProxyHosts: ReadonlyArray<string> = []
+
+export function mergeTrustedProxyAddresses(
+  base: ReadonlyArray<string>,
+  resolved: ReadonlyArray<string>
+): Array<string> {
+  const merged = [...base]
+  for (const value of resolved) {
+    const ip = stripMappedIpv4(value.trim())
+    if (isBoundedClientIp(ip) && !merged.includes(ip)) merged.push(ip)
+  }
+  return merged
+}
+
+export async function refreshTrustedProxyHosts(): Promise<void> {
+  const raw = process.env["TRUSTED_PROXY_HOSTS"]
+  if (raw === undefined || raw.trim().length === 0) {
+    resolvedTrustedProxyHosts = []
+    return
+  }
+  const dns = await import("node:dns/promises")
+  const hosts = raw.split(",").map((part) => part.trim()).filter((part) => part.length > 0)
+  const resolved: Array<string> = []
+  for (const host of hosts) {
+    try {
+      const records = await dns.lookup(host, { all: true })
+      for (const record of records) resolved.push(record.address)
+    } catch {
+      // Unresolvable proxy hostnames stay untrusted.
+    }
+  }
+  resolvedTrustedProxyHosts = resolved
+}
+
 function defaultTrustedProxies(): ReadonlyArray<string> {
   const raw = process.env["TRUSTED_PROXY_IPS"]
-  if (raw === undefined || raw.trim().length === 0) return ["127.0.0.1", "::1"]
-  return raw.split(",").map((part) => part.trim()).filter((part) => part.length > 0)
+  const base = raw === undefined || raw.trim().length === 0
+    ? ["127.0.0.1", "::1"]
+    : raw.split(",").map((part) => part.trim()).filter((part) => part.length > 0)
+  return mergeTrustedProxyAddresses(base, resolvedTrustedProxyHosts)
 }
 
 export function publicBankClientKey(

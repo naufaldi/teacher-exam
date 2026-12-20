@@ -48,7 +48,13 @@ test("choosing 12 Oktober 2026 PATCHes examDate so a reload can restore it", asy
   const trigger = screen.getByRole("button", { name: "Tanggal Ujian" })
   fireEvent.click(trigger)
   expect(await screen.findByRole("grid")).toBeInTheDocument()
-  const day = document.querySelector("[data-day=\"2026-10-12\"] button")
+  let day = document.querySelector("[data-day=\"2026-10-12\"] button")
+  for (let step = 0; step < 24 && !(day instanceof HTMLButtonElement); step++) {
+    const visible = document.querySelector("[data-day]")?.getAttribute("data-day") ?? ""
+    const monthButton = visible > "2026-10-12" ? "Go to the Previous Month" : "Go to the Next Month"
+    fireEvent.click(screen.getByRole("button", { name: monthButton }))
+    day = document.querySelector("[data-day=\"2026-10-12\"] button")
+  }
   if (!(day instanceof HTMLButtonElement)) throw new Error("day 12 not found")
   fireEvent.click(day)
 

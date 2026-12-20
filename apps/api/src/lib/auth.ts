@@ -43,7 +43,7 @@ export function initAuth(db: AppDb): AuthInstance {
       }
       : {}),
     session: {
-      cookieCache: { enabled: true, maxAge: 60 * 60 * 24 * 30 }
+      cookieCache: { enabled: true, maxAge: 300 }
     },
     user: {
       additionalFields: {

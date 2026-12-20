@@ -33,9 +33,11 @@ services:
     image: ghcr.io/${GITHUB_REPOSITORY}/teacher-exam-api:${IMAGE_TAG:-latest}
     restart: always
     init: true
-    ipc: host
+    shm_size: "1gb"
     environment:
       NODE_ENV: production
+      TRUSTED_PROXY_HOSTS: ${TRUSTED_PROXY_HOSTS:-edge-proxy-caddy}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
       DATABASE_URL: ${DATABASE_URL}
       SESSION_SECRET: ${SESSION_SECRET}
       APP_URL: https://${DOMAIN}
@@ -68,6 +70,10 @@ services:
       caddy.reverse_proxy.transport.write_timeout: 5m
       caddy.reverse_proxy.transport.dial_timeout: 30s
       caddy.reverse_proxy.flush_interval: "-1"
+      caddy.header.Strict-Transport-Security: "max-age=31536000; includeSubDomains"
+      caddy.header.X-Content-Type-Options: nosniff
+      caddy.header.X-Frame-Options: DENY
+      caddy.header.Referrer-Policy: strict-origin-when-cross-origin
     depends_on:
       db:
         condition: service_healthy
@@ -83,12 +89,17 @@ services:
     restart: always
     environment:
       API_INTERNAL_URL: http://api:3001
+      PUBLIC_WEB_ORIGIN: https://${DOMAIN}
     networks:
       - edge
       - teacher-exam-private
     labels:
       caddy: ${DOMAIN}
       caddy.reverse_proxy: "{{upstreams 80}}"
+      caddy.header.Strict-Transport-Security: "max-age=31536000; includeSubDomains"
+      caddy.header.X-Content-Type-Options: nosniff
+      caddy.header.X-Frame-Options: DENY
+      caddy.header.Referrer-Policy: strict-origin-when-cross-origin
     healthcheck:
       test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1/').then(async (r)=>{const t=await r.text();process.exit(r.ok&&t.includes('id=\\\"root\\\"')?0:1)}).catch(()=>process.exit(1))\""]
       interval: 15s
