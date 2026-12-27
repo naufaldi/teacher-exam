@@ -117,6 +117,39 @@ jobs:
       - name: Web test
         run: pnpm --filter @teacher-exam/web test
 
+      - name: Worker dry-run (staging and production)
+        env:
+          NODE_ENV: production
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          pnpm exec wrangler deploy --dry-run --env staging --outdir dist-worker/staging
+          pnpm exec wrangler deploy --dry-run --env production --outdir dist-worker/production
+
+  d1-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Postgres to local D1 rehearsal on Wrangler
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: bash scripts/d1-rehearsal/run.sh
+
   caddy:
     runs-on: ubuntu-latest
     steps:
