@@ -110,6 +110,16 @@ describe("session window is enforced by the server", () => {
     expect(res.status).toBe(200)
   })
 
+  it("gives no grace after an explicit teacher close, even inside the student's deadline", async () => {
+    mockTables(makeSession({ status: "closed" }), [makeStudent()])
+    const app = publicApp()
+    const submit = await post(app, "/api/sessions/ABC123/submit", { token: "tok-budi", answers: ANSWERS })
+    const save = await post(app, "/api/sessions/ABC123/answers", { token: "tok-budi", answers: ANSWERS }, "PUT")
+    expect(submit.status).toBe(403)
+    expect(save.status).toBe(403)
+    expect(db.update).not.toHaveBeenCalled()
+  })
+
   it("returns 409 when a concurrent submit already marked the attempt submitted", async () => {
     mockTables(makeSession(), [makeStudent()])
     ;(db.update as Mock).mockReturnValue(makeChain([]))
@@ -242,6 +252,27 @@ describe("time-up attempts are graded from the last autosave", () => {
     })
     expect(res.status).toBe(200)
     expect(((await res.json()) as Record<string, unknown>)["gradedCount"]).toBe(1)
+    expect(values).toHaveBeenCalledWith(expect.objectContaining({ sessionStudentId: "ss-1", score: 100 }))
+  })
+
+  it("grades an unsubmitted attempt from its last autosave once the teacher closes the session", async () => {
+    const values = vi.fn(() => makeChain(undefined))
+    ;(db.insert as Mock).mockReturnValue({ values })
+    ;(db.select as Mock).mockImplementation(
+      selectByTable(
+        new Map<unknown, ReadonlyArray<unknown>>([
+          [examSessions, [makeSession({ status: "closed" })]],
+          [exams, [makeExamRow({ status: "final" })]],
+          [questions, [makeQuestionRow({ correctAnswer: "b", status: "accepted" })]],
+          [sessionStudents, [makeStudent({ answers: ANSWERS })]],
+          [sessionResults, []]
+        ])
+      )
+    )
+    const res = await buildHttpApiTestApp({ userId: "test-user-id" }).request("/api/sessions/ses-1/grade", {
+      method: "POST"
+    })
+    expect(res.status).toBe(200)
     expect(values).toHaveBeenCalledWith(expect.objectContaining({ sessionStudentId: "ss-1", score: 100 }))
   })
 

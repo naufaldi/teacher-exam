@@ -255,7 +255,8 @@ export const GradingServiceLive = Layer.effect(
         const submittedStudents = studentRows.filter((s) =>
           s.submittedAt !== null ||
           (s.answers !== null &&
-            now.getTime() > attemptDeadline(session, s.joinedAt).getTime() + SUBMIT_GRACE_MS)
+            (session.status === "closed" ||
+              now.getTime() > attemptDeadline(session, s.joinedAt).getTime() + SUBMIT_GRACE_MS))
         )
         const existingResults = yield* runDb(
           db
