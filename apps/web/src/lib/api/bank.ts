@@ -64,6 +64,13 @@ export const bankApi = {
     }
     return decodeEither(UseBankSheetResponseSchema, raw.right)
   },
+  getSheet: async (id: string): Promise<Either.Either<BankSheet, ApiClientFailure>> => {
+    const raw = await apiFetchEither<unknown>(`/bank/sheets/${id}`)
+    if (Either.isLeft(raw)) {
+      return raw as Either.Either<BankSheet, ApiClientFailure>
+    }
+    return decodeEither(BankSheetSchema, raw.right)
+  },
   updateSheet: async (
     id: string,
     body: UpdateBankSheetInput

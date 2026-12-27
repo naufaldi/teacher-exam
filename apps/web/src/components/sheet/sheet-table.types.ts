@@ -38,6 +38,7 @@ type SheetActionId =
   | "duplicate"
   | "duplicate-overflow"
   | "correction"
+  | "online-exam"
   | "share"
   | "use-sheet"
   | "toggle-public"
@@ -60,6 +61,7 @@ interface SheetTableHandlers {
   onDuplicate: (row: SheetTableRow) => void
   onDelete: (id: string) => Promise<void>
   onCorrection: (row: SheetTableRow) => void
+  onOnlineExam: (row: SheetTableRow) => void
   onShare?: (row: SheetTableRow) => void | Promise<void>
   onUseSheet?: (row: SheetTableRow) => void
   onTogglePublic?: (row: SheetTableRow) => void

@@ -95,6 +95,7 @@ async function load(exportPath: string, sqlite: Database.Database): Promise<Reco
   let expected: Record<string, number> | undefined
   const seen: Record<string, number> = {}
   const inserts = new Map<string, { columns: Array<string>; statement: Database.Statement }>()
+  const gradedStudentSessions = new Set<string>()
   let lineNumber = 0
   for await (const text of lines) {
     lineNumber += 1
@@ -129,6 +130,15 @@ async function load(exportPath: string, sqlite: Database.Database): Promise<Reco
     const targetColumns = schema.get(table)
     if (sourceColumns === undefined || targetColumns === undefined) fail(`row for unknown table ${table}`)
     const record = line["row"]
+    if (table === "session_results") {
+      const studentSession = String(record["session_student_id"])
+      if (gradedStudentSessions.has(studentSession)) {
+        fail(
+          `session_results has more than one result for session student ${studentSession}; resolve the duplicates in Postgres before the cutover`
+        )
+      }
+      gradedStudentSessions.add(studentSession)
+    }
     for (const key of Object.keys(record)) {
       if (sourceColumns[key] === undefined) fail(`row has column ${table}.${key} missing from the manifest`)
     }

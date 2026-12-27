@@ -12,7 +12,8 @@ describe("SheetTable", () => {
     onPrint: vi.fn(),
     onDuplicate: vi.fn(),
     onDelete: vi.fn(async () => {}),
-    onCorrection: vi.fn()
+    onCorrection: vi.fn(),
+    onOnlineExam: vi.fn()
   }
 
   beforeEach(() => {

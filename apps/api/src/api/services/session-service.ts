@@ -1,4 +1,4 @@
-import { exams, examSessions, questions, sessionStudents } from "@teacher-exam/db"
+import { classes, exams, examSessions, questions, sessionResults, sessionStudents } from "@teacher-exam/db"
 import { resolveExamSubjectLabel } from "@teacher-exam/shared"
 import type {
   CreateSessionInput,
@@ -6,12 +6,16 @@ import type {
   SaveSessionAnswersInput,
   SessionAttempt,
   SessionDetailResponse,
+  SessionMonitorResponse,
+  SessionMonitorStudent,
   SessionQuestion,
+  SessionStatus,
   SessionStudent,
   StartSessionInput,
-  SubmitSessionInput
+  SubmitSessionInput,
+  TeacherSessionSummary
 } from "@teacher-exam/shared"
-import { and, eq, isNull } from "drizzle-orm"
+import { and, eq, inArray, isNull } from "drizzle-orm"
 import { Context, Data, Effect, Layer, Match } from "effect"
 import { toExam } from "../../lib/exams-query"
 import { rowToQuestion } from "../../lib/question-mapper"
@@ -47,6 +51,18 @@ export class SessionClosedError extends Data.TaggedError("SessionClosedError")<{
   code: string
 }> {}
 
+export class SessionWindowInvalidError extends Data.TaggedError("SessionWindowInvalidError")<{
+  reason: string
+}> {}
+
+export class ClassNotFoundError extends Data.TaggedError("ClassNotFoundError")<{
+  classId: string
+}> {}
+
+export class TeacherSessionNotFoundError extends Data.TaggedError("TeacherSessionNotFoundError")<{
+  sessionId: string
+}> {}
+
 export class SessionSaveError extends Data.TaggedError("SessionSaveError")<{
   cause: unknown
 }> {}
@@ -58,8 +74,25 @@ export interface SessionServiceApi {
     input: CreateSessionInput
   ) => Effect.Effect<
     ExamSession,
-    ExamNotFoundError | ExamNotFinalError | SessionSaveError | ApiDatabaseError
+    | ExamNotFoundError
+    | ExamNotFinalError
+    | ClassNotFoundError
+    | SessionWindowInvalidError
+    | SessionSaveError
+    | ApiDatabaseError
   >
+  readonly listExamSessions: (
+    userId: string,
+    examId: string
+  ) => Effect.Effect<ReadonlyArray<TeacherSessionSummary>, ExamNotFoundError | ApiDatabaseError>
+  readonly getSessionMonitor: (
+    userId: string,
+    sessionId: string
+  ) => Effect.Effect<SessionMonitorResponse, TeacherSessionNotFoundError | ApiDatabaseError>
+  readonly closeSession: (
+    userId: string,
+    sessionId: string
+  ) => Effect.Effect<TeacherSessionSummary, TeacherSessionNotFoundError | ApiDatabaseError>
   readonly getPublicSession: (
     code: string
   ) => Effect.Effect<SessionDetailResponse | null, ApiDatabaseError>
@@ -158,6 +191,30 @@ export function attemptDeadline(session: SessionRow, joinedAt: Date): Date {
 
 function isSessionClosed(session: SessionRow, now: Date): boolean {
   return session.status === "closed" || now.getTime() >= toDate(session.closesAt).getTime()
+}
+
+export function effectiveSessionStatus(session: SessionRow, now: Date): SessionStatus {
+  if (isSessionClosed(session, now)) return "closed"
+  if (now.getTime() >= toDate(session.opensAt).getTime()) return "open"
+  return "scheduled"
+}
+
+function studentState(
+  session: SessionRow,
+  student: SessionStudentRow,
+  now: Date
+): SessionMonitorStudent["state"] {
+  if (student.submittedAt !== null) return "submitted"
+  return acceptsWrites(session, student, now) ? "in_progress" : "expired"
+}
+
+function countAnswers(answers: unknown): number {
+  if (answers === null || typeof answers !== "object" || Array.isArray(answers)) return 0
+  return Object.keys(answers).length
+}
+
+function toTime(value: Date | string | number): number {
+  return toDate(value).getTime()
 }
 
 function acceptsWrites(session: SessionRow, student: SessionStudentRow, now: Date): boolean {
@@ -280,14 +337,58 @@ export const SessionServiceLive = Layer.effect(
         return studentRow
       })
 
-    const createSession = (
+    const summarize = (
+      rows: ReadonlyArray<SessionRow>,
+      now: Date
+    ): Effect.Effect<ReadonlyArray<TeacherSessionSummary>, ApiDatabaseError, DbClient> =>
+      Effect.gen(function*() {
+        if (rows.length === 0) return []
+        const sessionIds = rows.map((row) => row.id)
+        const classIds = [...new Set(rows.map((row) => row.classId))]
+        const [classRows, studentRows, resultRows] = yield* Effect.all([
+          runDb(db.select().from(classes).where(inArray(classes.id, classIds))),
+          runDb(db.select().from(sessionStudents).where(inArray(sessionStudents.sessionId, sessionIds))),
+          runDb(db.select().from(sessionResults).where(inArray(sessionResults.sessionId, sessionIds)))
+        ])
+        const classNames = new Map(classRows.map((row) => [row.id, row.name]))
+        return [...rows]
+          .sort((a, b) => toTime(b.opensAt) - toTime(a.opensAt))
+          .map((row) => {
+            const students = studentRows.filter((student) => student.sessionId === row.id)
+            const graded = new Set(
+              resultRows.filter((result) => result.sessionId === row.id).map((result) => result.sessionStudentId)
+            )
+            return {
+              ...toExamSession(row),
+              effectiveStatus: effectiveSessionStatus(row, now),
+              className: classNames.get(row.classId) ?? null,
+              joinedCount: students.length,
+              submittedCount: students.filter((student) => student.submittedAt !== null).length,
+              gradedCount: graded.size
+            }
+          })
+      })
+
+    const fetchOwnedSession = (
       userId: string,
-      examId: string,
-      input: CreateSessionInput
-    ): Effect.Effect<
-      ExamSession,
-      ExamNotFoundError | ExamNotFinalError | SessionSaveError | ApiDatabaseError
-    > =>
+      sessionId: string
+    ): Effect.Effect<SessionRow, TeacherSessionNotFoundError | ApiDatabaseError, DbClient> =>
+      Effect.gen(function*() {
+        const sessionRows = yield* runDb(
+          db.select().from(examSessions).where(eq(examSessions.id, sessionId)).limit(1)
+        )
+        const sessionRow = sessionRows[0]
+        if (!sessionRow) return yield* Effect.fail(new TeacherSessionNotFoundError({ sessionId }))
+        const examRows = yield* runDb(
+          db.select().from(exams).where(eq(exams.id, sessionRow.examId)).limit(1)
+        )
+        if (examRows[0]?.userId !== userId) {
+          return yield* Effect.fail(new TeacherSessionNotFoundError({ sessionId }))
+        }
+        return sessionRow
+      })
+
+    const createSession: SessionServiceApi["createSession"] = (userId, examId, input) =>
       Effect.gen(function*() {
         const examRows = yield* runDb(
           db.select().from(exams).where(eq(exams.id, examId)).limit(1)
@@ -299,6 +400,22 @@ export const SessionServiceLive = Layer.effect(
         if (examRow.status !== "final") {
           return yield* Effect.fail(new ExamNotFinalError({ examId }))
         }
+        const opensAt = new Date(input.opensAt)
+        const closesAt = new Date(input.closesAt)
+        if (Number.isNaN(opensAt.getTime()) || Number.isNaN(closesAt.getTime())) {
+          return yield* Effect.fail(new SessionWindowInvalidError({ reason: "Tanggal sesi tidak valid" }))
+        }
+        if (closesAt.getTime() <= opensAt.getTime()) {
+          return yield* Effect.fail(
+            new SessionWindowInvalidError({ reason: "Waktu tutup harus setelah waktu buka" })
+          )
+        }
+        const classRows = yield* runDb(
+          db.select().from(classes).where(eq(classes.id, input.classId as string)).limit(1)
+        )
+        if (classRows[0]?.userId !== userId) {
+          return yield* Effect.fail(new ClassNotFoundError({ classId: input.classId as string }))
+        }
         const now = new Date()
         const inserted = yield* runDb(
           db
@@ -308,8 +425,8 @@ export const SessionServiceLive = Layer.effect(
               examId,
               classId: input.classId as string,
               sessionCode: makeSessionCode(),
-              opensAt: new Date(input.opensAt),
-              closesAt: new Date(input.closesAt),
+              opensAt,
+              closesAt,
               durationMinutes: input.durationMinutes ?? null,
               status: "scheduled",
               createdAt: now,
@@ -322,6 +439,65 @@ export const SessionServiceLive = Layer.effect(
           return yield* Effect.fail(new SessionSaveError({ cause: "No row returned" }))
         }
         return toExamSession(row)
+      }).pipe(Effect.provideService(DbClient, db))
+
+    const listExamSessions: SessionServiceApi["listExamSessions"] = (userId, examId) =>
+      Effect.gen(function*() {
+        const examRows = yield* runDb(
+          db.select().from(exams).where(eq(exams.id, examId)).limit(1)
+        )
+        if (examRows[0]?.userId !== userId) {
+          return yield* Effect.fail(new ExamNotFoundError({ examId }))
+        }
+        const sessionRows = yield* runDb(
+          db.select().from(examSessions).where(eq(examSessions.examId, examId))
+        )
+        return yield* summarize(sessionRows, new Date())
+      }).pipe(Effect.provideService(DbClient, db))
+
+    const getSessionMonitor: SessionServiceApi["getSessionMonitor"] = (userId, sessionId) =>
+      Effect.gen(function*() {
+        const sessionRow = yield* fetchOwnedSession(userId, sessionId)
+        const now = new Date()
+        const [summaries, questionRows, studentRows, resultRows] = yield* Effect.all([
+          summarize([sessionRow], now),
+          runDb(db.select().from(questions).where(eq(questions.examId, sessionRow.examId))),
+          runDb(db.select().from(sessionStudents).where(eq(sessionStudents.sessionId, sessionRow.id))),
+          runDb(db.select().from(sessionResults).where(eq(sessionResults.sessionId, sessionRow.id)))
+        ])
+        const scores = new Map(resultRows.map((result) => [result.sessionStudentId, result.score]))
+        const students = studentRows
+          .map((student): SessionMonitorStudent => ({
+            id: student.id as SessionMonitorStudent["id"],
+            studentName: student.studentName,
+            identifier: student.identifier,
+            joinedAt: toDate(student.joinedAt).toISOString(),
+            submittedAt: student.submittedAt === null ? null : toDate(student.submittedAt).toISOString(),
+            deadlineAt: attemptDeadline(sessionRow, toDate(student.joinedAt)).toISOString(),
+            state: studentState(sessionRow, student, now),
+            answeredCount: countAnswers(student.answers),
+            score: scores.get(student.id) ?? null
+          }))
+          .sort((a, b) => a.studentName.localeCompare(b.studentName, "id"))
+        return {
+          session: summaries[0]!,
+          totalQuestions: questionRows.length,
+          students
+        }
+      }).pipe(Effect.provideService(DbClient, db))
+
+    const closeSession: SessionServiceApi["closeSession"] = (userId, sessionId) =>
+      Effect.gen(function*() {
+        const sessionRow = yield* fetchOwnedSession(userId, sessionId)
+        const now = new Date()
+        yield* runDb(
+          db
+            .update(examSessions)
+            .set({ status: "closed", updatedAt: now })
+            .where(eq(examSessions.id, sessionRow.id))
+        )
+        const summaries = yield* summarize([{ ...sessionRow, status: "closed", updatedAt: now }], now)
+        return summaries[0]!
       }).pipe(Effect.provideService(DbClient, db))
 
     const getPublicSession = (
@@ -340,12 +516,15 @@ export const SessionServiceLive = Layer.effect(
         const examRow = examRows[0]
         if (!examRow) return null
 
-        const questionRows = yield* runDb(
-          db
-            .select()
-            .from(questions)
-            .where(eq(questions.examId, sessionRow.examId))
-        )
+        const isOpen = Date.now() >= toTime(sessionRow.opensAt)
+        const questionRows = isOpen
+          ? yield* runDb(
+            db
+              .select()
+              .from(questions)
+              .where(eq(questions.examId, sessionRow.examId))
+          )
+          : []
 
         const exam = toExam(examRow)
         return {
@@ -436,6 +615,15 @@ export const SessionServiceLive = Layer.effect(
         }
       }).pipe(Effect.provideService(DbClient, db))
 
-    return { createSession, getPublicSession, startSession, saveAnswers, submitSession }
+    return {
+      createSession,
+      listExamSessions,
+      getSessionMonitor,
+      closeSession,
+      getPublicSession,
+      startSession,
+      saveAnswers,
+      submitSession
+    }
   })
 )

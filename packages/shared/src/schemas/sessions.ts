@@ -177,3 +177,40 @@ export const SubmitSessionResponseSchema = Schema.Struct({
 export type SubmitSessionResponse = typeof SubmitSessionResponseSchema.Type
 
 export type SessionListResponse = ReadonlyArray<ExamSession>
+
+// ── Teacher delivery views ─────────────────────────────────
+export const TeacherSessionSummarySchema = Schema.Struct({
+  ...ExamSessionSchema.fields,
+  effectiveStatus: SessionStatusSchema,
+  className: Schema.NullOr(Schema.String),
+  joinedCount: Schema.Int,
+  submittedCount: Schema.Int,
+  gradedCount: Schema.Int
+})
+export type TeacherSessionSummary = typeof TeacherSessionSummarySchema.Type
+
+export const TeacherSessionListResponseSchema = Schema.Array(TeacherSessionSummarySchema)
+export type TeacherSessionListResponse = typeof TeacherSessionListResponseSchema.Type
+
+export const SessionStudentStateSchema = Schema.Literal("in_progress", "submitted", "expired")
+export type SessionStudentState = typeof SessionStudentStateSchema.Type
+
+export const SessionMonitorStudentSchema = Schema.Struct({
+  id: Schema.String.pipe(Schema.brand("SessionStudentId")),
+  studentName: Schema.String,
+  identifier: Schema.NullOr(Schema.String),
+  joinedAt: Schema.String,
+  submittedAt: Schema.NullOr(Schema.String),
+  deadlineAt: Schema.String,
+  state: SessionStudentStateSchema,
+  answeredCount: Schema.Int,
+  score: Schema.NullOr(Schema.Int)
+})
+export type SessionMonitorStudent = typeof SessionMonitorStudentSchema.Type
+
+export const SessionMonitorResponseSchema = Schema.Struct({
+  session: TeacherSessionSummarySchema,
+  totalQuestions: Schema.Int,
+  students: Schema.Array(SessionMonitorStudentSchema)
+})
+export type SessionMonitorResponse = typeof SessionMonitorResponseSchema.Type

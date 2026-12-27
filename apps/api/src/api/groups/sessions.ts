@@ -8,9 +8,12 @@ import {
   SaveSessionAnswersResponseSchema,
   SessionAttemptSchema,
   SessionDetailResponseSchema,
+  SessionMonitorResponseSchema,
   StartSessionInputSchema,
   SubmitSessionInputSchema,
-  SubmitSessionResponseSchema
+  SubmitSessionResponseSchema,
+  TeacherSessionListResponseSchema,
+  TeacherSessionSummarySchema
 } from "@teacher-exam/shared"
 import { Schema } from "effect"
 import {
@@ -27,6 +30,7 @@ import { GlobalRateLimit } from "../middleware/rate-limit"
 
 const idParam = HttpApiSchema.param("id", Schema.String)
 const codeParam = HttpApiSchema.param("code", Schema.String)
+const sessionIdParam = HttpApiSchema.param("sessionId", Schema.String)
 
 export const SessionsGroup = HttpApiGroup.make("sessions").add(
   HttpApiEndpoint.post("createSession")`/exams/${idParam}/sessions`
@@ -34,10 +38,35 @@ export const SessionsGroup = HttpApiGroup.make("sessions").add(
     .addSuccess(ExamSessionSchema, { status: 201 })
     .addError(ApiNotFound, { status: 404 })
     .addError(ApiExamNotFinal, { status: 400 })
+    .addError(ApiBadRequest, { status: 400 })
     .addError(ApiDatabaseError, { status: 500 })
     .middleware(Authorization)
     .middleware(GlobalRateLimit)
 )
+  .add(
+    HttpApiEndpoint.get("listExamSessions")`/exams/${idParam}/sessions`
+      .addSuccess(TeacherSessionListResponseSchema)
+      .addError(ApiNotFound, { status: 404 })
+      .addError(ApiDatabaseError, { status: 500 })
+      .middleware(Authorization)
+      .middleware(GlobalRateLimit)
+  )
+  .add(
+    HttpApiEndpoint.get("getSessionMonitor")`/sessions/${sessionIdParam}/monitor`
+      .addSuccess(SessionMonitorResponseSchema)
+      .addError(ApiNotFound, { status: 404 })
+      .addError(ApiDatabaseError, { status: 500 })
+      .middleware(Authorization)
+      .middleware(GlobalRateLimit)
+  )
+  .add(
+    HttpApiEndpoint.post("closeSession")`/sessions/${sessionIdParam}/close`
+      .addSuccess(TeacherSessionSummarySchema)
+      .addError(ApiNotFound, { status: 404 })
+      .addError(ApiDatabaseError, { status: 500 })
+      .middleware(Authorization)
+      .middleware(GlobalRateLimit)
+  )
 
 export const PublicSessionsGroup = HttpApiGroup.make("publicSessions")
   .add(

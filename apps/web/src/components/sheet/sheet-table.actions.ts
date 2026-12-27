@@ -1,4 +1,4 @@
-import { KOREKSI_DISABLED_TITLE, KOREKSI_ENABLED } from "../../lib/feature-flags.js"
+import { DELIVERY_ENABLED, KOREKSI_DISABLED_TITLE, KOREKSI_ENABLED } from "../../lib/feature-flags.js"
 import type {
   SheetActionDef,
   SheetActionId,
@@ -107,6 +107,13 @@ function getSheetActions(
       disabled: !KOREKSI_ENABLED,
       ...(KOREKSI_ENABLED ? {} : { disabledTitle: KOREKSI_DISABLED_TITLE })
     })
+    if (DELIVERY_ENABLED) {
+      pushAction(actions, {
+        id: "online-exam",
+        placement: "overflow",
+        label: "Ujian online"
+      })
+    }
     if (variant === "history") {
       pushAction(actions, {
         id: "share",

@@ -1,9 +1,14 @@
 import Database from "better-sqlite3"
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import { describe, expect, test } from "vitest"
 import { importLegacyExport } from "../import-legacy-export.js"
+
+const shippedMigrationCount = (JSON.parse(
+  readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../migrations/meta/_journal.json"), "utf8")
+) as { entries: Array<unknown> }).entries.length
 
 const tables = [
   "account",
@@ -175,7 +180,7 @@ describe("importLegacyExport", () => {
     expect(question.exam_id).toBe(examRow.id)
     expect(JSON.parse(question.payload)).toEqual({ kind: "mcq", options: ["3/4", "2/6"], note: "line\nbreak" })
     expect(db.prepare("SELECT hits FROM rate_limit_counters").get()).toEqual({ hits: "{\"login\":[1,2]}" })
-    expect(db.prepare("SELECT count(*) AS n FROM __drizzle_migrations").get()).toEqual({ n: 1 })
+    expect(db.prepare("SELECT count(*) AS n FROM __drizzle_migrations").get()).toEqual({ n: shippedMigrationCount })
     db.close()
   })
 
@@ -237,6 +242,41 @@ describe("importLegacyExport", () => {
         counts({ exams: 0, rate_limit_counters: 0 })
       ],
       error: /foreign key/
+    },
+    {
+      name: "two results for the same student session",
+      lines: () => {
+        const resultColumns = {
+          id: "uuid",
+          session_student_id: "uuid",
+          session_id: "uuid",
+          exam_id: "uuid",
+          student_name: "text",
+          score: "integer",
+          correct_count: "integer",
+          total_count: "integer"
+        }
+        const result = (id: string, score: number) =>
+          row("session_results", {
+            id,
+            session_student_id: "ss-1",
+            session_id: "s-1",
+            exam_id: examRow.id,
+            student_name: "Budi",
+            score,
+            correct_count: 1,
+            total_count: 2
+          })
+        return [
+          manifest({ session_results: resultColumns }),
+          row("user", userRow),
+          row("exams", examRow),
+          result("r-1", 50),
+          result("r-2", 50),
+          counts({ questions: 0, rate_limit_counters: 0, session_results: 2 })
+        ]
+      },
+      error: /session_results has more than one result for session student ss-1; resolve the duplicates in Postgres/
     }
   ])("stops on $name and leaves no database behind", async ({ error, lines }) => {
     const { exportPath, target } = setup(lines())

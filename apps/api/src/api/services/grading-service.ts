@@ -7,7 +7,7 @@ import type {
   SessionResult,
   SessionResultsResponse
 } from "@teacher-exam/shared"
-import { eq } from "drizzle-orm"
+import { eq, inArray } from "drizzle-orm"
 import { Context, Data, Effect, Layer, Match } from "effect"
 import { toExam } from "../../lib/exams-query"
 import { rowToQuestion } from "../../lib/question-mapper"
@@ -77,6 +77,8 @@ type SessionRow = typeof examSessions.$inferSelect
 type ResultRow = typeof sessionResults.$inferSelect
 
 const PASSING_THRESHOLD = 70
+
+export const RESULT_ROWS_PER_INSERT = 7
 
 function toIso(value: Date | string | null): string | null {
   if (value === null) return null
@@ -267,37 +269,37 @@ export const GradingServiceLive = Layer.effect(
         const gradedStudentIds = new Set(existingResults.map((r) => r.sessionStudentId))
         const ungradedStudents = submittedStudents.filter((s) => !gradedStudentIds.has(s.id))
 
-        for (const student of ungradedStudents) {
+        const resultValues = ungradedStudents.map((student) => {
           const answers = (student.answers ?? {}) as Record<string, unknown>
-          const perQuestion = questionsSorted.map((q) => {
-            const raw = answers[q.id]
-            return gradeQuestion(q, readAnswer(raw))
-          })
+          const perQuestion = questionsSorted.map((q) => gradeQuestion(q, readAnswer(answers[q.id])))
           const correctCount = perQuestion.filter((p) => p.isCorrect).length
-          const score = computeScore(correctCount, totalCount)
+          return {
+            id: crypto.randomUUID(),
+            sessionStudentId: student.id,
+            sessionId: session.id,
+            examId: exam.id,
+            studentName: student.studentName,
+            score: computeScore(correctCount, totalCount),
+            correctCount,
+            totalCount,
+            gradedStatus: "auto" as const,
+            answers: perQuestion,
+            gradedAt: now,
+            createdAt: now,
+            updatedAt: now
+          }
+        })
+
+        for (let start = 0; start < resultValues.length; start += RESULT_ROWS_PER_INSERT) {
           yield* runDb(
             db
               .insert(sessionResults)
-              .values({
-                id: crypto.randomUUID(),
-                sessionStudentId: student.id,
-                sessionId: session.id,
-                examId: exam.id,
-                studentName: student.studentName,
-                score,
-                correctCount,
-                totalCount,
-                gradedStatus: "auto",
-                answers: perQuestion,
-                gradedAt: now,
-                createdAt: now,
-                updatedAt: now
-              })
-              .onConflictDoNothing()
+              .values(resultValues.slice(start, start + RESULT_ROWS_PER_INSERT))
+              .onConflictDoNothing({ target: sessionResults.sessionStudentId })
           )
         }
 
-        return { gradedCount: submittedStudents.length }
+        return { gradedCount: ungradedStudents.length }
       }).pipe(Effect.provideService(DbClient, db))
 
     const listResults: GradingServiceApi["listResults"] = (userId, sessionId) =>
@@ -323,7 +325,17 @@ export const GradingServiceLive = Layer.effect(
         const sessionRows = yield* runDb(
           db.select().from(examSessions).where(eq(examSessions.examId, exam.id))
         )
-        const latestSession = sessionRows[0]
+        const newestFirst = [...sessionRows].sort((a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        )
+        const allRows = newestFirst.length === 0 ? [] : yield* runDb(
+          db
+            .select()
+            .from(sessionResults)
+            .where(inArray(sessionResults.sessionId, newestFirst.map((session) => session.id)))
+        )
+        const latestSession = newestFirst.find((session) => allRows.some((row) => row.sessionId === session.id)) ??
+          newestFirst[0]
         if (!latestSession) {
           return {
             sessionId: "" as SessionResultsResponse["sessionId"],
@@ -333,9 +345,7 @@ export const GradingServiceLive = Layer.effect(
             stats: computeStats([])
           }
         }
-        const rows = yield* runDb(
-          db.select().from(sessionResults).where(eq(sessionResults.sessionId, latestSession.id))
-        )
+        const rows = allRows.filter((row) => row.sessionId === latestSession.id)
         const results = rows.map(toSessionResult)
         return {
           sessionId: latestSession.id as SessionResultsResponse["sessionId"],

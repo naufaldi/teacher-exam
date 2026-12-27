@@ -1,10 +1,19 @@
-import type { SessionResult, SessionResultsResponse } from "@teacher-exam/shared"
-import { SessionResultSchema, SessionResultsResponseSchema } from "@teacher-exam/shared"
+import type { GradeSessionResponse, SessionResult, SessionResultsResponse } from "@teacher-exam/shared"
+import { GradeSessionResponseSchema, SessionResultSchema, SessionResultsResponseSchema } from "@teacher-exam/shared"
 import { Either } from "effect"
 import type { ApiClientFailure } from "../api-errors.js"
 import { apiFetchEither, decodeEither } from "./core.js"
 
 export const resultsApi = {
+  gradeSession: async (
+    sessionId: string
+  ): Promise<Either.Either<GradeSessionResponse, ApiClientFailure>> => {
+    const raw = await apiFetchEither<unknown>(`/sessions/${sessionId}/grade`, { method: "POST" })
+    if (Either.isLeft(raw)) {
+      return raw as Either.Either<GradeSessionResponse, ApiClientFailure>
+    }
+    return decodeEither(GradeSessionResponseSchema, raw.right)
+  },
   listByExam: async (
     examId: string
   ): Promise<Either.Either<SessionResultsResponse, ApiClientFailure>> => {

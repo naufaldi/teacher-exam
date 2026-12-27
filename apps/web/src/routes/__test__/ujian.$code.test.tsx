@@ -111,11 +111,31 @@ function renderRoute() {
 }
 
 describe("Ujian take-exam route", () => {
-  it("renders the exam title and start form (questions gated until start)", async () => {
-    getMock.mockResolvedValue(Either.right(makeDetail()))
+  it("renders the exam heading and start form (questions gated until start)", async () => {
+    getMock.mockResolvedValue(Either.right(makeDetail({ subject: "IPAS" })))
     renderRoute()
-    expect(await screen.findByText("Latihan IPAS")).toBeInTheDocument()
+    expect(await screen.findByRole("heading", { name: "IPAS · Kelas 5" })).toBeInTheDocument()
     expect(await screen.findByRole("button", { name: /mulai/i })).toBeInTheDocument()
+  })
+
+  it("names the exam by subject and grade instead of the teacher's internal sheet title", async () => {
+    getMock.mockResolvedValue(
+      Either.right(makeDetail({ title: "Bahasa Indonesia / Kelas 5 / formatif", subject: "Bahasa Indonesia" }))
+    )
+    renderRoute()
+    expect(await screen.findByRole("heading", { name: "Bahasa Indonesia · Kelas 5" })).toBeInTheDocument()
+    expect(screen.queryByText(/formatif/)).not.toBeInTheDocument()
+  })
+
+  it("loads the questions once a scheduled session opens", async () => {
+    const opensAt = new Date(Date.now() + 400).toISOString()
+    getMock
+      .mockResolvedValueOnce(Either.right(makeDetail({ opensAt, questions: [] })))
+      .mockResolvedValue(Either.right(makeDetail({ opensAt })))
+    renderRoute()
+    expect(await screen.findByRole("heading", { name: /belum dibuka/i })).toBeInTheDocument()
+    expect(await screen.findByText(/1 soal/, {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(getMock).toHaveBeenCalledTimes(2)
   })
 
   it("starts the session and enrolls the student", async () => {

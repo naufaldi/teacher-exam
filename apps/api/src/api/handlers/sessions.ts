@@ -16,28 +16,65 @@ export const SessionsLive = HttpApiBuilder.group(
   TeacherExamApi,
   "sessions",
   (handlers) =>
-    handlers.handle("createSession", ({ path, payload }) =>
-      Effect.gen(function*() {
-        const { userId } = yield* CurrentUser
-        const service = yield* SessionService
-        return yield* service.createSession(userId, path.id, payload)
-      }).pipe(
-        Effect.catchTags({
-          ExamNotFoundError: (e) =>
-            Effect.fail(new ApiNotFound({ error: `Exam ${e.examId} not found`, code: "NOT_FOUND" })),
-          ExamNotFinalError: (e) =>
-            Effect.fail(
-              new ApiExamNotFinal({ error: `Exam ${e.examId} is not final`, code: "EXAM_NOT_FINAL" })
-            ),
-          SessionSaveError: (e) =>
-            Effect.fail(
-              new ApiDatabaseError({
-                error: `Session save failed: ${String(e.cause)}`,
-                code: "DATABASE_ERROR"
-              })
-            )
-        })
-      ))
+    handlers
+      .handle("createSession", ({ path, payload }) =>
+        Effect.gen(function*() {
+          const { userId } = yield* CurrentUser
+          const service = yield* SessionService
+          return yield* service.createSession(userId, path.id, payload)
+        }).pipe(
+          Effect.catchTags({
+            ExamNotFoundError: (e) =>
+              Effect.fail(new ApiNotFound({ error: `Exam ${e.examId} not found`, code: "NOT_FOUND" })),
+            ExamNotFinalError: (e) =>
+              Effect.fail(
+                new ApiExamNotFinal({ error: `Exam ${e.examId} is not final`, code: "EXAM_NOT_FINAL" })
+              ),
+            ClassNotFoundError: (e) =>
+              Effect.fail(new ApiNotFound({ error: `Class ${e.classId} not found`, code: "NOT_FOUND" })),
+            SessionWindowInvalidError: (e) => Effect.fail(new ApiBadRequest({ error: e.reason, code: "BAD_REQUEST" })),
+            SessionSaveError: (e) =>
+              Effect.fail(
+                new ApiDatabaseError({
+                  error: `Session save failed: ${String(e.cause)}`,
+                  code: "DATABASE_ERROR"
+                })
+              )
+          })
+        ))
+      .handle("listExamSessions", ({ path }) =>
+        Effect.gen(function*() {
+          const { userId } = yield* CurrentUser
+          const service = yield* SessionService
+          return yield* service.listExamSessions(userId, path.id)
+        }).pipe(
+          Effect.catchTags({
+            ExamNotFoundError: (e) =>
+              Effect.fail(new ApiNotFound({ error: `Exam ${e.examId} not found`, code: "NOT_FOUND" }))
+          })
+        ))
+      .handle("getSessionMonitor", ({ path }) =>
+        Effect.gen(function*() {
+          const { userId } = yield* CurrentUser
+          const service = yield* SessionService
+          return yield* service.getSessionMonitor(userId, path.sessionId)
+        }).pipe(
+          Effect.catchTags({
+            TeacherSessionNotFoundError: (e) =>
+              Effect.fail(new ApiNotFound({ error: `Session ${e.sessionId} not found`, code: "NOT_FOUND" }))
+          })
+        ))
+      .handle("closeSession", ({ path }) =>
+        Effect.gen(function*() {
+          const { userId } = yield* CurrentUser
+          const service = yield* SessionService
+          return yield* service.closeSession(userId, path.sessionId)
+        }).pipe(
+          Effect.catchTags({
+            TeacherSessionNotFoundError: (e) =>
+              Effect.fail(new ApiNotFound({ error: `Session ${e.sessionId} not found`, code: "NOT_FOUND" }))
+          })
+        ))
 )
 
 export const PublicSessionsLive = HttpApiBuilder.group(

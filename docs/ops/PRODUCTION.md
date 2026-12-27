@@ -300,8 +300,23 @@ ssh vps-faldi 'docker exec teacher-exam-api-1 wget -qO- http://localhost:3001/ap
 | `AI_MODEL` | `.env.production` | provider-specific | OpenAI default `gpt-6-luna`. MiniMax default `MiniMax-M2.7` when that provider is selected. |
 | `AI_DISCUSSION_MODEL` | `.env.production` | provider-specific | Discussion/pembahasan + curriculum validation override |
 | `VITE_API_URL` | docker-compose build arg | `https://api-ujian-sekolah.naufaldi.com/api` | Baked into JS bundle at build time; changes require `--build web` |
+| `VITE_DELIVERY_ENABLED` | GitHub repo variable → web build arg | unset (off) | Online exam delivery UI. Baked in at build time; only the exact value `true` turns it on. See [Online exam delivery flag](#online-exam-delivery-flag). |
 
 ---
+
+## Online exam delivery flag
+
+The teacher screens for online exams (**Ujian online**, real results in **Koreksi**, **Analitik**, and the dashboard links to them) sit behind `VITE_DELIVERY_ENABLED`. Vite bakes it into the web bundle when the image is built (`apps/web/src/lib/feature-flags.ts`), so it is not a runtime setting and changing it in `.env.production` does nothing.
+
+The release path passes it like this: repository variable `VITE_DELIVERY_ENABLED` → `.github/workflows/deploy.yml` build arg → `ARG`/`ENV` in `apps/web/Dockerfile` → `pnpm --filter @teacher-exam/web build`. While the variable is unset or holds anything other than `true`, every release build ships with delivery off. CI sets it to `true` for tests only (`.github/workflows/ci.yml`); that does not reach a release image.
+
+To turn it on for a release, once the owner decides to roll it out:
+
+1. GitHub → **Settings → Secrets and variables → Actions → Variables** → add `VITE_DELIVERY_ENABLED` = `true`.
+2. Run **Actions → Build and Deploy → Run workflow** on `main` and type `deploy`. The web image has to be rebuilt; restarting the container is not enough.
+3. Check that **Ujian online** appears on an exam card on the dashboard.
+
+To turn it off, delete the variable (or set it to `false`) and run the deploy again. The API delivery routes are available either way; the flag only hides or shows the web UI.
 
 ## Google OAuth Setup
 

@@ -64,6 +64,18 @@ describe("getSheetActions", () => {
     expect(ids).not.toContain("edit")
   })
 
+  it("final sheets offer an online exam from history and the dashboard", () => {
+    for (const variant of ["history", "dashboard-recent"] as const) {
+      const online = getSheetActions(variant, finalRow).find((a) => a.id === "online-exam")
+      expect(online).toMatchObject({ label: "Ujian online", placement: "overflow" })
+    }
+  })
+
+  it("draft sheets cannot be delivered online yet", () => {
+    const ids = getSheetActions("history", examToSheetRow(makeExam({ status: "draft" }))).map((a) => a.id)
+    expect(ids).not.toContain("online-exam")
+  })
+
   it("bank-mine shows use-sheet and preview", () => {
     const ids = getSheetActions("bank-mine", bankRow).map((a) => a.id)
     expect(ids).toContain("use-sheet")

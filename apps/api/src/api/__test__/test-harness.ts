@@ -23,6 +23,7 @@ import { ResultsLive } from "../handlers/results"
 import { PublicSessionsLive, SessionsLive } from "../handlers/sessions"
 import { TemplatesLive } from "../handlers/templates"
 import { adjustGenerateResponseStatus } from "../lib/generate-response"
+import { sanitizePublicSessionDecodeError } from "../lib/public-session-decode-error"
 import { attachRateLimitHeaders } from "../lib/rate-limit-response"
 import { AuthorizationLive, TestAuthorizationLive } from "../middleware/auth"
 import {
@@ -183,7 +184,7 @@ export function buildTestHandler(opts: Parameters<typeof createHttpApiTestLayer>
       const request = new Request(`http://localhost${path}`, init)
       const response = await handler(request)
       const withRateLimit = await attachRateLimitHeaders(response)
-      return adjustGenerateResponseStatus(request, withRateLimit)
+      return adjustGenerateResponseStatus(request, await sanitizePublicSessionDecodeError(request, withRateLimit))
     },
     dispose
   }

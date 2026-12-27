@@ -26,7 +26,7 @@ Nothing here runs automatically. Merging to `main` runs CI only. A deploy happen
 
 ## Cutover (operator, on the VPS)
 
-Run each step by hand and check its output before going on. Times are short for a small database. The API is down from step 2 to step 6.
+Run each step by hand and check its output before going on. Times are short for a small database. The API is down from step 2 to step 7 (or until step 3 stops the cutover).
 
 ```bash
 cd ~/projects/teacher-exam
@@ -42,16 +42,24 @@ mkdir -p "$LEGACY_EXPORT_DIR" && chmod 700 "$LEGACY_EXPORT_DIR"
    (umask 077; $COMPOSE --profile legacy exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > ~/backups/teacher-exam_pre-sqlite_$(date +%Y%m%d%H%M).sql)
    ```
 2. **Stop writes.** `docker stop teacher-exam-api-1`. Postgres keeps running.
-3. **Export.** `sh scripts/legacy-postgres-export.sh "$LEGACY_EXPORT_DIR/legacy-export.jsonl"`. It ends with `legacy export ok`, refuses to overwrite an existing file, and creates the file with mode 600.
-4. **Pull the new image** (built by a manual run, or `docker pull ghcr.io/naufaldi/teacher-exam/teacher-exam-api:<sha>`), then import:
+3. **Check for duplicate results (stop on any row).** SQLite allows one result per student session, and migration `0001_session_results_unique_student` adds that rule as a unique index. Postgres never had it. Run the check after writes stop, so no new rows can arrive:
+   ```bash
+   $COMPOSE --profile legacy exec -T db sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB" -At -c "SELECT session_student_id, count(*) FROM session_results GROUP BY 1 HAVING count(*) > 1"'
+   ```
+   - **No output:** go on to step 4.
+   - **Any output: STOP the cutover here.** Each line is a student session with more than one result (`<session_student_id>|<count>`). Restart the old API with `docker start teacher-exam-api-1` and save the output for the owner. Don't delete, merge, or edit any row, in Postgres or in the export. Someone who can tell which result is correct for each student must decide that, and then the cutover starts again from step 1.
+
+   The later steps never remove duplicates either. The import (step 5) stops with `session_results has more than one result for session student <id>` and leaves no database file. Migration `0001` on an existing SQLite file fails with `UNIQUE constraint failed`, rolls back, and leaves every row as it was.
+4. **Export.** `sh scripts/legacy-postgres-export.sh "$LEGACY_EXPORT_DIR/legacy-export.jsonl"`. It ends with `legacy export ok`, refuses to overwrite an existing file, and creates the file with mode 600.
+5. **Pull the new image** (built by a manual run, or `docker pull ghcr.io/naufaldi/teacher-exam/teacher-exam-api:<sha>`), then import:
    ```bash
    IMAGE_TAG=<sha> $COMPOSE --profile legacy run --rm -T legacy-import < "$LEGACY_EXPORT_DIR/legacy-export.jsonl"
    ```
    The export goes in on stdin, so the file can stay mode 600 and owned by you.
    It prints a row count for each table, then `legacy import ok -> /data/teacher-exam.sqlite`. Check those counts against the `counts` line at the end of the export file. If anything fails, no database file is left behind.
-5. **Check the schema.** `IMAGE_TAG=<sha> $COMPOSE --profile migrate run --rm migrate` prints `sqlite migrate ok`.
-6. **Start the new version.** Persist `IMAGE_TAG=<sha>` in `.env.production`, then run `$COMPOSE up -d api web`. Do **not** write the Postgres-era tag to `.deploy-previous-tag`: `scripts/vps-rollback.sh` would start that image under the SQLite compose file. Rolling back across the cutover is the manual row below. Check `/api/health`, sign in, open one existing exam and one share link.
-7. Keep Postgres, `db_data`, the dump and the export until the cutover is accepted. After that, delete the export, because it contains personal data.
+6. **Check the schema.** `IMAGE_TAG=<sha> $COMPOSE --profile migrate run --rm migrate` prints `sqlite migrate ok`.
+7. **Start the new version.** Persist `IMAGE_TAG=<sha>` in `.env.production`, then run `$COMPOSE up -d api web`. Do **not** write the Postgres-era tag to `.deploy-previous-tag`: `scripts/vps-rollback.sh` would start that image under the SQLite compose file. Rolling back across the cutover is the manual row below. Check `/api/health`, sign in, open one existing exam and one share link.
+8. Keep Postgres, `db_data`, the dump and the export until the cutover is accepted. After that, delete the export, because it contains personal data.
 
 From then on, deploy with **Actions → Build and Deploy → Run workflow** on `main` and type `deploy`.
 
@@ -59,7 +67,7 @@ From then on, deploy with **Actions → Build and Deploy → Run workflow** on `
 
 | Situation | Action |
 |---|---|
-| Import or migrate failed (steps 3–5) | Postgres is unchanged. Run **Set the SQLite file aside** below; if the import failed it finds no file and does nothing. Then `docker start teacher-exam-api-1` brings back the Postgres API. Remove the stale export and repeat from step 3. |
+| Import or migrate failed (steps 4–6) | Postgres is unchanged. Run **Set the SQLite file aside** below; if the import failed it finds no file and does nothing. Then `docker start teacher-exam-api-1` brings back the Postgres API. Remove the stale export and repeat from step 3. A duplicate-result failure means step 3 was skipped: stop and follow step 3, without removing rows. |
 | New SQLite version misbehaves right after cutover | Stop it with `$COMPOSE stop api web`, then run **Set the SQLite file aside**. Then `git checkout <previous main sha>` (the compose file that still points at Postgres), set `IMAGE_TAG=<old tag>` and run `$COMPOSE up -d`. Postgres has the data as it was at step 2. Anything written to SQLite after the cutover is **not** copied back; it stays in the aside file. |
 | A later SQLite deploy fails smoke | The workflow runs `scripts/vps-rollback.sh`, which restores the previous image tag on the same SQLite file. |
 | A later migration damaged data | Stop `api`, copy the newest `/data/teacher-exam.sqlite.pre-migrate-*.bak` over `/data/teacher-exam.sqlite` inside a one-off container on `sqlite_data`, then start the previous image tag. |

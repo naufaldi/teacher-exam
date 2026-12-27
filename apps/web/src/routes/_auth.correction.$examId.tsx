@@ -221,7 +221,7 @@ function SessionResultsPanel({ data }: SessionResultsPanelProps) {
     return (
       <EmptyState
         title="Belum ada hasil otomatis"
-        description="Siswa yang menyetorkan jawaban via sesi ujian akan muncul di sini setelah dinilai."
+        description="Jawaban siswa dari sesi online muncul di sini setelah dinilai di halaman Ujian online."
         className="py-8"
       />
     )
@@ -508,12 +508,30 @@ function CorrectionPage() {
 
         {/* RIGHT PANEL — rekap (40%) */}
         <div className="lg:w-[40%] space-y-4">
+          {DELIVERY_ENABLED && sessionResults ?
+            (
+              <section className="space-y-3" aria-labelledby="online-results-heading">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 id="online-results-heading" className="text-body font-semibold text-text-primary">
+                    Hasil ujian online
+                  </h2>
+                  <Link
+                    to="/ujian-online/$examId"
+                    params={{ examId: exam.id }}
+                    className="text-body-sm font-medium text-primary-700 hover:underline"
+                  >
+                    Kelola sesi
+                  </Link>
+                </div>
+                <SessionResultsPanel data={sessionResults} />
+              </section>
+            ) :
+            null}
+
           <div className="flex items-center gap-2">
             <Users size={16} className="text-text-tertiary" />
             <h2 className="text-body font-semibold text-text-primary">Rekap Kelas (sesi ini)</h2>
           </div>
-
-          {DELIVERY_ENABLED && sessionResults && <SessionResultsPanel data={sessionResults} />}
 
           <RekapTable
             rekapList={state.rekapList}
