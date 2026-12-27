@@ -21,6 +21,7 @@ type AnswerByQuestion = Record<
 type SaveState = "idle" | "saving" | "saved" | "error"
 
 const AUTOSAVE_DELAY_MS = 800
+const SAVE_RETRY_MS = 3000
 
 function tokenKey(code: string): string {
   return `ujian:${code}`
@@ -94,6 +95,9 @@ function UjianTakeExamPage() {
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null)
   const [saveState, setSaveState] = useState<SaveState>("idle")
   const [nowMs, setNowMs] = useState(() => Date.now())
+  const [resumeFailed, setResumeFailed] = useState(false)
+  const [resumeTick, setResumeTick] = useState(0)
+  const [saveRetryTick, setSaveRetryTick] = useState(0)
   const dirtyRef = useRef(false)
   const submittingRef = useRef(false)
   const answersRef = useRef<AnswerByQuestion>({})
@@ -130,15 +134,20 @@ function UjianTakeExamPage() {
       if (cancelled) return
       setResuming(false)
       if (Either.isLeft(result)) {
-        if (failureStatus(result.left) === 404) forgetToken(code)
+        if (failureStatus(result.left) === 404) {
+          forgetToken(code)
+          return
+        }
+        setResumeFailed(true)
         return
       }
+      setResumeFailed(false)
       adoptAttempt(result.right)
     })
     return () => {
       cancelled = true
     }
-  }, [code, adoptAttempt])
+  }, [code, adoptAttempt, resumeTick])
 
   useEffect(() => {
     if (attempt !== null) return
@@ -206,11 +215,12 @@ function UjianTakeExamPage() {
             return
           }
           setSaveState("error")
+          window.setTimeout(() => setSaveRetryTick((t) => t + 1), SAVE_RETRY_MS)
         }
       )
     }, AUTOSAVE_DELAY_MS)
     return () => window.clearTimeout(id)
-  }, [answers, attempt, code, submitted, timeUp])
+  }, [answers, attempt, code, submitted, timeUp, saveRetryTick])
 
   // Anti-cheat: flag on tab hide, disable copy
   useEffect(() => {
@@ -265,6 +275,25 @@ function UjianTakeExamPage() {
       <div className="min-h-screen bg-bg-app flex items-center justify-center px-6">
         <p className="text-body-sm text-text-secondary">Memuat sesi…</p>
       </div>
+    )
+  }
+
+  if (resumeFailed && !attempt) {
+    return (
+      <NoticeCard title="Gagal memuat ujianmu">
+        <p className="text-body-sm text-text-secondary">
+          Jawabanmu masih tersimpan. Periksa koneksi lalu coba lagi.
+        </p>
+        <Button
+          className="w-full"
+          onClick={() => {
+            setResuming(true)
+            setResumeTick((t) => t + 1)
+          }}
+        >
+          Coba lagi
+        </Button>
+      </NoticeCard>
     )
   }
 

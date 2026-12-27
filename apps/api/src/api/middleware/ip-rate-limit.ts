@@ -141,12 +141,12 @@ type SessionRateSubject = {
 
 function sessionRateSubject(url: string): SessionRateSubject | undefined {
   const path = url.split("?")[0] ?? url
-  const match = /^\/api\/sessions\/([^/]+)(?:\/(start|submit))?$/.exec(path)
+  const match = /^\/api\/sessions\/([^/]+)(?:\/(start|submit|answers))?$/.exec(path)
   const rawCode = match?.[1]
   if (rawCode === undefined || rawCode.length === 0) return undefined
   const code = decodeURIComponent(rawCode)
   const action = match?.[2]
-  if (action === "start" || action === "submit") return { code, action: "write" }
+  if (action === "start" || action === "submit" || action === "answers") return { code, action: "write" }
   return { code, action: "lobby" }
 }
 

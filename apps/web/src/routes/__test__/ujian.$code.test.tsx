@@ -226,4 +226,19 @@ describe("Ujian take-exam route", () => {
       { timeout: 4000 }
     )
   })
+
+  it("keeps the stored attempt and offers a retry when resuming fails for a non-404 reason", async () => {
+    const user = userEvent.setup()
+    window.localStorage.setItem("ujian:ABC123", "tok-1")
+    getMock.mockResolvedValue(Either.right(makeDetail()))
+    startMock.mockResolvedValueOnce(Either.left({ _tag: "NetworkClientError", message: "offline" }))
+    startMock.mockResolvedValueOnce(Either.right(makeAttempt()))
+    renderRoute()
+    const retry = await screen.findByRole("button", { name: /coba lagi/i })
+    expect(screen.queryByLabelText(/nama/i)).not.toBeInTheDocument()
+    expect(window.localStorage.getItem("ujian:ABC123")).toBe("tok-1")
+    await user.click(retry)
+    expect(await screen.findAllByRole("radio")).toHaveLength(4)
+    expect(startMock).toHaveBeenLastCalledWith("ABC123", { token: "tok-1" })
+  })
 })
