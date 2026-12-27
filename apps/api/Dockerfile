@@ -1,5 +1,5 @@
 FROM node:22-bookworm AS base
-RUN corepack enable && corepack prepare pnpm@10.15.0 --activate
+RUN corepack enable && corepack prepare pnpm@10.34.10 --activate
 
 FROM base AS deps
 WORKDIR /app

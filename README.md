@@ -79,7 +79,7 @@ docs/
 
 ## Local dev
 
-Requires **Node ≥ 22** and **pnpm 10.15+**.
+Requires **Node ≥ 22.19** and **pnpm 10.34.10**. Use the pinned pnpm version so the frozen install builds the native SQLite driver.
 
 ```bash
 pnpm install
