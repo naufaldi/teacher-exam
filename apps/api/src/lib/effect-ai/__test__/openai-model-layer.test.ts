@@ -1,8 +1,10 @@
 import { LanguageModel } from "@effect/ai"
 import { Effect, Option, Schema, Stream } from "effect"
 import { afterEach, describe, expect, it } from "vitest"
+import { runDiscussionSse } from "../../../api/lib/sse-discussion"
 import { buildOpenAiModelLayers } from "../layers"
 import { buildPrompt } from "../prompt"
+import { runStreamText } from "../run"
 
 const openAiConfig = {
   provider: "openai" as const,
@@ -43,6 +45,14 @@ function responseBody(text: string) {
       total_tokens: 5
     }
   }
+}
+
+function delta(text: string): string {
+  return `data: ${JSON.stringify({ type: "response.output_text.delta", item_id: "msg_1", delta: text })}`
+}
+
+function sseBody(events: ReadonlyArray<string>): string {
+  return events.map((event) => `${event}\n\n`).join("")
 }
 
 describe("buildOpenAiModelLayers", () => {
@@ -163,5 +173,57 @@ describe("buildOpenAiModelLayers", () => {
     expect(Array.from(chunks).join("")).toBe("hello")
     expect(calls[0]?.["stream"]).toBe(true)
     expect(calls[0]?.["max_output_tokens"]).toBe(50)
+  })
+
+  it.each([
+    ["an error event", [delta("partial "), "data: {\"type\":\"error\",\"message\":\"overloaded\"}"]],
+    ["a failed response", [
+      delta("partial "),
+      `data: ${JSON.stringify({ type: "response.failed", response: { status: "failed" } })}`
+    ]],
+    ["a stream that ends before the response completes", [delta("partial ")]]
+  ])("does not store a discussion when the stream ends with %s", async (_label, events) => {
+    globalThis.fetch = (async () =>
+      new Response(sseBody(events), { status: 200, headers: { "content-type": "text/event-stream" } })) as typeof fetch
+    const layers = buildOpenAiModelLayers(openAiConfig)
+    const stored: Array<string> = []
+
+    const response = runDiscussionSse(
+      runStreamText({
+        modelLayer: layers.discussion,
+        prompt: buildPrompt({ system: "sys", user: "pembahasan" }),
+        model: "gpt-6-luna",
+        logEvent: "discussion",
+        errorContext: { provider: "openai", baseURL: "https://proxy.example/v1" }
+      }),
+      (discussionMd) =>
+        Effect.sync(() =>
+          stored.push(discussionMd)
+        )
+    )
+    const body = await response.text()
+
+    expect(stored).toEqual([])
+    expect(body).toContain("event: error")
+    expect(body).not.toContain("event: done")
+  })
+
+  it("fails with the HTTP status when the Responses API rejects the request", async () => {
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ error: { message: "bad key server-only-marker" } }), {
+        status: 401,
+        headers: { "content-type": "application/json" }
+      })) as typeof fetch
+
+    const layers = buildOpenAiModelLayers(openAiConfig)
+    const exit = await Effect.runPromiseExit(
+      LanguageModel.generateText({
+        prompt: buildPrompt({ system: "sys", user: "user text" })
+      }).pipe(Effect.provide(layers.text))
+    )
+
+    expect(exit._tag).toBe("Failure")
+    expect(JSON.stringify(exit)).toContain("401")
+    expect(JSON.stringify(exit)).not.toContain("server-only-marker")
   })
 })

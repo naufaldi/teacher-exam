@@ -43,7 +43,6 @@
     "overrides": {
       "parse5@>=8 <8.1.1": "8.1.1",
       "effect@>=3 <4": "3.22.6",
-      "@effect/ai-openai>effect": "4.0.2",
       "brace-expansion@>=3.0.0 <5.0.12": "5.0.12",
       "browserslist@<=4.28.6": "4.28.7",
       "ws@<8.23.0": "8.23.4",

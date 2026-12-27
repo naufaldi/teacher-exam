@@ -1,22 +1,34 @@
-export type WorkerBindings = {
-  readonly DB: {
-    prepare: (query: string) => {
-      bind: (...params: Array<unknown>) => {
-        all: () => Promise<{ results?: Array<Record<string, unknown>> }>
-        run: () => Promise<unknown>
-        raw: () => Promise<Array<Array<unknown>>>
-        first: <T = unknown>() => Promise<T | null>
-      }
-      all: () => Promise<{ results?: Array<Record<string, unknown>> }>
-      run: () => Promise<unknown>
-      raw: () => Promise<Array<Array<unknown>>>
-      first: <T = unknown>() => Promise<T | null>
-    }
+import type { R2BucketBinding } from "./api/services/object-storage-r2-binding"
+
+type D1Statement = {
+  all: () => Promise<{ results?: Array<Record<string, unknown>> }>
+  run: () => Promise<unknown>
+  raw: () => Promise<Array<Array<unknown>>>
+  first: <T = unknown>() => Promise<T | null>
+}
+
+export type D1Binding = {
+  prepare: (query: string) => D1Statement & {
+    bind: (...params: Array<unknown>) => D1Statement
   }
+}
+
+export type WorkerBindings = {
+  readonly DB?: D1Binding
+  readonly FILES?: R2BucketBinding
   readonly BROWSER?: {
     quickAction: (action: "pdf", input: { html: string }) => Promise<Response>
   }
   readonly [key: string]: unknown
+}
+
+export type WorkerBindingsWithDb = WorkerBindings & { readonly DB: D1Binding }
+
+export const missingD1BindingMessage = "Missing D1 binding DB. Bind the teacher-exam D1 database to this Worker."
+
+export function hasD1Binding(env: WorkerBindings): env is WorkerBindingsWithDb {
+  const db = env.DB as { prepare?: unknown } | undefined
+  return typeof db === "object" && db !== null && typeof db.prepare === "function"
 }
 
 export function applyWorkerEnv(env: WorkerBindings): void {
@@ -25,6 +37,5 @@ export function applyWorkerEnv(env: WorkerBindings): void {
       process.env[key] = value
     }
   }
-  process.env["DATABASE_URL"] ??= "d1"
-  process.env["OBJECT_STORAGE_BACKEND"] ??= "memory"
+  process.env["DATABASE_URL"] = "d1"
 }

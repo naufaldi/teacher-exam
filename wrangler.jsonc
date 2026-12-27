@@ -4,6 +4,11 @@
   "main": "apps/api/src/worker.ts",
   "compatibility_date": "2026-12-20",
   "compatibility_flags": ["nodejs_compat"],
+  "alias": {
+    "playwright": "./apps/api/src/worker-stubs/playwright.ts",
+    "better-sqlite3": "./apps/api/src/worker-stubs/better-sqlite3.ts",
+    "@sentry/node": "./apps/api/src/worker-stubs/sentry-node.ts"
+  },
   "observability": {
     "enabled": true,
     "traces": { "enabled": true }
@@ -14,6 +19,9 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
   "d1_databases": [
     {
       "binding": "DB",
@@ -22,10 +30,63 @@
       "migrations_dir": "packages/db/src/migrations"
     }
   ],
+  "r2_buckets": [
+    {
+      "binding": "FILES",
+      "bucket_name": "teacher-exam-files"
+    }
+  ],
   "browser": {
     "binding": "BROWSER"
   },
-  "triggers": {
-    "crons": ["* * * * *"]
+  "env": {
+    "staging": {
+      "name": "teacher-exam-staging",
+      "vars": {
+        "NODE_ENV": "production",
+        "AI_PROVIDER": "openai"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "teacher-exam-staging",
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "packages/db/src/migrations"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "FILES",
+          "bucket_name": "teacher-exam-staging-files"
+        }
+      ],
+      "browser": {
+        "binding": "BROWSER"
+      }
+    },
+    "production": {
+      "name": "teacher-exam-production",
+      "vars": {
+        "NODE_ENV": "production",
+        "AI_PROVIDER": "openai"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "teacher-exam-production",
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "packages/db/src/migrations"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "FILES",
+          "bucket_name": "teacher-exam-production-files"
+        }
+      ],
+      "browser": {
+        "binding": "BROWSER"
+      }
+    }
   }
 }
