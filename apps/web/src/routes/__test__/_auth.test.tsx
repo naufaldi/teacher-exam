@@ -89,6 +89,17 @@ beforeEach(() => {
 })
 
 describe("_auth.beforeLoad", () => {
+  it("sends a signed-out visitor of /admin to the admin sign-in page", async () => {
+    mockGetSession.mockResolvedValue(null)
+    let caught: (Error & Record<string, unknown>) | undefined
+    try {
+      await beforeLoad({ location: { pathname: "/admin" } })
+    } catch (e) {
+      caught = e as Error & Record<string, unknown>
+    }
+    expect(caught?.["to"]).toBe("/masuk-admin")
+  })
+
   it("redirects to / with session_expired when no session", async () => {
     mockGetSession.mockResolvedValue(null)
     let caught: (Error & Record<string, unknown>) | undefined

@@ -4,7 +4,11 @@
 // Usage: node scripts/d1-rehearsal/journey.mjs <base-url> <work-dir>
 import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
+import { createRequire } from "node:module"
 import { join } from "node:path"
+
+const require = createRequire(new URL("../../apps/api/package.json", import.meta.url))
+const { makeSignature } = await import(require.resolve("better-auth/crypto"))
 
 const [base, work] = process.argv.slice(2)
 const finalExamId = "10000000-0000-4000-8000-000000000001"
@@ -12,6 +16,19 @@ const draftExamId = "10000000-0000-4000-8000-000000000002"
 const classId = "20000000-0000-4000-8000-000000000001"
 const steps = []
 let cookie = ""
+
+function env(name) {
+  const value = process.env[name]
+  assert.ok(value, `${name} is required`)
+  return value
+}
+
+// Teachers sign in with Google, which a local rehearsal cannot reach, so the journey reuses the imported
+// teacher sessions and signs their tokens the way better-auth does.
+async function sessionCookie(token) {
+  const signed = `${token}.${await makeSignature(token, env("REHEARSAL_SESSION_SECRET"))}`
+  return `better-auth.session_token=${encodeURIComponent(signed)}`
+}
 
 async function call(method, path, { auth = true, body, expect = 200, form } = {}) {
   const headers = { origin: base }
@@ -49,9 +66,21 @@ try {
     await call("GET", "/api/exams", { auth: false, expect: 401 })
   })
 
-  await step("imported teacher signs in (dev login, local only)", async () => {
-    const response = await call("POST", "/api/dev/login", { auth: false })
-    cookie = response.headers.get("set-cookie").split(";")[0]
+  await step("dev login and teacher passwords stay closed with dev auth off", async () => {
+    const devLogin = await fetch(`${base}/api/dev/login`, { method: "POST", headers: { origin: base } })
+    assert.ok(devLogin.status === 403 || devLogin.status === 404, `dev login answered ${devLogin.status}`)
+    const response = await call("POST", "/api/auth/sign-in/email", {
+      auth: false,
+      body: { email: env("REHEARSAL_GURU_EMAIL"), password: env("REHEARSAL_GURU_PASSWORD") },
+      expect: 401
+    })
+    assert.equal((await response.json()).code, "INVALID_EMAIL_OR_PASSWORD")
+    assert.equal(response.headers.get("set-cookie"), null)
+    return { devLogin: devLogin.status }
+  })
+
+  await step("imported teacher keeps the session from Google sign-in", async () => {
+    cookie = await sessionCookie("synthetic-guru-session-token")
     const me = await (await call("GET", "/api/me")).json()
     assert.equal(me.id, "u-guru")
     assert.equal(me.username, "guru.rehearsal")
@@ -223,31 +252,58 @@ try {
     return { upload: upload.id }
   })
 
-  await step("super admin vs teacher access", async () => {
-    const adminEmail = process.env["REHEARSAL_ADMIN_EMAIL"]
-    const adminPassword = process.env["REHEARSAL_ADMIN_PASSWORD"]
-    assert.ok(adminEmail && adminPassword, "REHEARSAL_ADMIN_EMAIL and REHEARSAL_ADMIN_PASSWORD are required")
+  await step("password super admin vs Google teachers", async () => {
+    const adminEmail = env("REHEARSAL_ADMIN_EMAIL")
+    const adminPassword = env("REHEARSAL_ADMIN_PASSWORD")
+    const teacherCookie = cookie
     await call("GET", "/api/admin/overview", { auth: false, expect: 401 })
     await call("GET", "/api/admin/overview", { expect: 403 })
     await call("GET", "/api/admin/users", { expect: 403 })
+    cookie = await sessionCookie("synthetic-session-token")
+    await call("GET", "/api/admin/overview", { expect: 403 })
+
+    const wrong = await call("POST", "/api/auth/sign-in/email", {
+      auth: false,
+      body: { email: adminEmail, password: `${adminPassword}-wrong` },
+      expect: 401
+    })
+    assert.equal((await wrong.json()).code, "INVALID_EMAIL_OR_PASSWORD")
 
     const signIn = await call("POST", "/api/auth/sign-in/email", {
       auth: false,
-      body: { email: adminEmail, password: adminPassword }
+      body: { email: adminEmail.toUpperCase(), password: adminPassword }
     })
-    const teacherCookie = cookie
-    cookie = signIn.headers.get("set-cookie").split(";")[0]
+    cookie = signIn.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ")
+    const adminCookie = cookie
     try {
       await call("GET", "/api/admin/overview")
       const users = await (await call("GET", "/api/admin/users")).json()
       const emails = users.map((user) => user.email).sort()
-      assert.deepEqual(emails, [adminEmail, "rehearsal.guru@example.test"].sort())
+      assert.deepEqual(emails, [adminEmail, env("REHEARSAL_GOOGLE_EMAIL"), env("REHEARSAL_GURU_EMAIL")].sort())
+      const admin = users.find((user) => user.email === adminEmail)
+      assert.deepEqual(admin.providers, ["credential"])
       const exams = JSON.stringify(await (await call("GET", "/api/admin/exams")).json())
       assert.ok(exams.includes(finalExamId), "admin sees the teacher's imported exam")
       const audit = await (await call("GET", "/api/admin/audit")).json()
       assert.equal(audit.filter((entry) => entry.action === "super_admin.bootstrap").length, 1)
-      await call("POST", "/api/admin/users/u-other/delete", { body: { confirm: adminEmail }, expect: 409 })
-      return { adminSees: { users: users.length } }
+      await call("POST", `/api/admin/users/${admin.id}/delete`, { body: { confirm: adminEmail }, expect: 409 })
+
+      await call("POST", "/api/auth/sign-out", { body: {} })
+      cookie = adminCookie
+      await call("GET", "/api/admin/overview", { expect: 401 })
+
+      let limited = 0
+      for (let attempt = 1; attempt <= 6 && limited === 0; attempt++) {
+        const response = await fetch(`${base}/api/auth/sign-in/email`, {
+          method: "POST",
+          headers: { origin: base, "content-type": "application/json" },
+          body: JSON.stringify({ email: adminEmail, password: `${adminPassword}-guess-${attempt}` })
+        })
+        if (response.status === 429) limited = attempt
+        else assert.equal(response.status, 401)
+      }
+      assert.ok(limited > 0, "repeated wrong passwords are rate limited")
+      return { adminSees: { users: users.length }, rateLimitedAtAttempt: limited }
     } finally {
       cookie = teacherCookie
     }

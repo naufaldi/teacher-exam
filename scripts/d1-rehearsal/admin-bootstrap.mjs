@@ -1,14 +1,19 @@
-// Runs the super-admin bootstrap SQL (admin:bootstrap --d1-sql) against the rehearsal's local D1 and
-// asserts the single-admin rules: imported users start as teachers, the first grant works once, a repeat
-// is a no-op, a second person is refused, and the unique index blocks a direct second grant.
+// Runs the password super-admin bootstrap SQL (admin:bootstrap --d1-sql, password on stdin) against the
+// rehearsal's local D1 and asserts the single-admin rules: imported users stay teachers, a teacher's email
+// is refused, the first run creates one password-only admin, a rerun keeps the original password, a second
+// email is refused, and the unique index blocks a direct second grant. The SQL file holds only the scrypt
+// hash and is deleted after each run.
 // Usage: node scripts/d1-rehearsal/admin-bootstrap.mjs <persist-dir> <admin-email> <teacher-email>
+//   with REHEARSAL_ADMIN_PASSWORD in the environment.
 import assert from "node:assert/strict"
 import { execFileSync, spawnSync } from "node:child_process"
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 
 const [persist, adminEmail, teacherEmail] = process.argv.slice(2)
+const adminPassword = process.env["REHEARSAL_ADMIN_PASSWORD"] ?? ""
+assert.ok(adminPassword.length >= 16, "REHEARSAL_ADMIN_PASSWORD (16+ characters) is required")
 const root = resolve(new URL("../..", import.meta.url).pathname)
 const wrangler = join(root, "node_modules/.bin/wrangler")
 const d1 = ["d1", "execute", "teacher-exam", "--local", "--persist-to", persist]
@@ -23,38 +28,60 @@ function roles() {
   return Object.fromEntries(rows("SELECT email, role FROM user ORDER BY email").map((row) => [row.email, row.role]))
 }
 
+function adminAccounts() {
+  return rows(
+    "SELECT u.email AS email, a.provider_id AS provider, a.password AS hash FROM user u JOIN account a ON a.user_id = u.id WHERE u.role = 'super_admin'"
+  )
+}
+
 function bootstrapAudits() {
   return rows("SELECT count(*) AS n FROM admin_audit_log WHERE action = 'super_admin.bootstrap'")[0].n
 }
 
-function bootstrap(email) {
+function bootstrap(email, password) {
   const sql = execFileSync("pnpm", ["--silent", "--filter", "@teacher-exam/api", "admin:bootstrap", "--d1-sql"], {
     cwd: root,
     encoding: "utf8",
-    env: { ...process.env, SUPER_ADMIN_EMAIL: email }
+    input: password,
+    env: { ...process.env, SUPER_ADMIN_EMAIL: email, SUPER_ADMIN_PASSWORD: "" }
   })
-  const file = join(scratch, `${email}.sql`)
-  writeFileSync(file, sql)
-  execFileSync(wrangler, [...d1, "--yes", "--file", file], { cwd: root, stdio: "pipe" })
+  assert.ok(!sql.includes(password), "bootstrap SQL must never contain the password")
+  const file = join(scratch, "bootstrap.sql")
+  writeFileSync(file, sql, { mode: 0o600 })
+  try {
+    execFileSync(wrangler, [...d1, "--yes", "--file", file], { cwd: root, stdio: "pipe" })
+  } finally {
+    rmSync(file, { force: true })
+  }
 }
 
-assert.deepEqual(roles(), { [adminEmail]: "teacher", [teacherEmail]: "teacher" })
-console.log("ok  imported users start as teachers")
+const imported = roles()
+assert.ok(Object.keys(imported).length >= 2 && Object.values(imported).every((role) => role === "teacher"))
+assert.equal(imported[teacherEmail], "teacher")
+assert.equal(imported[adminEmail], undefined)
+console.log("ok  imported users start as teachers and nobody is super admin")
 
-bootstrap(adminEmail)
-assert.deepEqual(roles(), { [adminEmail]: "super_admin", [teacherEmail]: "teacher" })
-assert.equal(bootstrapAudits(), 1)
-console.log(`ok  first grant makes ${adminEmail} super admin with one audit row`)
+bootstrap(teacherEmail, adminPassword)
+assert.deepEqual(roles(), imported)
+assert.equal(bootstrapAudits(), 0)
+console.log(`ok  bootstrap refuses ${teacherEmail}, an existing Google teacher`)
 
-bootstrap(adminEmail)
-assert.deepEqual(roles(), { [adminEmail]: "super_admin", [teacherEmail]: "teacher" })
+bootstrap(adminEmail, adminPassword)
+const created = adminAccounts()
+assert.deepEqual(created.map(({ email, provider }) => ({ email, provider })), [{ email: adminEmail, provider: "credential" }])
+assert.match(created[0].hash, /^[0-9a-f]{32}:[0-9a-f]{128}$/)
 assert.equal(bootstrapAudits(), 1)
-console.log("ok  repeat grant is a no-op")
+console.log(`ok  first run creates ${adminEmail} as the password-only super admin with one audit row`)
 
-bootstrap(teacherEmail)
-assert.deepEqual(roles(), { [adminEmail]: "super_admin", [teacherEmail]: "teacher" })
+bootstrap(adminEmail, `${adminPassword}-changed`)
+assert.deepEqual(adminAccounts(), created)
 assert.equal(bootstrapAudits(), 1)
-console.log(`ok  second grant for a Google-verified ${teacherEmail} is refused`)
+console.log("ok  rerun is a no-op and keeps the original password hash")
+
+bootstrap("second.admin@example.test", adminPassword)
+assert.equal(roles()["second.admin@example.test"], undefined)
+assert.deepEqual(adminAccounts(), created)
+console.log("ok  a second admin email is refused")
 
 const direct = spawnSync(
   wrangler,
@@ -63,5 +90,5 @@ const direct = spawnSync(
 )
 assert.notEqual(direct.status, 0)
 assert.match(`${direct.stdout}${direct.stderr}`, /UNIQUE constraint failed/)
-assert.deepEqual(roles(), { [adminEmail]: "super_admin", [teacherEmail]: "teacher" })
+assert.equal(roles()[teacherEmail], "teacher")
 console.log("ok  unique index blocks a direct second super admin")

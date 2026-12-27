@@ -33,6 +33,7 @@ export const Route = createFileRoute("/_auth")({
     })
     const user = session?.data?.user as RouteUser | undefined
     if (!user) {
+      if (location.pathname === "/admin") throw redirect({ to: "/masuk-admin" })
       throw redirect({ to: "/", search: { reason: "session_expired" } })
     }
 

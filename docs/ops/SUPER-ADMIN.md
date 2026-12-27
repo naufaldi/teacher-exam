@@ -1,48 +1,106 @@
 # Super admin
 
-Teacher Exam has exactly one super admin, who manages every teacher's data from `/admin`. Everyone else is an ordinary teacher (`user.role = 'teacher'`) and can only touch their own records.
+Teacher Exam has exactly one super admin, who manages every teacher's data from `/admin`. The super admin is a separate account that signs in with **email and password** at `/masuk-admin`. Teachers keep signing in with Google and can only touch their own records (`user.role = 'teacher'`).
 
 ## How the single admin is enforced
 
-- `user.role` is `teacher` (the default for every existing and new account) or `super_admin`.
-- A partial unique index, `user_single_super_admin ON user(role) WHERE role = 'super_admin'`, lets the database hold at most one super admin. Two bootstraps racing each other cannot both win.
-- Sign-up and profile updates cannot set the role: better-auth declares the field with `input: false`.
-- Every `/api/admin/*` call checks the session (401 without one) and then reads the role fresh from the database (403 for teachers). The UI hides the Admin link and shows "Tidak punya akses" to teachers, but the server enforces it regardless.
-- The super admin cannot delete their own account, either from `/admin` or from Akun → Hapus akun (both return 409). They also cannot delete another super admin.
+- `user.role` is `teacher` (the default for every existing and new account) or `super_admin`. A partial unique index, `user_single_super_admin ON user(role) WHERE role = 'super_admin'`, lets the database hold at most one super admin.
+- The super admin account has exactly one sign-in method: a better-auth `credential` account holding a scrypt hash. Every `/api/admin/*` call checks the session against the database, skipping the 5-minute cookie cache, so sign-out takes effect immediately. Without a session the call gets 401. It then requires `role = 'super_admin'`, a credential account and **no other provider**. Anything else gets 403.
+- Google can never confer admin:
+  - better-auth refuses to create or link any account for the super admin, so Google sign-in with the admin's email fails instead of linking.
+  - better-auth also refuses any admin session that does not come from password sign-in (`/sign-in/email`, or `/change-password` while signed in).
+  - A holder left over from the old Google bootstrap (#312) gets 403, even with a live session.
+- Password sign-in is for the super admin only. Outside local dev auth (`DEV_AUTH_ENABLED`), a teacher who somehow has a password still gets the same generic `INVALID_EMAIL_OR_PASSWORD` 401 as a wrong password. Password sign-up is disabled and there is no reset email.
+- Brute force: `POST /api/auth/sign-in/email` is limited in the persisted `rate_limit_counters` store, which is shared across processes and Worker isolates:
+  - 5 per minute and 30 per hour per client.
+  - 10 per 15 minutes per submitted email.
+  - Further attempts get 429 with `Retry-After`. If the store is unavailable, sign-in is refused with 503.
+  - On Workers the client is `cf-connecting-ip`. On the VPS it is the socket peer, or `cf-connecting-ip` from a trusted proxy (`TRUSTED_PROXY_IPS` / `TRUSTED_PROXY_HOSTS`).
+  - The real defence is the password itself: at least 16 characters, ideally 32 random ones.
+- Role and sign-up fields cannot be set by users: better-auth declares `role` with `input: false`. The super admin cannot delete their own account (409).
 
 ## Bootstrap (one time per environment)
 
-Requirements for the email you pass:
+The bootstrap creates the admin account itself. Pick an email that **no teacher account uses** (for example a dedicated `admin@…` address) and a generated password.
 
-1. An account with that email already exists, meaning the person has signed in with Google at least once.
-2. `email_verified = 1`. Google sign-in sets this.
-3. A linked `google` account row.
-4. Nobody else is super admin yet.
-
-If any requirement fails, nothing changes and the command says why. A repeat run for the same person is a no-op. Credentials, sessions and other records are never touched. A successful grant writes one `super_admin.bootstrap` row to `admin_audit_log`.
+- Input: `SUPER_ADMIN_EMAIL` from the environment. The password is read from **stdin**, or from `SUPER_ADMIN_PASSWORD` (for `sops exec-env`). Never pass it as a command argument.
+- The password must be 16–128 characters. The script never prints it. The database and the D1 SQL only ever hold the scrypt hash.
+- Results:
+  - **Created:** one user (`role = super_admin`, email verified, profile complete), one credential account and one `super_admin.bootstrap` audit row (one transaction on SQLite; on D1 each statement is guarded on its own).
+  - **Already exists:** if the email is already the password super admin, nothing changes and the password is **not** replaced. A rerun is safe.
+  - **Refused, nothing written:**
+    - The email belongs to a teacher (`email_in_use`).
+    - Another super admin exists (`another_super_admin`).
+    - A Google-linked holder from the old bootstrap exists (`legacy_google_holder`, see Transition).
+    - The password is too short or too long (`weak_password`).
 
 ### Node and SQLite (local, VPS)
 
+Generate the password straight into your password manager or an owner-only file, then pipe it in:
+
 ```bash
-SUPER_ADMIN_EMAIL=you@example.com pnpm --filter @teacher-exam/api admin:bootstrap
+# local example: keep the password only in a file readable by you
+umask 077 && openssl rand -base64 32 > ~/.super-admin-password
+SUPER_ADMIN_EMAIL=admin@example.com pnpm --filter @teacher-exam/api admin:bootstrap < ~/.super-admin-password
 ```
 
-On the VPS, run it inside the API container so it uses the production `DATABASE_URL`. Apply migration `0002_super_admin` first. The normal release path (Build and Deploy) runs it.
+On the VPS, run it inside the API container so it uses the production `DATABASE_URL`, and pipe the password over stdin (`docker compose exec -T api … < file`) rather than putting it on the command line. Apply migrations first. The normal release path (Build and Deploy) runs them.
 
 ### Cloudflare D1
 
-The Worker has no shell, so the same guarded statements run through Wrangler:
+The Worker has no shell, so the script prints guarded SQL that Wrangler runs. The SQL contains only the hash. Delete the file afterwards.
 
 ```bash
-SUPER_ADMIN_EMAIL=you@example.com pnpm --silent --filter @teacher-exam/api admin:bootstrap --d1-sql > /tmp/super-admin.sql
-npx wrangler d1 execute <database> --remote --file /tmp/super-admin.sql
+umask 077
+sql=$(mktemp)
+SUPER_ADMIN_EMAIL=admin@example.com pnpm --silent --filter @teacher-exam/api admin:bootstrap --d1-sql \
+  < ~/.super-admin-password > "$sql"
+npx wrangler d1 execute <database> --remote --file "$sql"
+rm -f "$sql"
 ```
 
-The generated SQL repeats every requirement in its `WHERE` clauses, refuses any email that is not a plain address, and ends with `SELECT email, role FROM user WHERE role = 'super_admin'` so you can see the result. The unique index still blocks a second admin. Migration `0002_super_admin` must already be applied to D1 (`wrangler d1 migrations apply`).
+Every statement repeats the rules in its `WHERE` clause: no existing user with that email, no existing super admin. The unique index still blocks a second admin. The file ends with `SELECT id, email, role, credentials, otherProviders FROM user WHERE role = 'super_admin'`. A healthy result is one row with `credentials = 1` and `otherProviders = 0`. D1 cannot report a refusal, so if that row is missing or shows a different email, nothing was created; read the reasons above. The local rehearsal (`scripts/d1-rehearsal/admin-bootstrap.mjs`) runs exactly this flow against local D1.
 
-## Changing or removing the super admin
+## Signing in
 
-There is no UI for this, on purpose. An operator with database access does it in two steps: set the current holder back to `teacher`, then run the bootstrap for the new person. Record why in `admin_audit_log` by hand if needed.
+1. Open `/masuk-admin` (a signed-out visit to `/admin` redirects there).
+2. Enter the admin email and password. Success opens `/admin`. A wrong email or password shows one generic message, and repeated failures show a wait message.
+3. **Keluar** in the header signs out and revokes the session on the server.
+
+Teachers use the normal landing page and **Masuk dengan Google**. Nothing changes for them.
+
+## Recovery: forgotten or leaked password
+
+There is no reset email. An operator with database access runs the bootstrap with `--reset-password` (same input rules, same `--d1-sql` option for D1):
+
+```bash
+umask 077 && openssl rand -base64 32 > ~/.super-admin-password
+SUPER_ADMIN_EMAIL=admin@example.com pnpm --filter @teacher-exam/api admin:bootstrap --reset-password < ~/.super-admin-password
+```
+
+It works only for the existing password-only super admin with that email. It replaces the hash, deletes **all** of that admin's sessions and writes a `super_admin.password_reset` audit row. Teachers are never touched.
+
+If repeated wrong guesses lock the email out (10 per 15 minutes), wait out the window. An operator can also delete the `credential-sign-in:%` rows from `rate_limit_counters`.
+
+## Transition from the Google bootstrap (#312)
+
+#312 made an existing Google-linked teacher the super admin. That path is removed:
+
+- After this change ships, such a holder immediately gets 403 on `/api/admin/*`. Their teacher data and Google sign-in are untouched.
+- The new bootstrap refuses to run while that holder still has the role (`legacy_google_holder`). Demote them first, then bootstrap the new admin:
+
+```sql
+UPDATE user SET role = 'teacher' WHERE role = 'super_admin'
+  AND EXISTS (SELECT 1 FROM account WHERE account.user_id = user.id AND account.provider_id <> 'credential');
+```
+
+(SQLite: `sqlite3 $DATABASE_FILE`. D1: `wrangler d1 execute <database> --remote --command "…"`.)
+
+Production never ran the Google bootstrap, so a fresh environment only needs the Bootstrap section.
+
+## Changing the super admin
+
+There is no UI for this, on purpose. An operator demotes the current holder (`UPDATE user SET role = 'teacher' WHERE role = 'super_admin'`), removes or keeps that account as needed, then bootstraps the new email. Record why in `admin_audit_log` by hand if needed.
 
 ## What the super admin can do
 

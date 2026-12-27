@@ -4,7 +4,7 @@
 #   synthetic Postgres 16 at the production schema (LEGACY_REF) -> legacy-postgres-export.sh ->
 #   db:import-legacy (verified SQLite) -> local D1 migrations + db:d1-load -> super admin bootstrap ->
 #   wrangler dev (local D1 + R2) -> journey.mjs (teacher authoring, student delivery, grading, export,
-#   storage, jobs, admin vs teacher access) -> Postgres unchanged.
+#   storage, jobs, password super admin vs Google teachers, dev auth off) -> Postgres unchanged.
 # Needs Docker, pnpm install and git history containing LEGACY_REF.
 # Usage: bash scripts/d1-rehearsal/run.sh [work-dir]
 set -euo pipefail
@@ -17,8 +17,10 @@ ai_port=${REHEARSAL_AI_PORT:-9911}
 pg=teacher-exam-rehearsal-pg-$$
 guru_email=rehearsal.guru@example.test
 guru_password=rehearsal-password-123
+google_email=rehearsal.google@example.test
 admin_email=rehearsal.admin@example.test
 admin_password=rehearsal-admin-password-123
+session_secret=rehearsal-session-secret-0123456789abcdef
 wrangler="$root/node_modules/.bin/wrangler"
 dev_pid=""
 ai_pid=""
@@ -50,7 +52,7 @@ git archive "$legacy_ref" packages/db/src/migrations | tar -x -C "$work/legacy"
 for migration in $(ls "$work"/legacy/packages/db/src/migrations/*.sql | sort); do
   psql_pg < "$migration" >/dev/null
 done
-node scripts/d1-rehearsal/legacy-seed.mjs "$guru_email" "$guru_password" "$admin_email" "$admin_password" |
+node scripts/d1-rehearsal/legacy-seed.mjs "$guru_email" "$guru_password" "$google_email" |
   psql_pg >/dev/null
 before=$(pg_checksum)
 echo "postgres pg_dump sha256 before: $before"
@@ -82,19 +84,19 @@ if pnpm --silent --filter @teacher-exam/db db:d1-load "$work/verified.sqlite" --
 fi
 grep -o 'refusing to load into a D1 database that already holds data[^.]*' "$work/rerun.log" | head -n 1
 
-step "super admin bootstrap on D1 (single admin rules)"
-node scripts/d1-rehearsal/admin-bootstrap.mjs "$work/state" "$admin_email" "$guru_email"
+step "password super admin bootstrap on D1 (single admin rules)"
+REHEARSAL_ADMIN_PASSWORD="$admin_password" \
+  node scripts/d1-rehearsal/admin-bootstrap.mjs "$work/state" "$admin_email" "$google_email"
 
-step "web build + local fake OpenAI + wrangler dev (local D1 + R2)"
+step "web build + local fake OpenAI + wrangler dev (local D1 + R2, dev auth off)"
 VITE_API_URL=/api VITE_DELIVERY_ENABLED=true pnpm --silent --filter @teacher-exam/web build >"$work/web-build.log" 2>&1
 node scripts/d1-rehearsal/fake-openai.mjs "$ai_port" "$work/fake-openai.jsonl" &
 ai_pid=$!
 "$wrangler" dev --local --persist-to "$work/state" --ip 127.0.0.1 --port "$port" \
-  --var SESSION_SECRET:rehearsal-session-secret-0123456789abcdef \
+  --var SESSION_SECRET:"$session_secret" \
   --var APP_URL:"http://127.0.0.1:$port" \
   --var GOOGLE_CLIENT_ID:rehearsal-google-client --var GOOGLE_CLIENT_SECRET:rehearsal-google-secret \
   --var AI_PROVIDER:openai --var OPENAI_API_KEY:sk-rehearsal-not-used --var OPENAI_BASE_URL:"http://127.0.0.1:$ai_port/v1" \
-  --var DEV_AUTH_ENABLED:true --var DEV_AUTH_EMAIL:"$guru_email" --var DEV_AUTH_PASSWORD:"$guru_password" \
   >"$work/wrangler-dev.log" 2>&1 &
 dev_pid=$!
 for _ in $(seq 1 90); do
@@ -104,7 +106,8 @@ for _ in $(seq 1 90); do
 done
 
 step "journey"
-REHEARSAL_ADMIN_EMAIL="$admin_email" REHEARSAL_ADMIN_PASSWORD="$admin_password" \
+REHEARSAL_ADMIN_EMAIL="$admin_email" REHEARSAL_ADMIN_PASSWORD="$admin_password" REHEARSAL_SESSION_SECRET="$session_secret" \
+  REHEARSAL_GURU_EMAIL="$guru_email" REHEARSAL_GURU_PASSWORD="$guru_password" REHEARSAL_GOOGLE_EMAIL="$google_email" \
   node scripts/d1-rehearsal/journey.mjs "http://127.0.0.1:$port" "$work"
 
 step "Postgres unchanged"
