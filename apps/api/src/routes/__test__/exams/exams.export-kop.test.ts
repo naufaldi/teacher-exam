@@ -127,10 +127,11 @@ describe("profile kop reaches the exported sheet", () => {
     expect(html).not.toContain(SCHOOL)
   })
 
-  it("falls back to the profile school when the exam has no school", async () => {
+  it("prints the blank school line for a finalized exam saved without a school, as the share page does", async () => {
     examSchoolName = null
     const html = await exportedSoalHtml()
-    expect(html).toContain(`<p class="school">${SCHOOL}</p>`)
+    expect(html).toContain(`<p class="school">SD Negeri ___________</p>`)
+    expect(html).not.toContain(SCHOOL)
   })
 
   it("rejects a logo that is not a png or jpeg data URL", async () => {

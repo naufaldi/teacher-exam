@@ -89,7 +89,17 @@ describe("PreviewPage loader — school letterhead", () => {
     expect(examDraftStore.getSnapshot().metadata.schoolAddress).toBe("Jl. Melati No. 12")
   })
 
-  it("falls back to the profile school when the exam has none", async () => {
+  it("keeps a finalized exam saved without a school blank, matching share and export", async () => {
+    mockApiResolvedValueOnce(mockExamsGet, { ...makeExamWithQuestions(["Bab 1"]), status: "final", schoolName: null })
+    const meSpy = vi.spyOn(api.me, "get")
+    mockApiResolvedValueOnce(meSpy, profileWithSchool("SD Negeri 1 Melati"))
+
+    await getLoader()({ deps: { examId: "exam-1" } })
+
+    expect(examDraftStore.getSnapshot().metadata.schoolName).toBe("")
+  })
+
+  it("falls back to the profile school while the exam is a draft", async () => {
     mockApiResolvedValueOnce(mockExamsGet, { ...makeExamWithQuestions(["Bab 1"]), schoolName: null })
     const meSpy = vi.spyOn(api.me, "get")
     mockApiResolvedValueOnce(meSpy, profileWithSchool("SD Negeri 1 Melati"))

@@ -39,7 +39,7 @@ export const Route = createFileRoute("/_auth/preview")({
     let schoolLogo: string | null
     try {
       const profile = unwrapApiEither(await api.me.get())
-      schoolName = resolveExamSchoolName(exam.schoolName, profile.school)
+      schoolName = resolveExamSchoolName(exam, profile.school)
       schoolAddress = profile.schoolAddress?.trim() ?? ""
       schoolLogo = profile.schoolLogo ?? null
     } catch {

@@ -119,10 +119,11 @@ function buildClassTemplatePayload(
   return Either.right(decoded.right)
 }
 
-async function reviewSchoolName(examSchoolName: string | null): Promise<string> {
-  if (examSchoolName?.trim()) return examSchoolName.trim()
+async function reviewSchoolName(exam: { status: string; schoolName: string | null }): Promise<string> {
+  const saved = resolveExamSchoolName(exam, null)
+  if (saved !== "" || exam.status === "final") return saved
   const profile = await api.me.get()
-  return Either.isRight(profile) ? resolveExamSchoolName(examSchoolName, profile.right.school) : ""
+  return Either.isRight(profile) ? resolveExamSchoolName(exam, profile.right.school) : ""
 }
 
 export const Route = createFileRoute("/_auth/review")({
@@ -155,7 +156,7 @@ export const Route = createFileRoute("/_auth/review")({
       classContext: exam.classContext ?? ""
     })
     examDraftStore.setMetadata({
-      schoolName: await reviewSchoolName(exam.schoolName),
+      schoolName: await reviewSchoolName(exam),
       academicYear: exam.academicYear?.trim() || academicYearFor(new Date()),
       semester: exam.semester ?? "",
       examDate: exam.examDate ?? "",

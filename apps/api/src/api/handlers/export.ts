@@ -76,13 +76,13 @@ function resolveVariant(input: ExportVariant | undefined): ExportVariant {
   return input ?? DEFAULT_VARIANT
 }
 
-function kopFromUserRow(row: unknown, examSchoolName: string | null): SchoolKop {
+function kopFromUserRow(row: unknown, exam: { status: string; schoolName: string | null }): SchoolKop {
   const decoded = Schema.decodeUnknownEither(UserKopRowSchema)(row ?? {})
   const school = decoded._tag === "Right" ? decoded.right.school ?? null : null
   const address = decoded._tag === "Right" ? decoded.right.schoolAddress ?? null : null
   const logo = decoded._tag === "Right" ? decoded.right.schoolLogo ?? null : null
   return {
-    name: resolveExamSchoolName(examSchoolName, school) || BLANK_SCHOOL_NAME,
+    name: resolveExamSchoolName(exam, school) || BLANK_SCHOOL_NAME,
     address: address?.trim() ?? "",
     logoDataUrl: logo
   }
@@ -118,7 +118,7 @@ export const ExportsLive = HttpApiBuilder.group(
         const userRows = yield* runDb(
           db.select().from(user).where(eq(user.id, userId)).limit(1)
         )
-        const examWithKop = { ...exam, kop: kopFromUserRow(userRows[0], exam.schoolName) }
+        const examWithKop = { ...exam, kop: kopFromUserRow(userRows[0], exam) }
 
         const bytes = yield* (format === "pdf"
           ? exportService.exportExamPdf(examWithKop, { variant })
