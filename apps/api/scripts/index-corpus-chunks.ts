@@ -1,7 +1,6 @@
-import { Effect, Layer } from "effect"
+import { Effect } from "effect"
 import { readFile } from "node:fs/promises"
-import { startDatabase } from "../src/api/services/bootstrap-db.js"
-import { DbClient } from "../src/api/services/db.js"
+import { getSharedDatabaseLayer, startDatabase } from "../src/api/services/bootstrap-db.js"
 import { CURRICULUM_MANIFEST } from "../src/curriculum/manifest.js"
 import { curriculumMdPath } from "../src/lib/curriculum.js"
 import { indexCorpusSubjectGrade, listReadyCorpusTargets } from "./lib/index-corpus-chunks.js"
@@ -47,8 +46,8 @@ const program = Effect.gen(function*() {
 })
 
 async function main() {
-  const db = await startDatabase()
-  await Effect.runPromise(program.pipe(Effect.provide(Layer.succeed(DbClient, db))))
+  await startDatabase()
+  await Effect.runPromise(program.pipe(Effect.provide(getSharedDatabaseLayer())))
 }
 
 main().catch((error: unknown) => {

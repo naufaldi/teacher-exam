@@ -19,13 +19,14 @@ export type D1Bound = {
 
 export type D1Like = {
   prepare: (query: string) => D1Prepared
+  batch?: (statements: Array<D1Bound>) => Promise<unknown>
 }
 
 function sqlError(cause: unknown, message: string): SqlError {
   return new SqlError({ cause, message })
 }
 
-function bindStatement(db: D1Like, query: string, params: ReadonlyArray<unknown>): D1Bound {
+export function bindStatement(db: D1Like, query: string, params: ReadonlyArray<unknown>): D1Bound {
   const prepared = db.prepare(query)
   return params.length === 0 ? prepared : prepared.bind(...params)
 }

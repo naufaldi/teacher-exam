@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect"
 import { beforeEach, describe, expect, it, type Mock } from "vitest"
 import { TestCurriculumLayer } from "../../../api/services/curriculum-service.js"
 import { DbClient } from "../../../api/services/db.js"
+import { TestSqlLayer } from "../../../api/services/test-db.js"
 import { makeChain } from "../../../routes/__test__/helpers.js"
 import { resolveRetrievalContext } from "../retrieval-service.js"
 
@@ -30,6 +31,7 @@ describe("resolveRetrievalContext", () => {
       }).pipe(
         Effect.provide(Layer.mergeAll(
           Layer.succeed(DbClient, db as never),
+          TestSqlLayer,
           TestCurriculumLayer(CORPUS)
         ))
       )

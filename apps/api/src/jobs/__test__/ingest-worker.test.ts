@@ -74,11 +74,9 @@ describe("runIngestJob", () => {
     blank.addPage()
     const blankBytes = Buffer.from(await blank.save())
     const sets: Array<Record<string, unknown>> = []
-    ;(db.select as Mock)
-      .mockReturnValueOnce(makeQueryEffect([uploadRow]))
-      .mockReturnValueOnce(makeQueryEffect([ingestJobRow]))
+    ;(db.select as Mock).mockReturnValue(makeQueryEffect([ingestJobRow]))
     ;(db.update as Mock).mockImplementation(() => {
-      const query = makeQueryEffect(undefined)
+      const query = makeQueryEffect([uploadRow])
       query.set = vi.fn((value: Record<string, unknown>) => {
         sets.push(value)
         return query
@@ -98,7 +96,9 @@ describe("runIngestJob", () => {
       })
     )
 
-    const result = await Effect.runPromise(Effect.either(runIngestJob(pdfUploadId).pipe(Effect.provide(layer))))
+    const result = await Effect.runPromise(
+      Effect.either(runIngestJob(pdfUploadId, ingestJobRow.id).pipe(Effect.provide(layer)))
+    )
 
     expect(result._tag).toBe("Left")
     expect(sets).toContainEqual(expect.objectContaining({
@@ -108,14 +108,12 @@ describe("runIngestJob", () => {
   })
 
   it("marks upload ready after extracting and chunking PDF text", async () => {
-    ;(db.select as Mock)
-      .mockReturnValueOnce(makeQueryEffect([uploadRow]))
-      .mockReturnValueOnce(makeQueryEffect([ingestJobRow]))
-    ;(db.update as Mock).mockReturnValue(makeQueryEffect(undefined))
+    ;(db.select as Mock).mockReturnValue(makeQueryEffect([ingestJobRow]))
+    ;(db.update as Mock).mockReturnValue(makeQueryEffect([uploadRow]))
     ;(db.delete as Mock).mockReturnValue(makeQueryEffect(undefined))
     ;(db.insert as Mock).mockReturnValue(makeQueryEffect(undefined))
 
-    await Effect.runPromise(runIngestJob(pdfUploadId).pipe(Effect.provide(buildTestLayer())))
+    await Effect.runPromise(runIngestJob(pdfUploadId, ingestJobRow.id).pipe(Effect.provide(buildTestLayer())))
 
     expect(db.update).toHaveBeenCalled()
     const readyUpdate = (db.update as Mock).mock.calls.find((call) => {
@@ -132,10 +130,10 @@ describe("library reuse", () => {
     const enqueueSpy = vi.spyOn(ingestWorker, "enqueueIngestJob").mockImplementation((id) =>
       Effect.succeed(`job-${id}`)
     )
-    vi.spyOn(ingestWorker, "runIngestJob").mockImplementation(() => Effect.void)
+    vi.spyOn(ingestWorker, "runIngestJob").mockImplementation(() => Effect.succeed(true))
     ;(db.select as Mock).mockReturnValue(makeQueryEffect([readyUploadRow]))
     ;(db.insert as Mock).mockReturnValue(makeQueryEffect(undefined))
-    ;(db.update as Mock).mockReturnValue(makeQueryEffect(undefined))
+    ;(db.update as Mock).mockReturnValue(makeQueryEffect([uploadRow]))
 
     const layer = buildTestLayer()
     const file = new File([pdfBytes], "sample-worksheet.pdf", { type: "application/pdf" })

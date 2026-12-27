@@ -4,6 +4,7 @@ import type { CurriculumSourceManifestItem, ExamSubject } from "@teacher-exam/sh
 import { Effect, Layer } from "effect"
 import type { Mock } from "vitest"
 import { DbClient } from "../../src/api/services/db.js"
+import { TestSqlLayer } from "../../src/api/services/test-db.js"
 import { makeChain } from "../../src/routes/__test__/helpers.js"
 import {
   buildCorpusChunkRows,
@@ -11,6 +12,11 @@ import {
   indexCorpusSubjectGrade,
   listReadyCorpusTargets
 } from "../lib/index-corpus-chunks.js"
+
+const indexLayer = Layer.mergeAll(
+  Layer.succeed(DbClient, db as never),
+  TestSqlLayer
+)
 
 const SAMPLE_MARKDOWN = `# Matematika Kelas 5
 
@@ -91,7 +97,7 @@ describe("index-corpus-chunks", () => {
       assert.strictEqual(second.indexed, false)
       assert.strictEqual(second.chunkCount, 0)
       assert.isTrue((insertedRows?.length ?? 0) > 0)
-    }).pipe(Effect.provide(Layer.succeed(DbClient, db as never))))
+    }).pipe(Effect.provide(indexLayer)))
 
   it.effect("reindexes only the bab whose text changed", () =>
     Effect.gen(function*() {
@@ -131,5 +137,5 @@ describe("index-corpus-chunks", () => {
       assert.strictEqual(second.indexed, true)
       assert.ok(contents.includes("Konten bab dua sudah diubah."))
       assert.ok(!contents.includes("Konten bab satu untuk pengujian chunk."))
-    }).pipe(Effect.provide(Layer.succeed(DbClient, db as never))))
+    }).pipe(Effect.provide(indexLayer)))
 })
