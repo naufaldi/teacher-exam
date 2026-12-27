@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as MasukAdminRouteImport } from './routes/masuk-admin'
 import { Route as KebijakanPrivasiRouteImport } from './routes/kebijakan-privasi'
 import { Route as BankSoalPublikRouteImport } from './routes/bank-soal-publik'
 import { Route as AuthRouteImport } from './routes/_auth'
@@ -36,6 +37,11 @@ import { Route as AuthCorrectionExamIdRouteImport } from './routes/_auth.correct
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MasukAdminRoute = MasukAdminRouteImport.update({
+  id: '/masuk-admin',
+  path: '/masuk-admin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const KebijakanPrivasiRoute = KebijakanPrivasiRouteImport.update({
@@ -153,6 +159,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/bank-soal-publik': typeof BankSoalPublikRoute
   '/kebijakan-privasi': typeof KebijakanPrivasiRoute
+  '/masuk-admin': typeof MasukAdminRoute
   '/privacy': typeof PrivacyRoute
   '/admin': typeof AuthAdminRoute
   '/akun': typeof AuthAkunRoute
@@ -177,6 +184,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/bank-soal-publik': typeof BankSoalPublikRoute
   '/kebijakan-privasi': typeof KebijakanPrivasiRoute
+  '/masuk-admin': typeof MasukAdminRoute
   '/privacy': typeof PrivacyRoute
   '/admin': typeof AuthAdminRoute
   '/akun': typeof AuthAkunRoute
@@ -203,6 +211,7 @@ export interface FileRoutesById {
   '/_auth': typeof AuthRouteWithChildren
   '/bank-soal-publik': typeof BankSoalPublikRoute
   '/kebijakan-privasi': typeof KebijakanPrivasiRoute
+  '/masuk-admin': typeof MasukAdminRoute
   '/privacy': typeof PrivacyRoute
   '/_auth/admin': typeof AuthAdminRoute
   '/_auth/akun': typeof AuthAkunRoute
@@ -229,6 +238,7 @@ export interface FileRouteTypes {
     | '/'
     | '/bank-soal-publik'
     | '/kebijakan-privasi'
+    | '/masuk-admin'
     | '/privacy'
     | '/admin'
     | '/akun'
@@ -253,6 +263,7 @@ export interface FileRouteTypes {
     | '/'
     | '/bank-soal-publik'
     | '/kebijakan-privasi'
+    | '/masuk-admin'
     | '/privacy'
     | '/admin'
     | '/akun'
@@ -278,6 +289,7 @@ export interface FileRouteTypes {
     | '/_auth'
     | '/bank-soal-publik'
     | '/kebijakan-privasi'
+    | '/masuk-admin'
     | '/privacy'
     | '/_auth/admin'
     | '/_auth/akun'
@@ -304,6 +316,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRouteWithChildren
   BankSoalPublikRoute: typeof BankSoalPublikRoute
   KebijakanPrivasiRoute: typeof KebijakanPrivasiRoute
+  MasukAdminRoute: typeof MasukAdminRoute
   PrivacyRoute: typeof PrivacyRoute
   ShareSlugRoute: typeof ShareSlugRoute
   UjianCodeRoute: typeof UjianCodeRoute
@@ -316,6 +329,13 @@ declare module '@tanstack/react-router' {
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/masuk-admin': {
+      id: '/masuk-admin'
+      path: '/masuk-admin'
+      fullPath: '/masuk-admin'
+      preLoaderRoute: typeof MasukAdminRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/kebijakan-privasi': {
@@ -520,6 +540,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRouteWithChildren,
   BankSoalPublikRoute: BankSoalPublikRoute,
   KebijakanPrivasiRoute: KebijakanPrivasiRoute,
+  MasukAdminRoute: MasukAdminRoute,
   PrivacyRoute: PrivacyRoute,
   ShareSlugRoute: ShareSlugRoute,
   UjianCodeRoute: UjianCodeRoute,

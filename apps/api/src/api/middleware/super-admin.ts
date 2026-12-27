@@ -29,7 +29,7 @@ export const SuperAdminAuthorizationLive = Layer.effect(
       for (const [key, value] of Object.entries(request.headers)) {
         if (value !== undefined) headers.set(key, value)
       }
-      const session = yield* authService.getSession(headers).pipe(
+      const session = yield* authService.getSession(headers, { fresh: true }).pipe(
         Effect.mapError(() => new ApiUnauthorizedSimple({ error: "Unauthorized" }))
       )
       if (!session?.user) {

@@ -54,7 +54,7 @@ Optional with defaults: `API_PORT` (3000), `WEB_PORT` (5173)
 
 **Cloudflare Worker:** bindings `DB` (D1), `FILES` (R2), `BROWSER` (Browser Run) per env in `wrangler.jsonc`; secrets via `wrangler secret put`. The Worker ignores `DATABASE_URL` and `OBJECT_STORAGE_BACKEND` and never accepts `DEV_AUTH_*` or `SENTRY_DSN`. Release steps and what is verified: **`docs/ops/CLOUDFLARE.md`**.
 
-**Super admin:** `SUPER_ADMIN_EMAIL` is read only by `pnpm --filter @teacher-exam/api admin:bootstrap` (add `--d1-sql`, with `pnpm --silent`, to print the guarded SQL for Cloudflare D1). It binds one existing, Google-verified account as the single super admin. See `docs/ops/SUPER-ADMIN.md`.
+**Super admin:** one separate account signs in with email and password at `/masuk-admin`; teachers stay on Google and Google never confers admin. `SUPER_ADMIN_EMAIL` and the password (stdin, or `SUPER_ADMIN_PASSWORD` for `sops exec-env`; never argv) are read only by `pnpm --filter @teacher-exam/api admin:bootstrap` (`--reset-password` to rotate; add `--d1-sql`, with `pnpm --silent`, to print hash-only SQL for Cloudflare D1). See `docs/ops/SUPER-ADMIN.md`.
 
 **Observability:** optional `OTEL_EXPORTER_OTLP_ENDPOINT` enables OpenTelemetry trace export (AI, DB spans via `@effect/opentelemetry` in `AppLayer`).
 

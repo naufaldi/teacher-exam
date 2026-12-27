@@ -53,6 +53,7 @@ import { withHttpSpan } from "./api/telemetry"
 import { processQueuedGenerationJobs } from "./jobs/generation-worker"
 import { processQueuedIngestJobs } from "./jobs/ingest-worker"
 import { getAuth, initAuth } from "./lib/auth"
+import { withCredentialSignInGuard, workerSignInClientKey } from "./lib/credential-sign-in-guard"
 import { assertDevAuthNotEnabledInProduction } from "./lib/dev-auth"
 import { createDefaultAiService } from "./services/AiService"
 import { applyWorkerEnv, type WorkerBindingsWithDb } from "./worker-env"
@@ -220,7 +221,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerBindingsW
   const url = new URL(request.url)
   if (url.pathname.startsWith("/api/auth/")) {
     if (request.method === "OPTIONS") return corsPreflightResponse(request)
-    return applyCors(request, await getAuth().handler(request))
+    return applyCors(request, await withCredentialSignInGuard(getAuth().handler, workerSignInClientKey)(request))
   }
   const pdfUpload = routePdfUpload(request, url.pathname, runtime.pdfUploads)
   if (pdfUpload !== null) {
