@@ -2,8 +2,9 @@
 # Local-only Workers + D1 rehearsal with invented data. Touches no Cloudflare account, no production host
 # and no paid API:
 #   synthetic Postgres 16 at the production schema (LEGACY_REF) -> legacy-postgres-export.sh ->
-#   db:import-legacy (verified SQLite) -> local D1 migrations + db:d1-load -> wrangler dev (local D1 + R2)
-#   -> journey.mjs (teacher authoring, student delivery, grading, export, storage, jobs) -> Postgres unchanged.
+#   db:import-legacy (verified SQLite) -> local D1 migrations + db:d1-load -> super admin bootstrap ->
+#   wrangler dev (local D1 + R2) -> journey.mjs (teacher authoring, student delivery, grading, export,
+#   storage, jobs, admin vs teacher access) -> Postgres unchanged.
 # Needs Docker, pnpm install and git history containing LEGACY_REF.
 # Usage: bash scripts/d1-rehearsal/run.sh [work-dir]
 set -euo pipefail
@@ -16,6 +17,8 @@ ai_port=${REHEARSAL_AI_PORT:-9911}
 pg=teacher-exam-rehearsal-pg-$$
 guru_email=rehearsal.guru@example.test
 guru_password=rehearsal-password-123
+admin_email=rehearsal.admin@example.test
+admin_password=rehearsal-admin-password-123
 wrangler="$root/node_modules/.bin/wrangler"
 dev_pid=""
 ai_pid=""
@@ -47,7 +50,8 @@ git archive "$legacy_ref" packages/db/src/migrations | tar -x -C "$work/legacy"
 for migration in $(ls "$work"/legacy/packages/db/src/migrations/*.sql | sort); do
   psql_pg < "$migration" >/dev/null
 done
-node scripts/d1-rehearsal/legacy-seed.mjs "$guru_email" "$guru_password" | psql_pg >/dev/null
+node scripts/d1-rehearsal/legacy-seed.mjs "$guru_email" "$guru_password" "$admin_email" "$admin_password" |
+  psql_pg >/dev/null
 before=$(pg_checksum)
 echo "postgres pg_dump sha256 before: $before"
 
@@ -58,6 +62,14 @@ tail -n 1 "$work/legacy-export.jsonl"
 
 step "import into a verified SQLite file"
 DATABASE_URL="file:$work/verified.sqlite" pnpm --silent --filter @teacher-exam/db db:import-legacy "$work/legacy-export.jsonl"
+node -e '
+  const Database = require(require.resolve("better-sqlite3", { paths: [process.argv[2]] }))
+  const db = new Database(process.argv[1], { readonly: true })
+  const roles = db.prepare("SELECT role, count(*) AS n FROM user GROUP BY role").all()
+  const audits = db.prepare("SELECT count(*) AS n FROM admin_audit_log").get().n
+  console.log("imported roles " + JSON.stringify(roles) + ", admin_audit_log rows " + audits)
+  if (roles.length !== 1 || roles[0].role !== "teacher" || audits !== 0) process.exit(1)
+' "$work/verified.sqlite" "$root/packages/db"
 
 step "fresh local D1: migrations, load, rerun refusal"
 "$wrangler" d1 migrations apply teacher-exam --local --persist-to "$work/state" >/dev/null
@@ -69,6 +81,9 @@ if pnpm --silent --filter @teacher-exam/db db:d1-load "$work/verified.sqlite" --
   exit 1
 fi
 grep -o 'refusing to load into a D1 database that already holds data[^.]*' "$work/rerun.log" | head -n 1
+
+step "super admin bootstrap on D1 (single admin rules)"
+node scripts/d1-rehearsal/admin-bootstrap.mjs "$work/state" "$admin_email" "$guru_email"
 
 step "web build + local fake OpenAI + wrangler dev (local D1 + R2)"
 VITE_API_URL=/api VITE_DELIVERY_ENABLED=true pnpm --silent --filter @teacher-exam/web build >"$work/web-build.log" 2>&1
@@ -89,7 +104,8 @@ for _ in $(seq 1 90); do
 done
 
 step "journey"
-node scripts/d1-rehearsal/journey.mjs "http://127.0.0.1:$port" "$work"
+REHEARSAL_ADMIN_EMAIL="$admin_email" REHEARSAL_ADMIN_PASSWORD="$admin_password" \
+  node scripts/d1-rehearsal/journey.mjs "http://127.0.0.1:$port" "$work"
 
 step "Postgres unchanged"
 after=$(pg_checksum)

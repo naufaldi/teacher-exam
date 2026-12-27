@@ -1,19 +1,21 @@
 // Prints synthetic rows for the legacy Postgres schema (production commit ed5bf63) as SQL.
-// Invented data only: two teachers, a final public exam with a graded session, a draft exam, a class.
-// Usage: node scripts/d1-rehearsal/legacy-seed.mjs <guru-email> <guru-password>
+// Invented data only: two Google-linked teachers (each also has a password for local sign-in), a final
+// public exam with a graded session, a draft exam, a class. The legacy schema has no role column.
+// Usage: node scripts/d1-rehearsal/legacy-seed.mjs <guru-email> <guru-password> <other-email> <other-password>
 import { createRequire } from "node:module"
 
 const require = createRequire(new URL("../../apps/api/package.json", import.meta.url))
 const { hashPassword } = await import(require.resolve("better-auth/crypto"))
 
-const [email, password] = process.argv.slice(2)
-if (!email || !password) {
-  console.error("usage: legacy-seed.mjs <guru-email> <guru-password>")
+const [email, password, otherEmail, otherPassword] = process.argv.slice(2)
+if (!email || !password || !otherEmail || !otherPassword) {
+  console.error("usage: legacy-seed.mjs <guru-email> <guru-password> <other-email> <other-password>")
   process.exit(2)
 }
 
 const q = (value) => (value === null ? "NULL" : `'${String(value).replace(/'/g, "''")}'`)
 const hash = await hashPassword(password)
+const otherHash = await hashPassword(otherPassword)
 
 const ids = {
   finalExam: "10000000-0000-4000-8000-000000000001",
@@ -56,10 +58,14 @@ const lines = [
    VALUES ('u-guru', 'Bu Guru Rehearsal', ${
     q(email)
   }, true, 'guru.rehearsal', 'SD Contoh 01', '{5}', '{matematika}', true, '2026-09-01T08:30:00.123456+07:00', '2026-09-02T00:00:00+07:00'),
-          ('u-other', 'Pak Guru Google', 'pak.google@example.test', true, 'pak.google', NULL, NULL, NULL, false, '2026-09-03T01:00:00Z', '2026-09-03T01:00:00Z');`,
+          ('u-other', 'Pak Guru Google', ${
+    q(otherEmail)
+  }, true, 'pak.google', NULL, NULL, NULL, false, '2026-09-03T01:00:00Z', '2026-09-03T01:00:00Z');`,
   `INSERT INTO account (id, account_id, provider_id, user_id, password, created_at, updated_at)
    VALUES ('acc-guru', 'u-guru', 'credential', 'u-guru', ${q(hash)}, now(), now()),
-          ('acc-other', 'google-sub-1', 'google', 'u-other', NULL, now(), now());`,
+          ('acc-guru-google', 'google-sub-guru', 'google', 'u-guru', NULL, now(), now()),
+          ('acc-other', 'google-sub-1', 'google', 'u-other', NULL, now(), now()),
+          ('acc-other-password', 'u-other', 'credential', 'u-other', ${q(otherHash)}, now(), now());`,
   `INSERT INTO session (id, expires_at, token, user_id, created_at, updated_at)
    VALUES ('sess-other', '2027-01-30T00:00:00Z', 'synthetic-session-token', 'u-other', now(), now());`,
   `INSERT INTO exams (id, user_id, title, subject, grade, difficulty, status, school_name, academic_year, exam_type, exam_date, duration_minutes, topics, is_public, public_share_slug, published_at, semester)

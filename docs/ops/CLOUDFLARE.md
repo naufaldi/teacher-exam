@@ -13,12 +13,13 @@ Nothing in this repository provisions Cloudflare resources, deploys, changes DNS
 | Missing bindings | No `DB` → every `/api/*` request returns 503 `Missing D1 binding DB…`; no `FILES` → uploads return 503 `Missing R2 binding FILES…`. Nothing falls back to a file or memory | same suite | Real workerd |
 | Dev login | Compiled off in deploy bundles (`wrangler deploy` bakes `NODE_ENV=production`); setting `DEV_AUTH_ENABLED` there fails closed | same suite | Real workerd |
 | D1 load | `db:d1-load` copies every row of the verified SQLite file into an empty D1, checks per-table counts and `PRAGMA foreign_key_check`, refuses a target with any populated table or with tables the source lacks, stops on a row over D1's 100,000-byte statement limit | `packages/db/src/__test__/d1-load*.test.ts` | Real local D1 via Wrangler |
-| Rehearsal | Synthetic Postgres 16 at `ed5bf63` → export → import → local D1 → `wrangler dev` → 13-step journey → Postgres `pg_dump` unchanged | `bash scripts/d1-rehearsal/run.sh`, CI `d1-rehearsal` job | Real Postgres, Wrangler, D1, R2; invented data |
+| Rehearsal | Synthetic Postgres 16 at `ed5bf63` → export → import → local D1 → `wrangler dev` → super-admin bootstrap → 14-step journey → Postgres `pg_dump` unchanged | `bash scripts/d1-rehearsal/run.sh`, CI `d1-rehearsal` job | Real Postgres, Wrangler, D1, R2; invented data |
 | Teacher authoring | Imported exams, share page and results visible; duplicate, edit question, finalize | rehearsal | Real |
 | Student delivery and grading | Schedule session, student joins, saves, submits; auto-grade gives the expected score (2 of 5 → 40) | rehearsal | Real |
 | Export | DOCX and PDF (`%PDF-`) download | rehearsal | PDF uses Wrangler's local Browser Run simulator (downloads Chromium), not the hosted service |
 | AI | Synchronous generation and a queued generation job (completed by the cron handler) save 5 questions | rehearsal | **Substitute**: a local fake of the OpenAI Responses API (`scripts/d1-rehearsal/fake-openai.mjs`). No paid call. Proves URL, auth header, payload and JSON schema, not model output |
 | Storage and jobs | PDF upload lands in the R2 binding; ingest reaches `ready` | rehearsal, workerd suite | Local R2 |
+| Super admin on D1 | Imported users start as `teacher`; `admin:bootstrap --d1-sql` grants one Google-linked account once (one audit row), a repeat is a no-op, a second Google-verified account is refused, a direct second `UPDATE` hits the unique index; `/api/admin/*` gives 401 anonymous, 403 teacher, 200 admin; the admin cannot delete themself (409) | `scripts/d1-rehearsal/admin-bootstrap.mjs`, rehearsal journey | Real local D1; admin signs in with a local password, not Google |
 | Google sign-in | **Not verified.** Only the better-auth routes are mounted; the OAuth round trip needs a real client and redirect URI | — | — |
 
 ## Worker shape
@@ -87,7 +88,7 @@ Never set on the Worker: `DEV_AUTH_*` (fails closed), `SENTRY_DSN` (Node SDK onl
    pnpm --filter @teacher-exam/db db:d1-load /path/verified.sqlite --database teacher-exam-production --env production --remote
    ```
    It refuses a database that already holds rows or whose tables differ from the source, writes from a private temp file, then compares counts and foreign keys. Compare its per-table counts with the `counts` line at the end of the export.
-   Once the super-admin change (teacher-exam#312) is merged, its migration ships with the others and the bootstrap SQL from `docs/ops/SUPER-ADMIN.md` runs after this load with `wrangler d1 execute teacher-exam-<env> --env <env> --remote --file …`.
+   Then bind the super admin: the bootstrap SQL from `docs/ops/SUPER-ADMIN.md` runs after this load with `wrangler d1 execute teacher-exam-<env> --env <env> --remote --file …`.
 9. **Files:** copy every `documents/<user>/<doc>/original.pdf` object the VPS holds into `teacher-exam-production-files` (or bind `FILES` to the bucket the VPS already uses when `OBJECT_STORAGE_BACKEND=r2`). Not rehearsed with real objects.
 10. **Deploy:** `pnpm exec wrangler deploy --env production` after `VITE_API_URL=/api pnpm --filter @teacher-exam/web build`.
 11. **Domain:** attach `ujian-sekolah.naufaldi.com` to the Worker (custom domain). The separate `api-ujian-sekolah` host is not needed, because the API is same-origin under `/api`.

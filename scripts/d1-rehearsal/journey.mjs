@@ -222,6 +222,36 @@ try {
     assert.equal(status, "ready")
     return { upload: upload.id }
   })
+
+  await step("super admin vs teacher access", async () => {
+    const adminEmail = process.env["REHEARSAL_ADMIN_EMAIL"]
+    const adminPassword = process.env["REHEARSAL_ADMIN_PASSWORD"]
+    assert.ok(adminEmail && adminPassword, "REHEARSAL_ADMIN_EMAIL and REHEARSAL_ADMIN_PASSWORD are required")
+    await call("GET", "/api/admin/overview", { auth: false, expect: 401 })
+    await call("GET", "/api/admin/overview", { expect: 403 })
+    await call("GET", "/api/admin/users", { expect: 403 })
+
+    const signIn = await call("POST", "/api/auth/sign-in/email", {
+      auth: false,
+      body: { email: adminEmail, password: adminPassword }
+    })
+    const teacherCookie = cookie
+    cookie = signIn.headers.get("set-cookie").split(";")[0]
+    try {
+      await call("GET", "/api/admin/overview")
+      const users = await (await call("GET", "/api/admin/users")).json()
+      const emails = users.map((user) => user.email).sort()
+      assert.deepEqual(emails, [adminEmail, "rehearsal.guru@example.test"].sort())
+      const exams = JSON.stringify(await (await call("GET", "/api/admin/exams")).json())
+      assert.ok(exams.includes(finalExamId), "admin sees the teacher's imported exam")
+      const audit = await (await call("GET", "/api/admin/audit")).json()
+      assert.equal(audit.filter((entry) => entry.action === "super_admin.bootstrap").length, 1)
+      await call("POST", "/api/admin/users/u-other/delete", { body: { confirm: adminEmail }, expect: 409 })
+      return { adminSees: { users: users.length } }
+    } finally {
+      cookie = teacherCookie
+    }
+  })
 } finally {
   writeFileSync(join(work, "journey.json"), JSON.stringify({ base, steps }, null, 2))
 }

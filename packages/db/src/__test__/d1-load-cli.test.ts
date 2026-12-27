@@ -92,13 +92,13 @@ describe("db:d1-load against a local D1 database", () => {
   test("refuses a target that holds a table the source lacks, even one the source never mentions", () => {
     persist = join(mkdtempSync(join(tmpdir(), "teacher-exam-d1-cli-extra-")), "state")
     migrateLocal()
-    localRows("CREATE TABLE admin_audit_log (id text PRIMARY KEY, action text NOT NULL)")
-    localRows("INSERT INTO admin_audit_log (id, action) VALUES ('a-1', 'existing')")
+    localRows("CREATE TABLE stray_notes (id text PRIMARY KEY, note text NOT NULL)")
+    localRows("INSERT INTO stray_notes (id, note) VALUES ('n-1', 'existing')")
 
     const load = runLoad()
 
     expect(load.status).not.toBe(0)
-    expect(load.output).toContain("target D1 has tables the source lacks: admin_audit_log")
+    expect(load.output).toContain("target D1 has tables the source lacks: stray_notes")
     expect(localRows("SELECT count(*) AS n FROM user")).toEqual([{ n: 0 }])
   }, 120_000)
 })
