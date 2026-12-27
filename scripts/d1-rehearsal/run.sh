@@ -5,6 +5,8 @@
 #   db:import-legacy (verified SQLite) -> local D1 migrations + db:d1-load -> super admin bootstrap ->
 #   wrangler dev (local D1 + R2) -> journey.mjs (teacher authoring, student delivery, grading, export,
 #   storage, jobs, password super admin vs Google teachers, dev auth off) -> Postgres unchanged.
+# Every Wrangler call runs through wrangler-isolated.sh with a disposable synthetic config in the work
+# directory, so a developer's root .env/.dev.vars cannot enable dev login or change service targets.
 # Needs Docker, pnpm install and git history containing LEGACY_REF.
 # Usage: bash scripts/d1-rehearsal/run.sh [work-dir]
 set -euo pipefail
@@ -21,12 +23,24 @@ google_email=rehearsal.google@example.test
 admin_email=rehearsal.admin@example.test
 admin_password=rehearsal-admin-password-123
 session_secret=rehearsal-session-secret-0123456789abcdef
-wrangler="$root/node_modules/.bin/wrangler"
+database=teacher-exam-rehearsal
+wrangler="$root/scripts/d1-rehearsal/wrangler-isolated.sh"
 dev_pid=""
 ai_pid=""
 
 mkdir -p "$work"
+work=$(cd "$work" && pwd)
+config="$work/wrangler.rehearsal.jsonc"
+env_file="$work/rehearsal.env"
 cd "$root"
+
+REHEARSAL_SESSION_SECRET="$session_secret" \
+  node scripts/d1-rehearsal/rehearsal-config.mjs "$root" "$work" "$port" "$ai_port"
+export REHEARSAL_REAL_WRANGLER="$root/node_modules/.bin/wrangler"
+export REHEARSAL_WRANGLER_CONFIG="$config"
+export REHEARSAL_WRANGLER_CWD="$work"
+export REHEARSAL_WRANGLER_ENV_FILE="$env_file"
+export WRANGLER_BIN="$wrangler"
 
 cleanup() {
   if [ -n "$dev_pid" ]; then kill "$dev_pid" 2>/dev/null || true; wait "$dev_pid" 2>/dev/null || true; fi
@@ -74,10 +88,10 @@ node -e '
 ' "$work/verified.sqlite" "$root/packages/db"
 
 step "fresh local D1: migrations, load, rerun refusal"
-"$wrangler" d1 migrations apply teacher-exam --local --persist-to "$work/state" >/dev/null
-pnpm --silent --filter @teacher-exam/db db:d1-load "$work/verified.sqlite" --database teacher-exam --local \
+"$wrangler" d1 migrations apply "$database" --local --persist-to "$work/state" >/dev/null
+pnpm --silent --filter @teacher-exam/db db:d1-load "$work/verified.sqlite" --database "$database" --local \
   --persist-to "$work/state"
-if pnpm --silent --filter @teacher-exam/db db:d1-load "$work/verified.sqlite" --database teacher-exam --local \
+if pnpm --silent --filter @teacher-exam/db db:d1-load "$work/verified.sqlite" --database "$database" --local \
   --persist-to "$work/state" >"$work/rerun.log" 2>&1; then
   echo "second d1 load was expected to refuse" >&2
   exit 1
@@ -85,7 +99,7 @@ fi
 grep -o 'refusing to load into a D1 database that already holds data[^.]*' "$work/rerun.log" | head -n 1
 
 step "password super admin bootstrap on D1 (single admin rules)"
-REHEARSAL_ADMIN_PASSWORD="$admin_password" \
+REHEARSAL_ADMIN_PASSWORD="$admin_password" REHEARSAL_D1_DATABASE="$database" \
   node scripts/d1-rehearsal/admin-bootstrap.mjs "$work/state" "$admin_email" "$google_email"
 
 step "web build + local fake OpenAI + wrangler dev (local D1 + R2, dev auth off)"
@@ -93,10 +107,6 @@ VITE_API_URL=/api VITE_DELIVERY_ENABLED=true pnpm --silent --filter @teacher-exa
 node scripts/d1-rehearsal/fake-openai.mjs "$ai_port" "$work/fake-openai.jsonl" &
 ai_pid=$!
 "$wrangler" dev --local --persist-to "$work/state" --ip 127.0.0.1 --port "$port" \
-  --var SESSION_SECRET:"$session_secret" \
-  --var APP_URL:"http://127.0.0.1:$port" \
-  --var GOOGLE_CLIENT_ID:rehearsal-google-client --var GOOGLE_CLIENT_SECRET:rehearsal-google-secret \
-  --var AI_PROVIDER:openai --var OPENAI_API_KEY:sk-rehearsal-not-used --var OPENAI_BASE_URL:"http://127.0.0.1:$ai_port/v1" \
   >"$work/wrangler-dev.log" 2>&1 &
 dev_pid=$!
 for _ in $(seq 1 90); do

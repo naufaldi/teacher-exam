@@ -4,7 +4,8 @@
 // email is refused, and the unique index blocks a direct second grant. The SQL file holds only the scrypt
 // hash and is deleted after each run.
 // Usage: node scripts/d1-rehearsal/admin-bootstrap.mjs <persist-dir> <admin-email> <teacher-email>
-//   with REHEARSAL_ADMIN_PASSWORD in the environment.
+//   with REHEARSAL_ADMIN_PASSWORD in the environment. WRANGLER_BIN and REHEARSAL_D1_DATABASE are set
+//   by run.sh so every Wrangler call uses the rehearsal's isolated synthetic config.
 import assert from "node:assert/strict"
 import { execFileSync, spawnSync } from "node:child_process"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
@@ -15,8 +16,9 @@ const [persist, adminEmail, teacherEmail] = process.argv.slice(2)
 const adminPassword = process.env["REHEARSAL_ADMIN_PASSWORD"] ?? ""
 assert.ok(adminPassword.length >= 16, "REHEARSAL_ADMIN_PASSWORD (16+ characters) is required")
 const root = resolve(new URL("../..", import.meta.url).pathname)
-const wrangler = join(root, "node_modules/.bin/wrangler")
-const d1 = ["d1", "execute", "teacher-exam", "--local", "--persist-to", persist]
+const wrangler = process.env["WRANGLER_BIN"] ?? join(root, "node_modules/.bin/wrangler")
+const database = process.env["REHEARSAL_D1_DATABASE"] ?? "teacher-exam-rehearsal"
+const d1 = ["d1", "execute", database, "--local", "--persist-to", persist]
 const scratch = mkdtempSync(join(tmpdir(), "teacher-exam-admin-"))
 
 function rows(sql) {
@@ -39,8 +41,8 @@ function bootstrapAudits() {
 }
 
 function bootstrap(email, password) {
-  const sql = execFileSync("pnpm", ["--silent", "--filter", "@teacher-exam/api", "admin:bootstrap", "--d1-sql"], {
-    cwd: root,
+  const sql = execFileSync("node", ["--import", "tsx/esm", "scripts/bootstrap-super-admin.ts", "--d1-sql"], {
+    cwd: join(root, "apps/api"),
     encoding: "utf8",
     input: password,
     env: { ...process.env, SUPER_ADMIN_EMAIL: email, SUPER_ADMIN_PASSWORD: "" }
