@@ -22,12 +22,15 @@ import type {
   AdminOverview,
   AdminSession,
   AdminSubmission,
+  AdminTemplate,
   AdminUser
 } from "@teacher-exam/shared"
-import { AdminAuditIdSchema } from "@teacher-exam/shared"
+import { ADMIN_PAGE_SIZE, AdminAuditIdSchema } from "@teacher-exam/shared"
 import { and, asc, desc, eq, inArray, like, or, type SQL, sql } from "drizzle-orm"
 import type { SQLiteTable } from "drizzle-orm/sqlite-core"
 import { Context, Data, Effect, Layer, Schema } from "effect"
+import { examEditLocks } from "../../lib/admin-edit-lock"
+import { rowToQuestion } from "../../lib/question-mapper"
 import type { ApiDatabaseError } from "../errors/http"
 import { runDb } from "../lib/db-effect"
 import { writeBatch } from "../lib/write-batch"
@@ -48,16 +51,21 @@ export class AdminSelfProtection extends Data.TaggedError("AdminSelfProtection")
 
 type Db<A, E = never> = Effect.Effect<A, E | ApiDatabaseError>
 
+export interface AdminPage<A> {
+  readonly items: ReadonlyArray<A>
+  readonly nextOffset: number | null
+}
+
 export interface AdminServiceApi {
   readonly requireSuperAdmin: (userId: string) => Db<{ readonly userId: string }, AdminAccessDenied>
   readonly overview: () => Db<AdminOverview>
-  readonly listUsers: (query: AdminListQuery) => Db<ReadonlyArray<AdminUser>>
+  readonly listUsers: (query: AdminListQuery) => Db<AdminPage<AdminUser>>
   readonly deleteUser: (
     actorId: string,
     targetId: string,
     confirm: string
   ) => Db<void, AdminTargetNotFound | AdminConfirmationMismatch | AdminSelfProtection>
-  readonly listExams: (query: AdminListQuery) => Db<ReadonlyArray<AdminExam>>
+  readonly listExams: (query: AdminListQuery) => Db<AdminPage<AdminExam>>
   readonly getExam: (id: string) => Db<AdminExamDetail, AdminTargetNotFound>
   readonly setExamVisibility: (actorId: string, id: string, isPublic: boolean) => Db<AdminExam, AdminTargetNotFound>
   readonly deleteExam: (
@@ -65,22 +73,30 @@ export interface AdminServiceApi {
     id: string,
     confirm: string
   ) => Db<void, AdminTargetNotFound | AdminConfirmationMismatch>
-  readonly listClasses: (query: AdminListQuery) => Db<ReadonlyArray<AdminClass>>
+  readonly listClasses: (query: AdminListQuery) => Db<AdminPage<AdminClass>>
   readonly deleteClass: (
     actorId: string,
     id: string,
     confirm: string
   ) => Db<void, AdminTargetNotFound | AdminConfirmationMismatch>
-  readonly listSessions: (query: AdminListQuery) => Db<ReadonlyArray<AdminSession>>
+  readonly listSessions: (query: AdminListQuery) => Db<AdminPage<AdminSession>>
   readonly closeSession: (actorId: string, id: string) => Db<void, AdminTargetNotFound>
   readonly listSubmissions: (sessionId: string) => Db<ReadonlyArray<AdminSubmission>, AdminTargetNotFound>
-  readonly listMaterials: (query: AdminListQuery) => Db<ReadonlyArray<AdminMaterial>>
-  readonly listAudit: () => Db<ReadonlyArray<AdminAuditEntry>>
+  readonly listMaterials: (query: AdminListQuery) => Db<AdminPage<AdminMaterial>>
+  readonly listTemplates: (query: AdminListQuery) => Db<AdminPage<AdminTemplate>>
+  readonly listAudit: (query: AdminListQuery) => Db<AdminPage<AdminAuditEntry>>
 }
 
 export class AdminService extends Context.Tag("AdminService")<AdminService, AdminServiceApi>() {}
 
-const LIST_LIMIT = 200
+const LIST_LIMIT = ADMIN_PAGE_SIZE
+
+function pageOf<A>(rows: ReadonlyArray<A>, offset: number): { rows: ReadonlyArray<A>; nextOffset: number | null } {
+  return {
+    rows: rows.slice(0, LIST_LIMIT),
+    nextOffset: rows.length > LIST_LIMIT ? offset + LIST_LIMIT : null
+  }
+}
 
 function iso(value: Date | null | undefined): string {
   return value instanceof Date ? value.toISOString() : new Date(0).toISOString()
@@ -171,7 +187,8 @@ export const AdminServiceLive = Layer.effect(
 
     const listUsers: AdminServiceApi["listUsers"] = (query) =>
       provide(Effect.gen(function*() {
-        const rows = yield* runDb(
+        const offset = query.offset ?? 0
+        const fetched = yield* runDb(
           db.select({
             row: user,
             examCount: sql<number>`(select count(*) from "exams" where "exams"."user_id" = "user"."id")`,
@@ -182,22 +199,27 @@ export const AdminServiceLive = Layer.effect(
           })
             .from(user)
             .where(search(query.q, user.email, user.name))
-            .orderBy(desc(user.createdAt))
-            .limit(LIST_LIMIT)
+            .orderBy(desc(user.createdAt), desc(user.id))
+            .limit(LIST_LIMIT + 1)
+            .offset(offset)
         )
-        return rows.map(({ classCount, examCount, providers, row }) => ({
+        const { nextOffset, rows } = pageOf(fetched, offset)
+        const items = rows.map(({ classCount, examCount, providers, row }) => ({
           id: row.id,
           name: row.name,
           email: row.email,
           role: row.role,
           school: row.school,
+          schoolAddress: row.schoolAddress,
           emailVerified: row.emailVerified,
           providers: providers === null ? [] : providers.split(","),
           examCount: Number(examCount),
           classCount: Number(classCount),
           lastLoginAt: isoOrNull(row.lastLoginAt),
-          createdAt: iso(row.createdAt)
+          createdAt: iso(row.createdAt),
+          updatedAt: iso(row.updatedAt)
         }))
+        return { items, nextOffset }
       }))
 
     const deleteUser: AdminServiceApi["deleteUser"] = (actorId, targetId, confirm) =>
@@ -224,7 +246,7 @@ export const AdminServiceLive = Layer.effect(
         ])
       }))
 
-    const examRows = (where: SQL | undefined) =>
+    const examRows = (where: SQL | undefined, offset = 0) =>
       runDb(
         db.select({
           exam: exams,
@@ -234,8 +256,9 @@ export const AdminServiceLive = Layer.effect(
           .from(exams)
           .innerJoin(user, eq(exams.userId, user.id))
           .where(where)
-          .orderBy(desc(exams.createdAt))
-          .limit(LIST_LIMIT)
+          .orderBy(desc(exams.createdAt), desc(exams.id))
+          .limit(LIST_LIMIT + 1)
+          .offset(offset)
       ).pipe(Effect.map((rows) =>
         rows.map(({ exam, ownerEmail, questionCount }) => ({
           id: exam.id,
@@ -248,7 +271,14 @@ export const AdminServiceLive = Layer.effect(
           isPublic: exam.isPublic,
           inBank: exam.bankedAt !== null,
           questionCount: Number(questionCount),
-          createdAt: iso(exam.createdAt)
+          instructions: exam.instructions,
+          schoolName: exam.schoolName,
+          academicYear: exam.academicYear,
+          examType: exam.examType,
+          examDate: exam.examDate,
+          semester: exam.semester,
+          createdAt: iso(exam.createdAt),
+          updatedAt: iso(exam.updatedAt)
         }))
       ))
 
@@ -261,7 +291,10 @@ export const AdminServiceLive = Layer.effect(
       })
 
     const listExams: AdminServiceApi["listExams"] = (query) =>
-      provide(examRows(search(query.q, exams.title, user.email)))
+      provide(Effect.map(examRows(search(query.q, exams.title, user.email), query.offset ?? 0), (fetched) => {
+        const { nextOffset, rows } = pageOf(fetched, query.offset ?? 0)
+        return { items: rows, nextOffset }
+      }))
 
     const getExam: AdminServiceApi["getExam"] = (id) =>
       provide(Effect.gen(function*() {
@@ -269,10 +302,8 @@ export const AdminServiceLive = Layer.effect(
         const rows = yield* runDb(
           db.select().from(questions).where(eq(questions.examId, id)).orderBy(asc(questions.number))
         )
-        return {
-          exam,
-          questions: rows.map((q) => ({ id: q.id, number: q.number, type: q.type, text: q.text, status: q.status }))
-        }
+        const locks = yield* examEditLocks(id)
+        return { exam, questions: rows.map((q) => rowToQuestion(q)), ...locks }
       }))
 
     const setExamVisibility: AdminServiceApi["setExamVisibility"] = (actorId, id, isPublic) =>
@@ -302,27 +333,44 @@ export const AdminServiceLive = Layer.effect(
     const listClasses: AdminServiceApi["listClasses"] = (query) =>
       provide(Effect.gen(function*() {
         const where = search(query.q, classes.name, user.email)
-        const rows = yield* runDb(
+        const offset = query.offset ?? 0
+        const fetched = yield* runDb(
           db.select({ cls: classes, ownerEmail: user.email })
             .from(classes)
             .innerJoin(user, eq(classes.userId, user.id))
             .where(where)
-            .orderBy(desc(classes.createdAt))
-            .limit(LIST_LIMIT)
+            .orderBy(desc(classes.createdAt), desc(classes.id))
+            .limit(LIST_LIMIT + 1)
+            .offset(offset)
         )
+        const { nextOffset, rows } = pageOf(fetched, offset)
         const classIds = db.select({ id: classes.id })
           .from(classes)
           .innerJoin(user, eq(classes.userId, user.id))
           .where(where)
-          .orderBy(desc(classes.createdAt))
+          .orderBy(desc(classes.createdAt), desc(classes.id))
           .limit(LIST_LIMIT)
+          .offset(offset)
         const roster = rows.length === 0 ? [] : yield* runDb(
-          db.select({ id: students.id, name: students.name, classId: students.classId }).from(students)
+          db.select({
+            id: students.id,
+            name: students.name,
+            identifier: students.identifier,
+            classId: students.classId,
+            hasSubmissions: sql<
+              number
+            >`exists (select 1 from "session_students" where "session_students"."student_id" = "students"."id")`
+          }).from(students)
             .where(inArray(students.classId, classIds))
             .orderBy(asc(students.name))
         )
-        return rows.map(({ cls, ownerEmail }) => {
-          const members = roster.filter((s) => s.classId === cls.id).map((s) => ({ id: s.id, name: s.name }))
+        const items = rows.map(({ cls, ownerEmail }) => {
+          const members = roster.filter((s) => s.classId === cls.id).map((s) => ({
+            id: s.id,
+            name: s.name,
+            identifier: s.identifier,
+            hasSubmissions: Number(s.hasSubmissions) === 1
+          }))
           return {
             id: cls.id,
             name: cls.name,
@@ -331,9 +379,11 @@ export const AdminServiceLive = Layer.effect(
             grade: cls.grade,
             studentCount: members.length,
             students: members,
-            createdAt: iso(cls.createdAt)
+            createdAt: iso(cls.createdAt),
+            updatedAt: iso(cls.updatedAt)
           }
         })
+        return { items, nextOffset }
       }))
 
     const deleteClass: AdminServiceApi["deleteClass"] = (actorId, id, confirm) =>
@@ -352,7 +402,8 @@ export const AdminServiceLive = Layer.effect(
 
     const listSessions: AdminServiceApi["listSessions"] = (query) =>
       provide(Effect.gen(function*() {
-        const rows = yield* runDb(
+        const offset = query.offset ?? 0
+        const fetched = yield* runDb(
           db.select({
             session: examSessions,
             examTitle: exams.title,
@@ -370,10 +421,12 @@ export const AdminServiceLive = Layer.effect(
             .innerJoin(user, eq(exams.userId, user.id))
             .innerJoin(classes, eq(examSessions.classId, classes.id))
             .where(search(query.q, examSessions.sessionCode, exams.title, user.email))
-            .orderBy(desc(examSessions.createdAt))
-            .limit(LIST_LIMIT)
+            .orderBy(desc(examSessions.createdAt), desc(examSessions.id))
+            .limit(LIST_LIMIT + 1)
+            .offset(offset)
         )
-        return rows.map(({ className, examTitle, ownerEmail, participants, session, submitted }) => ({
+        const { nextOffset, rows } = pageOf(fetched, offset)
+        const items = rows.map(({ className, examTitle, ownerEmail, participants, session, submitted }) => ({
           id: session.id,
           sessionCode: session.sessionCode,
           examId: session.examId,
@@ -384,8 +437,10 @@ export const AdminServiceLive = Layer.effect(
           opensAt: iso(session.opensAt),
           closesAt: iso(session.closesAt),
           participantCount: Number(participants),
-          submittedCount: Number(submitted)
+          submittedCount: Number(submitted),
+          updatedAt: iso(session.updatedAt)
         }))
+        return { items, nextOffset }
       }))
 
     const findSession = (id: string) =>
@@ -419,6 +474,8 @@ export const AdminServiceLive = Layer.effect(
         )
         return rows.map(({ result, student }) => ({
           id: student.id,
+          resultId: result?.id ?? null,
+          resultUpdatedAt: isoOrNull(result?.updatedAt),
           studentName: student.studentName,
           submittedAt: isoOrNull(student.submittedAt),
           score: result?.score ?? null,
@@ -430,15 +487,18 @@ export const AdminServiceLive = Layer.effect(
 
     const listMaterials: AdminServiceApi["listMaterials"] = (query) =>
       provide(Effect.gen(function*() {
-        const rows = yield* runDb(
+        const offset = query.offset ?? 0
+        const fetched = yield* runDb(
           db.select({ upload: pdfUploads, ownerEmail: user.email })
             .from(pdfUploads)
             .innerJoin(user, eq(pdfUploads.userId, user.id))
             .where(search(query.q, pdfUploads.fileName, user.email))
-            .orderBy(desc(pdfUploads.uploadedAt))
-            .limit(LIST_LIMIT)
+            .orderBy(desc(pdfUploads.uploadedAt), desc(pdfUploads.id))
+            .limit(LIST_LIMIT + 1)
+            .offset(offset)
         )
-        return rows.map(({ ownerEmail, upload }) => ({
+        const { nextOffset, rows } = pageOf(fetched, offset)
+        const items = rows.map(({ ownerEmail, upload }) => ({
           id: upload.id,
           fileName: upload.fileName,
           ownerEmail,
@@ -448,26 +508,58 @@ export const AdminServiceLive = Layer.effect(
           uploadedAt: iso(upload.uploadedAt),
           deleted: upload.deletedAt !== null
         }))
+        return { items, nextOffset }
       }))
 
-    const listAudit: AdminServiceApi["listAudit"] = () =>
+    const listTemplates: AdminServiceApi["listTemplates"] = (query) =>
       provide(Effect.gen(function*() {
-        const rows = yield* runDb(
+        const offset = query.offset ?? 0
+        const fetched = yield* runDb(
+          db.select({ template: examTemplates, ownerEmail: user.email })
+            .from(examTemplates)
+            .innerJoin(user, eq(examTemplates.userId, user.id))
+            .where(search(query.q, examTemplates.name, user.email))
+            .orderBy(desc(examTemplates.createdAt), desc(examTemplates.id))
+            .limit(LIST_LIMIT + 1)
+            .offset(offset)
+        )
+        const { nextOffset, rows } = pageOf(fetched, offset)
+        const items = rows.map(({ ownerEmail, template }) => ({
+          id: template.id,
+          name: template.name,
+          description: template.description,
+          ownerId: template.userId,
+          ownerEmail,
+          usageCount: template.usageCount,
+          createdAt: iso(template.createdAt),
+          updatedAt: iso(template.updatedAt)
+        }))
+        return { items, nextOffset }
+      }))
+
+    const listAudit: AdminServiceApi["listAudit"] = (query) =>
+      provide(Effect.gen(function*() {
+        const offset = query.offset ?? 0
+        const fetched = yield* runDb(
           db.select({ entry: adminAuditLog, actorEmail: user.email })
             .from(adminAuditLog)
             .leftJoin(user, eq(adminAuditLog.actorUserId, user.id))
             .orderBy(desc(adminAuditLog.createdAt), desc(sql`${adminAuditLog}.rowid`))
-            .limit(LIST_LIMIT)
+            .limit(LIST_LIMIT + 1)
+            .offset(offset)
         )
-        return rows.map(({ actorEmail, entry }) => ({
+        const { nextOffset, rows } = pageOf(fetched, offset)
+        const items = rows.map(({ actorEmail, entry }) => ({
           id: Schema.decodeSync(AdminAuditIdSchema)(entry.id),
           actorEmail,
           action: entry.action,
           targetType: entry.targetType,
           targetId: entry.targetId,
           targetLabel: entry.targetLabel,
+          detail: entry.detail ?? null,
           createdAt: iso(entry.createdAt)
         }))
+        return { items, nextOffset }
       }))
 
     return {
@@ -485,6 +577,7 @@ export const AdminServiceLive = Layer.effect(
       closeSession,
       listSubmissions,
       listMaterials,
+      listTemplates,
       listAudit
     } satisfies AdminServiceApi
   })

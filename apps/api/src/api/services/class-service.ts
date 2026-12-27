@@ -1,3 +1,4 @@
+import { SqlClient } from "@effect/sql/SqlClient"
 import { classes, students } from "@teacher-exam/db"
 import type {
   BulkCreateStudentsInput,
@@ -8,10 +9,11 @@ import type {
   StudentEntity,
   UpdateClassInput
 } from "@teacher-exam/shared"
-import { and, asc, desc, eq, inArray } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm"
 import { Context, Data, Effect, Layer } from "effect"
 import type { ApiDatabaseError } from "../errors/http"
 import { runDb } from "../lib/db-effect"
+import { writeBatch } from "../lib/write-batch"
 import { DbClient } from "./db"
 
 export class ClassNotFoundError extends Data.TaggedError("ClassNotFoundError")<{
@@ -101,6 +103,12 @@ export const ClassServiceLive = Layer.effect(
   ClassService,
   Effect.gen(function*() {
     const db = yield* DbClient
+    const sqlClient = yield* SqlClient
+
+    const rosterChanged = (classId: string) =>
+      db.update(classes)
+        .set({ updatedAt: sql`max(${classes.updatedAt} + 1, ${Date.now()})` })
+        .where(eq(classes.id, classId))
 
     const fetchOwned = (
       userId: string,
@@ -272,22 +280,17 @@ export const ClassServiceLive = Layer.effect(
       Effect.gen(function*() {
         const classRow = yield* fetchOwned(userId, classId)
         const now = new Date()
-        const inserted = yield* runDb(
-          db
-            .insert(students)
-            .values(
-              input.students.map((s: CreateStudentInput) => ({
-                id: crypto.randomUUID(),
-                classId: classRow.id,
-                name: s.name,
-                identifier: s.identifier ?? null,
-                createdAt: now
-              }))
-            )
-            .returning()
-        )
-        return inserted.map(toStudent)
-      }).pipe(Effect.provideService(DbClient, db))
+        const rows = input.students.map((s: CreateStudentInput) => ({
+          id: crypto.randomUUID(),
+          classId: classRow.id,
+          name: s.name,
+          identifier: s.identifier ?? null,
+          createdAt: now
+        }))
+        if (rows.length === 0) return []
+        yield* writeBatch([db.insert(students).values(rows), rosterChanged(classRow.id)])
+        return rows.map(toStudent)
+      }).pipe(Effect.provideService(DbClient, db), Effect.provideService(SqlClient, sqlClient))
 
     const removeStudent = (
       userId: string,
@@ -296,8 +299,8 @@ export const ClassServiceLive = Layer.effect(
     ): Effect.Effect<void, ClassNotFoundError | StudentNotFoundError | ApiDatabaseError> =>
       Effect.gen(function*() {
         const row = yield* fetchOwnedStudent(userId, classId, studentId)
-        yield* runDb(db.delete(students).where(eq(students.id, row.id)))
-      }).pipe(Effect.provideService(DbClient, db))
+        yield* writeBatch([db.delete(students).where(eq(students.id, row.id)), rosterChanged(row.classId)])
+      }).pipe(Effect.provideService(DbClient, db), Effect.provideService(SqlClient, sqlClient))
 
     return {
       list,

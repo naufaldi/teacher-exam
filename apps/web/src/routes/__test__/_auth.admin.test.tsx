@@ -56,12 +56,14 @@ const teacher = {
   email: "guru1@synthetic.test",
   role: "teacher",
   school: "SDN Sintetis",
+  schoolAddress: null,
   emailVerified: true,
   providers: ["google"],
   examCount: 3,
   classCount: 1,
   lastLoginAt: null,
-  createdAt: "2026-12-01T00:00:00.000Z"
+  createdAt: "2026-12-01T00:00:00.000Z",
+  updatedAt: "2026-12-01T00:00:00.000Z"
 }
 
 function renderAdmin() {
@@ -77,9 +79,9 @@ beforeEach(() => {
   vi.clearAllMocks()
   routeUser.role = "super_admin"
   admin.overview.mockResolvedValue(Either.right(overview))
-  admin.users.mockResolvedValue(Either.right([teacher]))
+  admin.users.mockResolvedValue(Either.right({ items: [teacher], nextOffset: null }))
   admin.deleteUser.mockResolvedValue(Either.right(undefined))
-  admin.audit.mockResolvedValue(Either.right([]))
+  admin.audit.mockResolvedValue(Either.right({ items: [], nextOffset: null }))
 })
 
 describe("/admin", () => {

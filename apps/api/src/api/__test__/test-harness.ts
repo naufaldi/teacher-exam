@@ -39,6 +39,7 @@ import {
   GlobalRateLimitLive
 } from "../middleware/rate-limit"
 import { SuperAdminAuthorizationLive } from "../middleware/super-admin"
+import { type AdminManageService, AdminManageServiceLive } from "../services/admin-manage-service"
 import { type AdminService, AdminServiceLive } from "../services/admin-service"
 import { type AiClient, TestAiLayer } from "../services/ai"
 import { AnalyticsServiceLive } from "../services/analytics-service"
@@ -147,6 +148,7 @@ export function createHttpApiTestLayer(opts: {
   }
   authLayer?: Layer.Layer<AuthService>
   adminLayer?: Layer.Layer<AdminService>
+  adminManageLayer?: Layer.Layer<AdminManageService>
   curriculumLayer?: Layer.Layer<CurriculumService>
   exportServiceLayer?: Layer.Layer<ExportService>
 } = {}) {
@@ -176,11 +178,12 @@ export function createHttpApiTestLayer(opts: {
     TestSoalImageModelLive,
     BankServiceLive.pipe(Layer.provide(TestDbLayer)),
     TemplateServiceLive.pipe(Layer.provide(TestDbLayer)),
-    ClassServiceLive.pipe(Layer.provide(TestDbLayer)),
+    ClassServiceLive.pipe(Layer.provide(Layer.merge(TestDbLayer, TestSqlLayer))),
     SessionServiceLive.pipe(Layer.provide(TestDbLayer)),
     GradingServiceLive.pipe(Layer.provide(TestDbLayer)),
     AnalyticsServiceLive.pipe(Layer.provide(TestDbLayer)),
     adminLayer,
+    opts.adminManageLayer ?? AdminManageServiceLive.pipe(Layer.provide(Layer.merge(TestDbLayer, TestSqlLayer))),
     FilesystemObjectStorageLive.pipe(Layer.provide(NodeContext.layer)),
     opts.exportServiceLayer ?? ExportServiceLive,
     opts.curriculumLayer ?? TestCurriculumLayer(),

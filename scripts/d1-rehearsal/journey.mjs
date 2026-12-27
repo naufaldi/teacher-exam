@@ -277,14 +277,15 @@ try {
     const adminCookie = cookie
     try {
       await call("GET", "/api/admin/overview")
-      const users = await (await call("GET", "/api/admin/users")).json()
+      const users = (await (await call("GET", "/api/admin/users")).json()).items
       const emails = users.map((user) => user.email).sort()
       assert.deepEqual(emails, [adminEmail, env("REHEARSAL_GOOGLE_EMAIL"), env("REHEARSAL_GURU_EMAIL")].sort())
       const admin = users.find((user) => user.email === adminEmail)
       assert.deepEqual(admin.providers, ["credential"])
       const exams = JSON.stringify(await (await call("GET", "/api/admin/exams")).json())
       assert.ok(exams.includes(finalExamId), "admin sees the teacher's imported exam")
-      const audit = await (await call("GET", "/api/admin/audit")).json()
+      const audit = (await (await call("GET", "/api/admin/audit")).json()).items
+      await call("GET", "/api/admin/templates?offset=0")
       assert.equal(audit.filter((entry) => entry.action === "super_admin.bootstrap").length, 1)
       await call("POST", `/api/admin/users/${admin.id}/delete`, { body: { confirm: adminEmail }, expect: 409 })
 
