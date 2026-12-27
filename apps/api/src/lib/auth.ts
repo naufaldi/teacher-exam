@@ -10,6 +10,7 @@ import type { AppDb } from "../api/services/db"
 import { resolveAuthBaseURL, resolveTrustedOrigins } from "./auth-origins"
 import { isDevAuthEnabled } from "./dev-auth"
 import { activeFunnelSink } from "./sentry"
+import { canCreateAccountFor, decideSessionCreation, invalidCredentials, readUserRole } from "./super-admin-auth-policy"
 import { deriveUniqueUsername } from "./username"
 
 type AuthInstance = ReturnType<typeof betterAuth>
@@ -34,14 +35,12 @@ export function initAuth(db: AppDb): AuthInstance {
         clientSecret: config.googleClientSecret
       }
     },
-    ...(isDevAuthEnabled()
-      ? {
-        emailAndPassword: {
-          enabled: true,
-          disableSignUp: true
-        }
-      }
-      : {}),
+    emailAndPassword: {
+      enabled: true,
+      disableSignUp: true,
+      minPasswordLength: 16,
+      maxPasswordLength: 128
+    },
     session: {
       cookieCache: { enabled: true, maxAge: 300 }
     },
@@ -75,8 +74,22 @@ export function initAuth(db: AppDb): AuthInstance {
           }
         }
       },
+      account: {
+        create: {
+          before: async (created) => canCreateAccountFor(await readUserRole(db, created.userId))
+        }
+      },
       session: {
         create: {
+          before: async (created, context) => {
+            const decision = decideSessionCreation({
+              role: await readUserRole(db, created.userId),
+              path: context?.path,
+              devAuthEnabled: isDevAuthEnabled()
+            })
+            if (decision === "deny_password_sign_in") throw invalidCredentials()
+            return decision === "allow"
+          },
           after: async (created) => {
             await runAuthDbEffect(
               db,

@@ -30,7 +30,6 @@ const unused = () => Effect.die(new Error("not used in this test"))
 const fakeAdmin = Layer.succeed(
   AdminService,
   {
-    bootstrapSuperAdmin: unused,
     requireSuperAdmin: (userId) =>
       userId === "owner" ? Effect.succeed({ userId }) : Effect.fail(new AdminAccessDenied({ userId })),
     overview: () => Effect.succeed(overview),

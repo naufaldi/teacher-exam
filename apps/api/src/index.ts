@@ -11,6 +11,7 @@ import { withHttpSpan } from "./api/telemetry"
 import { startBackgroundWorkers } from "./jobs/poll-workers"
 import { initAuth } from "./lib/auth"
 import { resolveApiPort } from "./lib/auth-origins"
+import { nodeSignInClientKey, withCredentialSignInGuard } from "./lib/credential-sign-in-guard"
 import { assertDevAuthNotEnabledInProduction } from "./lib/dev-auth"
 import { assertAiProviderReady } from "./lib/production-ai-config"
 import { initApiSentry } from "./lib/sentry"
@@ -57,7 +58,7 @@ async function main() {
 
   const { server } = createBridgeServer({
     port,
-    authHandler: getAuth().handler,
+    authHandler: withCredentialSignInGuard(getAuth().handler, nodeSignInClientKey),
     httpApiHandler: async (request) => {
       const url = new URL(request.url)
       const response = await runtime.runPromise(

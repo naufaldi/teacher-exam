@@ -5,8 +5,10 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
+import { createSuperAdminStatements } from "../../../lib/super-admin-bootstrap-sql"
 
 const NOW = Date.now()
+const OWNER_HASH = `${"a".repeat(32)}:${"b".repeat(128)}`
 
 async function freshDb() {
   const file = join(mkdtempSync(join(tmpdir(), "teacher-exam-admin-")), "admin.sqlite")
@@ -16,7 +18,6 @@ async function freshDb() {
     const addUser = sqlite.prepare(
       "INSERT INTO user (id, name, email, username, email_verified) VALUES (?, ?, ?, ?, ?)"
     )
-    addUser.run("owner", "Naufaldi", "owner@synthetic.test", "owner", 1)
     addUser.run("guru-1", "Guru Satu", "guru1@synthetic.test", "guru1", 1)
     addUser.run("guru-2", "Guru Dua", "guru2@synthetic.test", "guru2", 1)
     addUser.run("unverified", "Belum", "unverified@synthetic.test", "unverified", 0)
@@ -24,13 +25,21 @@ async function freshDb() {
     const addAccount = sqlite.prepare(
       "INSERT INTO account (id, account_id, provider_id, user_id, password) VALUES (?, ?, ?, ?, ?)"
     )
-    addAccount.run("acc-owner", "g-owner", "google", "owner", null)
     addAccount.run("acc-guru-1", "g-guru-1", "google", "guru-1", null)
     addAccount.run("acc-guru-2", "g-guru-2", "google", "guru-2", null)
     addAccount.run("acc-unverified", "g-unverified", "google", "unverified", null)
     addAccount.run("acc-password", "password@synthetic.test", "credential", "password-only", "hash-must-stay")
-    sqlite.prepare("INSERT INTO session (id, expires_at, token, user_id) VALUES ('s-owner', ?, 'tok-owner', 'owner')")
-      .run(NOW + 3_600_000)
+    for (
+      const statement of createSuperAdminStatements({
+        email: "owner@synthetic.test",
+        passwordHash: OWNER_HASH,
+        userId: "owner",
+        accountId: "acc-owner",
+        auditId: "audit-owner",
+        username: "owner",
+        nowMs: NOW - 1_000
+      })
+    ) sqlite.exec(statement)
     sqlite.prepare("INSERT INTO classes (id, user_id, name) VALUES ('cls-1', 'guru-1', '5A')").run()
     sqlite.prepare("INSERT INTO students (id, class_id, name) VALUES ('stu-1', 'cls-1', 'Budi')").run()
     sqlite.prepare(
@@ -99,94 +108,10 @@ const auditActions = (file: string) =>
     "SELECT action, actor_user_id AS actor, target_id AS target FROM admin_audit_log ORDER BY created_at, rowid"
   )
 
-describe("super admin bootstrap against SQLite", () => {
-  it("binds a verified Google user once and a rerun changes nothing", async () => {
-    const file = await freshDb()
-    const { run } = await loadAdmin(file)
-    const authBefore = query(file, "SELECT * FROM account ORDER BY id").concat(query(file, "SELECT * FROM session"))
-
-    const first = await run((svc) => svc.bootstrapSuperAdmin("Owner@Synthetic.test"))
-    const second = await run((svc) => svc.bootstrapSuperAdmin("owner@synthetic.test"))
-
-    expect(first).toEqual(Either.right({ outcome: "granted", userId: "owner" }))
-    expect(second).toEqual(Either.right({ outcome: "already_super_admin", userId: "owner" }))
-    expect(superAdmins(file)).toEqual([{ id: "owner" }])
-    expect(auditActions(file)).toEqual([{ action: "super_admin.bootstrap", actor: "owner", target: "owner" }])
-    expect(query(file, "SELECT * FROM account ORDER BY id").concat(query(file, "SELECT * FROM session"))).toEqual(
-      authBefore
-    )
-  })
-
-  it.each([
-    ["nobody@synthetic.test", "not_found"],
-    ["unverified@synthetic.test", "unverified"],
-    ["password@synthetic.test", "no_google_account"]
-  ])("refuses %s (%s) without granting anything", async (email, reason) => {
-    const file = await freshDb()
-    const { run } = await loadAdmin(file)
-
-    const result = await run((svc) => svc.bootstrapSuperAdmin(email))
-
-    expect(Either.isLeft(result) && result.left).toMatchObject({ _tag: "SuperAdminBootstrapRefused", reason })
-    expect(superAdmins(file)).toEqual([])
-    expect(auditActions(file)).toEqual([])
-  })
-
-  it("logs a fresh grant after the role was handed back by an operator", async () => {
-    const file = await freshDb()
-    const { run } = await loadAdmin(file)
-    await run((svc) => svc.bootstrapSuperAdmin("owner@synthetic.test"))
-    const sqlite = new Database(file)
-    sqlite.prepare("UPDATE user SET role = 'teacher' WHERE id = 'owner'").run()
-    sqlite.close()
-
-    const again = await run((svc) => svc.bootstrapSuperAdmin("owner@synthetic.test"))
-
-    expect(again).toEqual(Either.right({ outcome: "granted", userId: "owner" }))
-    expect(auditActions(file).map((a) => a.action)).toEqual(["super_admin.bootstrap", "super_admin.bootstrap"])
-  })
-
-  it("reports a database failure instead of blaming another admin, and grants nothing", async () => {
-    const file = await freshDb()
-    const sqlite = new Database(file)
-    sqlite.prepare("DROP TABLE admin_audit_log").run()
-    sqlite.close()
-    const { run } = await loadAdmin(file)
-
-    const result = await run((svc) => svc.bootstrapSuperAdmin("owner@synthetic.test"))
-
-    expect(Either.isLeft(result) && result.left).toMatchObject({ _tag: "ApiDatabaseError" })
-    expect(superAdmins(file)).toEqual([])
-  })
-
-  it("never grants a second super admin, even when two bootstraps race", async () => {
-    const file = await freshDb()
-    const { run } = await loadAdmin(file)
-
-    const raced = Either.getOrThrow(
-      await run((svc) =>
-        Effect.all(
-          [
-            Effect.either(svc.bootstrapSuperAdmin("guru1@synthetic.test")),
-            Effect.either(svc.bootstrapSuperAdmin("guru2@synthetic.test"))
-          ],
-          { concurrency: "unbounded" }
-        )
-      )
-    )
-    const later = await run((svc) => svc.bootstrapSuperAdmin("owner@synthetic.test"))
-
-    expect(raced.filter(Either.isRight)).toHaveLength(1)
-    expect(superAdmins(file)).toHaveLength(1)
-    expect(Either.isLeft(later) && later.left).toMatchObject({ reason: "another_super_admin" })
-  })
-})
-
 describe("super admin management against SQLite", () => {
   async function withAdmin() {
     const file = await freshDb()
     const loaded = await loadAdmin(file)
-    await loaded.run((svc) => svc.bootstrapSuperAdmin("owner@synthetic.test"))
     return { file, ...loaded }
   }
 
@@ -196,6 +121,24 @@ describe("super admin management against SQLite", () => {
     expect(await run((svc) => svc.requireSuperAdmin("owner"))).toEqual(Either.right({ userId: "owner" }))
     const teacher = await run((svc) => svc.requireSuperAdmin("guru-1"))
     expect(Either.isLeft(teacher) && teacher.left).toMatchObject({ _tag: "AdminAccessDenied" })
+  })
+
+  it("denies a super admin who is linked to Google or has no password", async () => {
+    const { file, run } = await withAdmin()
+    const sqlite = new Database(file)
+    sqlite.exec(
+      "INSERT INTO account (id, account_id, provider_id, user_id) VALUES ('g-owner', 'google-owner', 'google', 'owner')"
+    )
+    sqlite.close()
+
+    const linked = await run((svc) => svc.requireSuperAdmin("owner"))
+    expect(Either.isLeft(linked) && linked.left).toMatchObject({ _tag: "AdminAccessDenied" })
+
+    const again = new Database(file)
+    again.exec("DELETE FROM account WHERE user_id = 'owner'")
+    again.close()
+    const noPassword = await run((svc) => svc.requireSuperAdmin("owner"))
+    expect(Either.isLeft(noPassword) && noPassword.left).toMatchObject({ _tag: "AdminAccessDenied" })
   })
 
   it("sees every teacher's data across accounts", async () => {

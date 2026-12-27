@@ -113,6 +113,8 @@ type D1RateLimit = {
   }
 }
 
+const D1_CAS_ATTEMPTS = 25
+
 let sqlite: Database.Database | undefined
 let d1: D1RateLimit | undefined
 
@@ -183,14 +185,20 @@ async function writePersistedHit(
        VALUES (?, '{}')
        ON CONFLICT (bucket_key) DO NOTHING`
     ).bind(key).run()
-    const selected = await d1.prepare(
-      "SELECT hits FROM rate_limit_counters WHERE bucket_key = ?"
-    ).bind(key).first<{ hits: unknown }>()
-    const decision = decideRateLimit(seriesFromStoredHits(selected?.hits, windows), windows, nowMs)
-    await d1.prepare(
-      "UPDATE rate_limit_counters SET hits = ?, updated_at = ? WHERE bucket_key = ?"
-    ).bind(hitsPayload(decision.next, windows), Date.now(), key).run()
-    return decision.result
+    // D1 has no transaction across awaits, so the read-decide-write is a compare-and-swap on the stored
+    // hits: the update only lands if nobody wrote since this request read, otherwise it rereads and retries.
+    for (let attempt = 0; attempt < D1_CAS_ATTEMPTS; attempt++) {
+      const selected = await d1.prepare(
+        "SELECT hits FROM rate_limit_counters WHERE bucket_key = ?"
+      ).bind(key).first<{ hits: string }>()
+      const current = selected?.hits ?? "{}"
+      const decision = decideRateLimit(seriesFromStoredHits(current, windows), windows, nowMs)
+      const swapped = await d1.prepare(
+        "UPDATE rate_limit_counters SET hits = ?, updated_at = ? WHERE bucket_key = ? AND hits = ? RETURNING bucket_key"
+      ).bind(hitsPayload(decision.next, windows), Date.now(), key, current).first<{ bucket_key: string }>()
+      if (swapped !== null) return decision.result
+    }
+    return { allowed: false, retryAfterSec: 1 }
   }
 
   const db = rateLimitDb()

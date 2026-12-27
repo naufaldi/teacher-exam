@@ -1,6 +1,5 @@
 import { SqlClient } from "@effect/sql/SqlClient"
 import {
-  account,
   adminAuditLog,
   classes,
   exams,
@@ -37,12 +36,6 @@ import { runDb } from "../lib/db-effect"
 import { writeBatch } from "../lib/write-batch"
 import { DbClient } from "./db"
 
-export type SuperAdminBootstrapRefusal = "not_found" | "unverified" | "no_google_account" | "another_super_admin"
-
-export class SuperAdminBootstrapRefused extends Data.TaggedError("SuperAdminBootstrapRefused")<{
-  reason: SuperAdminBootstrapRefusal
-}> {}
-
 export class AdminAccessDenied extends Data.TaggedError("AdminAccessDenied")<{ userId: string }> {}
 
 export class AdminTargetNotFound extends Data.TaggedError("AdminTargetNotFound")<{
@@ -56,11 +49,6 @@ export class AdminConfirmationMismatch extends Data.TaggedError("AdminConfirmati
 
 export class AdminSelfProtection extends Data.TaggedError("AdminSelfProtection")<{ reason: string }> {}
 
-export interface BootstrapResult {
-  readonly outcome: "granted" | "already_super_admin"
-  readonly userId: string
-}
-
 type Db<A, E = never> = Effect.Effect<A, E | ApiDatabaseError>
 
 export interface AdminPage<A> {
@@ -69,7 +57,6 @@ export interface AdminPage<A> {
 }
 
 export interface AdminServiceApi {
-  readonly bootstrapSuperAdmin: (email: string) => Db<BootstrapResult, SuperAdminBootstrapRefused>
   readonly requireSuperAdmin: (userId: string) => Db<{ readonly userId: string }, AdminAccessDenied>
   readonly overview: () => Db<AdminOverview>
   readonly listUsers: (query: AdminListQuery) => Db<AdminPage<AdminUser>>
@@ -143,86 +130,16 @@ export const AdminServiceLive = Layer.effect(
         (rows) => Number(rows[0]?.n ?? 0)
       )
 
-    const currentSuperAdmin = () =>
-      runDb(
-        db.select({ id: user.id }).from(user).where(eq(user.role, "super_admin")).limit(1)
-      )
-
-    const bootstrapSuperAdmin: AdminServiceApi["bootstrapSuperAdmin"] = (email) =>
-      provide(Effect.gen(function*() {
-        const normalized = email.trim().toLowerCase()
-        const rows = yield* runDb(
-          db.select().from(user).where(eq(sql`lower(${user.email})`, normalized)).limit(1)
-        )
-        const candidate = rows[0]
-        if (!candidate) return yield* Effect.fail(new SuperAdminBootstrapRefused({ reason: "not_found" }))
-        if (candidate.role === "super_admin") {
-          return { outcome: "already_super_admin" as const, userId: candidate.id }
-        }
-        if (!candidate.emailVerified) {
-          return yield* Effect.fail(new SuperAdminBootstrapRefused({ reason: "unverified" }))
-        }
-        const google = yield* runDb(
-          db.select({ id: account.id }).from(account)
-            .where(and(eq(account.userId, candidate.id), eq(account.providerId, "google")))
-            .limit(1)
-        )
-        if (google.length === 0) {
-          return yield* Effect.fail(new SuperAdminBootstrapRefused({ reason: "no_google_account" }))
-        }
-        const existing = yield* currentSuperAdmin()
-        if (existing.length > 0) {
-          return yield* Effect.fail(new SuperAdminBootstrapRefused({ reason: "another_super_admin" }))
-        }
-        const eligible = and(
-          eq(user.id, candidate.id),
-          eq(sql`lower(${user.email})`, normalized),
-          eq(user.role, "teacher"),
-          eq(user.emailVerified, true),
-          sql`exists (select 1 from ${account} where ${account.userId} = ${user.id} and ${account.providerId} = 'google')`,
-          sql`not exists (select 1 from ${user} as holder where holder.role = 'super_admin')`
-        )
-        yield* writeBatch([
-          db.update(user).set({ role: "super_admin" }).where(eligible),
-          db.insert(adminAuditLog).select(
-            db.select({
-              id: sql<string>`lower(hex(randomblob(16)))`.as("id"),
-              actorUserId: user.id,
-              action: sql<string>`'super_admin.bootstrap'`.as("action"),
-              targetType: sql<string>`'user'`.as("target_type"),
-              targetId: user.id,
-              targetLabel: user.email,
-              detail: sql<null>`null`.as("detail"),
-              createdAt: sql<number>`(cast(strftime('%s','now') as integer) * 1000)`.as("created_at")
-            })
-              .from(user)
-              .where(and(eq(user.id, candidate.id), eq(user.role, "super_admin"), sql`changes() = 1`))
-          )
-        ]).pipe(
-          Effect.catchTag("ApiDatabaseError", (error) =>
-            Effect.gen(function*() {
-              const holders = yield* currentSuperAdmin()
-              if (holders.length > 0) {
-                return yield* Effect.fail(new SuperAdminBootstrapRefused({ reason: "another_super_admin" }))
-              }
-              return yield* Effect.fail(error)
-            }))
-        )
-        const after = yield* runDb(db.select({ role: user.role }).from(user).where(eq(user.id, candidate.id)).limit(1))
-        if (after[0]?.role !== "super_admin") {
-          const holders = yield* currentSuperAdmin()
-          return yield* Effect.fail(
-            new SuperAdminBootstrapRefused({ reason: holders.length > 0 ? "another_super_admin" : "not_found" })
-          )
-        }
-        return { outcome: "granted" as const, userId: candidate.id }
-      }))
-
     const requireSuperAdmin: AdminServiceApi["requireSuperAdmin"] = (userId) =>
       provide(Effect.gen(function*() {
         const rows = yield* runDb(
           db.select({ id: user.id }).from(user)
-            .where(and(eq(user.id, userId), eq(user.role, "super_admin")))
+            .where(and(
+              eq(user.id, userId),
+              eq(user.role, "super_admin"),
+              sql`exists (select 1 from "account" where "account"."user_id" = "user"."id" and "account"."provider_id" = 'credential')`,
+              sql`not exists (select 1 from "account" where "account"."user_id" = "user"."id" and "account"."provider_id" <> 'credential')`
+            ))
             .limit(1)
         )
         if (rows.length === 0) return yield* Effect.fail(new AdminAccessDenied({ userId }))
@@ -646,7 +563,6 @@ export const AdminServiceLive = Layer.effect(
       }))
 
     return {
-      bootstrapSuperAdmin,
       requireSuperAdmin,
       overview,
       listUsers,
