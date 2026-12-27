@@ -12,8 +12,8 @@ function makeSessionRow() {
     examId: "exam-1",
     classId: "cls-1",
     sessionCode: "ABC123",
-    opensAt: new Date(NOW),
-    closesAt: new Date(NOW),
+    opensAt: new Date(Date.now() - 60 * 60_000),
+    closesAt: new Date(Date.now() + 60 * 60_000),
     durationMinutes: 90,
     status: "open",
     createdAt: new Date(NOW),
@@ -131,5 +131,34 @@ describe("public session lockout", () => {
     expect(cici.status).toBe(201)
     expect(dedi.status).toBe(429)
     expect(eka.status).toBe(201)
+  })
+
+  it("keys autosave by student token, not by the shared school IP", async () => {
+    ;(db.update as Mock).mockReturnValue(makeChain([{ id: "ss-x" }]))
+    ;(db.select as Mock).mockImplementation(() => makeChain([makeSessionRow()]))
+    const app = buildHttpApiTestApp({
+      authenticated: false,
+      publicBankRateLimit: { windows: [{ windowMs: 60_000, max: 2 }] }
+    })
+    const headers = {
+      "content-type": "application/json",
+      "x-teacher-exam-peer": SCHOOL_IP,
+      "cf-connecting-ip": SCHOOL_IP
+    }
+    const save = (token: string) =>
+      app.request("/api/sessions/ABC123/answers", {
+        method: "PUT",
+        headers,
+        body: JSON.stringify({ token, answers: {} })
+      })
+
+    const statuses = [] as Array<number>
+    for (const token of ["tok-a", "tok-b", "tok-c", "tok-d"]) {
+      statuses.push((await save(token)).status)
+    }
+    const sameStudent = [(await save("tok-a")).status, (await save("tok-a")).status]
+
+    expect(statuses).not.toContain(429)
+    expect(sameStudent).toContain(429)
   })
 })

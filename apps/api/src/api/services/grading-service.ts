@@ -14,6 +14,7 @@ import { rowToQuestion } from "../../lib/question-mapper"
 import type { ApiDatabaseError } from "../errors/http"
 import { runDb } from "../lib/db-effect"
 import { DbClient } from "./db"
+import { attemptDeadline, SUBMIT_GRACE_MS } from "./session-service"
 
 export class ResultNotFoundError extends Data.TaggedError("ResultNotFoundError")<{
   resultId: string
@@ -250,10 +251,23 @@ export const GradingServiceLive = Layer.effect(
         const studentRows = yield* runDb(
           db.select().from(sessionStudents).where(eq(sessionStudents.sessionId, session.id))
         )
-        const submittedStudents = studentRows.filter((s) => s.submittedAt !== null)
-
         const now = new Date()
-        for (const student of submittedStudents) {
+        const submittedStudents = studentRows.filter((s) =>
+          s.submittedAt !== null ||
+          (s.answers !== null &&
+            (session.status === "closed" ||
+              now.getTime() > attemptDeadline(session, s.joinedAt).getTime() + SUBMIT_GRACE_MS))
+        )
+        const existingResults = yield* runDb(
+          db
+            .select({ sessionStudentId: sessionResults.sessionStudentId })
+            .from(sessionResults)
+            .where(eq(sessionResults.sessionId, session.id))
+        )
+        const gradedStudentIds = new Set(existingResults.map((r) => r.sessionStudentId))
+        const ungradedStudents = submittedStudents.filter((s) => !gradedStudentIds.has(s.id))
+
+        for (const student of ungradedStudents) {
           const answers = (student.answers ?? {}) as Record<string, unknown>
           const perQuestion = questionsSorted.map((q) => {
             const raw = answers[q.id]

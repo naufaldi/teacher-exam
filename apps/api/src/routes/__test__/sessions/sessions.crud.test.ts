@@ -4,8 +4,8 @@ import { makeChain, makeExamRow, makeQuestionRow } from "../helpers.js"
 import { buildHttpApiTestApp } from "../http-api-setup.js"
 
 const NOW = "2024-01-01T00:00:00.000Z"
-const OPEN = "2024-01-01T08:00:00.000Z"
-const CLOSE = "2024-01-01T10:00:00.000Z"
+const OPEN = new Date(Date.now() - 60 * 60_000).toISOString()
+const CLOSE = new Date(Date.now() + 60 * 60_000).toISOString()
 
 function authedApp() {
   return buildHttpApiTestApp({ userId: "test-user-id" })
@@ -39,7 +39,7 @@ function makeSessionStudentRow(overrides: Record<string, unknown> = {}) {
     studentName: "Budi",
     identifier: null,
     token: "tok-abc",
-    joinedAt: new Date(NOW),
+    joinedAt: new Date(OPEN),
     submittedAt: null,
     answers: null,
     ...overrides
@@ -279,7 +279,7 @@ describe("POST /api/sessions/:code/submit (public)", () => {
       if (selectCount === 1) return makeChain([session])
       return makeChain([student])
     })
-    ;(db.update as Mock).mockReturnValue(makeChain(undefined))
+    ;(db.update as Mock).mockReturnValue(makeChain([{ id: "ss-1" }]))
 
     const app = publicApp()
     const res = await app.request("/api/sessions/ABC123/submit", {

@@ -98,6 +98,24 @@ export const SubmitSessionInputSchema = Schema.Struct({
 })
 export type SubmitSessionInput = typeof SubmitSessionInputSchema.Type
 
+export const SaveSessionAnswersInputSchema = SubmitSessionInputSchema
+export type SaveSessionAnswersInput = typeof SaveSessionAnswersInputSchema.Type
+
+export const SaveSessionAnswersResponseSchema = Schema.Struct({
+  ok: Schema.Boolean,
+  savedAt: Schema.String
+})
+export type SaveSessionAnswersResponse = typeof SaveSessionAnswersResponseSchema.Type
+
+// ── Student attempt (enrollment + server deadline + saved draft) ──
+export const SessionAttemptSchema = Schema.Struct({
+  ...SessionStudentSchema.fields,
+  deadlineAt: Schema.String,
+  serverNow: Schema.String,
+  answers: Schema.Record({ key: Schema.String, value: StudentAnswerSchema })
+})
+export type SessionAttempt = typeof SessionAttemptSchema.Type
+
 // ── Public session detail (NO correct answers) ─────────────
 const SessionMcqSingleQuestionSchema = Schema.Struct({
   id: Schema.String.pipe(Schema.brand("QuestionId")),

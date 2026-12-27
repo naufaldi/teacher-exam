@@ -62,3 +62,11 @@ export function makeQuestionRow(overrides: Record<string, unknown> = {}) {
 }
 
 export { vi }
+
+export function selectByTable(rowsByTable: Map<unknown, ReadonlyArray<unknown>>) {
+  return () => {
+    const query = makeQueryEffect<ReadonlyArray<unknown>>([])
+    query.from = vi.fn((table: unknown) => makeQueryEffect(rowsByTable.get(table) ?? []))
+    return query
+  }
+}

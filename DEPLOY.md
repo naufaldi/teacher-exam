@@ -14,9 +14,10 @@
 
 ```
 ujian-sekolah.naufaldi.com       → web container  (caddy:alpine, Vite SPA)
-api-ujian-sekolah.naufaldi.com   → api container  (node:22-alpine + tsx + Hono)
-                                   ↕ teacher-exam-private network
-                               db container    (postgres:16-alpine)
+api-ujian-sekolah.naufaldi.com   → api container  (node:22-bookworm + tsx, Effect HttpApi)
+                                   │ SQLite file /data/teacher-exam.sqlite
+                                   ▼ named volume sqlite_data
+legacy (profile `legacy`, import/rollback only): db container (postgres:16-alpine) + volume db_data
 ```
 
 Both subdomains are under the user's existing `naufaldi.com` Cloudflare zone.
@@ -49,41 +50,28 @@ cp .env.production.example .env.production
 # Fill in all secrets — see docs/ops/PRODUCTION.md for variable reference
 chmod 600 .env.production
 
-# Start DB
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build db
-
-# Run migrations
-docker compose -f docker-compose.prod.yml --env-file .env.production --profile migrate run --rm migrate
+# Fresh install with no legacy data: create the SQLite file once on the sqlite_data volume.
+# (Production with existing Postgres data: follow docs/ops/SQLITE-CUTOVER.md instead.)
+docker compose -f docker-compose.prod.yml --env-file .env.production --profile migrate run --rm \
+  -e SQLITE_REQUIRE_EXISTING=false migrate
 
 # Start API and web
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build api web
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d api web
 ```
 
 ---
 
 ## Deploy / Update
 
-```bash
-ssh vps-faldi 'cd ~/projects/teacher-exam && \
-  git pull && \
-  docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build'
-```
+Merging to `main` does **not** deploy. Run **Actions → Build and Deploy → Run workflow** on `main` and type `deploy`. The workflow builds images, runs `migrate` (backup first when migrations are pending; a failure leaves the running version and `IMAGE_TAG` untouched), switches, smoke-tests and rolls back on failure.
 
-> If only the API changed: `--build api`  
-> If only the frontend changed: `--build web`  
-> If schema changed: run migrations step first (see `docs/ops/PRODUCTION.md`)
+Until the one-time SQLite cutover is done (`docs/ops/SQLITE-CUTOVER.md`), the deploy stops at migrate on purpose.
 
 ---
 
 ## Rollback
 
-```bash
-ssh vps-faldi
-cd ~/projects/teacher-exam
-git log --oneline -10
-git checkout <commit>
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build api web
-```
+See the rollback table in `docs/ops/SQLITE-CUTOVER.md`. A rollback to a Postgres-era image also needs the Postgres-era compose file (`git checkout <sha>`), and it loses writes made after the cutover.
 
 ---
 
@@ -102,8 +90,9 @@ ssh vps-faldi 'docker logs edge-proxy-caddy --tail=100'
 # Free Docker disk (run before rebuild if disk < 5 GB free)
 ssh vps-faldi 'docker image prune -af && docker builder prune -af'
 
-# DB backup
-ssh vps-faldi 'docker exec teacher-exam-db-1 pg_dump -U school_exam school_exam > ~/backups/teacher-exam_$(date +%Y%m%d).sql'
+# SQLite backup (online-safe copy onto the volume, then to the host)
+ssh vps-faldi 'docker exec teacher-exam-api-1 node -e "const D=require(\"better-sqlite3\");new D(\"/data/teacher-exam.sqlite\",{readonly:true}).backup(\"/data/manual-\"+Date.now()+\".bak\").then(()=>console.log(\"ok\"))"'
+
 ```
 
 ---

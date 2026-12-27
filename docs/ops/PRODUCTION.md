@@ -29,11 +29,10 @@ edge-proxy-caddy  (lucaslorentz/caddy-docker-proxy:2.8-alpine)
    ├─► ujian-sekolah.naufaldi.com ──► teacher-exam-web-1 (caddy:alpine, :80, /srv)
    └─► api-ujian-sekolah.naufaldi.com ──► teacher-exam-api-1 (node:22-bookworm, :3001, +Playwright Chromium)
                                              │
-                                   Docker network: teacher-exam-private
-                                             │
-                                       teacher-exam-db-1 (postgres:16-alpine, :5432)
-                                             │
-                                       named volume: db_data
+                                             │ SQLite /data/teacher-exam.sqlite
+                                       named volume: sqlite_data
+
+   legacy profile only (one-time import + rollback): teacher-exam-db-1 (postgres:16-alpine) + volume db_data
 ```
 
 **VPS:** `103.59.160.70`, user `naufaldi`, SSH alias `ssh vps-faldi`  
@@ -201,35 +200,21 @@ This downloads the macOS/Linux Chromium build to `~/Library/Caches/ms-playwright
 
 ## Deployment Commands
 
-### Automated deploy (GitHub Actions — primary)
+### Deploy (GitHub Actions, manual)
 
-Push to `main` runs [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml):
+> **Storage:** the API runs on SQLite at `/data/teacher-exam.sqlite` (volume `sqlite_data`). The one-time move from the legacy Postgres data, plus rollback and backups, is in [`SQLITE-CUTOVER.md`](SQLITE-CUTOVER.md). Until that cutover is done, a deploy stops at migrate on purpose, because `SQLITE_REQUIRE_EXISTING=true` refuses to create an empty database.
+
+Merging or pushing to `main` runs CI only. Deploy with **Actions → Build and Deploy → Run workflow** on `main`, typing `deploy` ([`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml); one run at a time):
 
 1. Build and push API + web images to GHCR (tagged by commit SHA).
-2. SSH to VPS → `git fetch` + `git reset --hard origin/main` (discards local edits on the deploy clone), pull images, run `db:migrate` via the **`migrate` compose profile** (one-shot API image).
+2. SSH to VPS → `git fetch` + `git reset --hard origin/main` (discards local edits on the deploy clone), pull images, run `db:migrate` via the **`migrate` compose profile** (one-shot API image on `sqlite_data`). Pending migrations first copy the file to `/data/teacher-exam.sqlite.pre-migrate-<time>.bak` and run in one transaction. Migrate output is not piped, so a failure ends the job here.
 3. Write `IMAGE_TAG` to `.env.production` **only after migrate succeeds**, then `docker compose up -d`.
 4. Smoke check from the GitHub runner (outside the VPS) for `/`, `/share/smoke`, `/favicon.svg`, and the API health URL. Then SSH runs `scripts/ai-live-smoke.sh`, which probes `http://127.0.0.1:3001/api/health/ai-live` inside `teacher-exam-api-1`. That loopback route is the only one that calls the model. Public `GET /api/health/ai` reports the configured provider, model, and whether the key is present, and does not call OpenAI. A failure rolls both images back to the previous `IMAGE_TAG` and fails the job. After the smoke passes, `scripts/vps-prune-app-images.sh` removes old `teacher-exam-api` and `teacher-exam-web` tags and keeps the running `IMAGE_TAG`, the rollback tag in `.deploy-previous-tag`, and any image a running container still uses. The job then prunes dangling images (`docker image prune -f`). It does not run `docker image prune -af`.
 
 Routing: `edge-proxy-caddy` on the external `edge` network reads Docker labels on `api` / `web` services (`caddy` = `API_DOMAIN` / `DOMAIN`). The web container serves static assets with embedded Caddy; TLS termination is on the shared edge proxy.
 
-PRs run [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) including a **`db-migrate` job** (empty Postgres 16 → `pnpm db:migrate`) to catch broken migration chains before deploy.
+PRs run [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), including a **`db-migrate` job** (empty SQLite → `pnpm db:migrate`, DB package tests including the legacy import) and storage/deploy guard tests (`scripts/__test__/deploy-storage.test.mjs`).
 
-### Manual redeploy (fallback)
-
-```bash
-ssh vps-faldi 'cd ~/projects/teacher-exam && \
-  git fetch origin main && git reset --hard origin/main && \
-  docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build'
-```
-
-> If only the API changed (no frontend code), rebuild only `api`:
-> ```bash
-> ... up -d --build api
-> ```
-> If only the web/frontend changed, rebuild only `web`:
-> ```bash
-> ... up -d --build web
-> ```
 
 ### First-time bootstrap (VPS has no clone yet)
 
@@ -240,17 +225,15 @@ git clone https://github.com/naufaldi/teacher-exam.git
 cd teacher-exam
 
 cp .env.production.example .env.production
-# Fill in all values — SESSION_SECRET, GOOGLE_*, AI keys (see env table), POSTGRES_* DATABASE_URL
+# Fill in all values — SESSION_SECRET, GOOGLE_*, AI keys (see env table)
 chmod 600 .env.production
 
-# Start DB first
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build db
-
-# Run DB migrations (one-shot profile)
-docker compose -f docker-compose.prod.yml --env-file .env.production --profile migrate run --rm migrate
+# Fresh install only (no legacy data): create the SQLite file once on sqlite_data.
+docker compose -f docker-compose.prod.yml --env-file .env.production --profile migrate run --rm \
+  -e SQLITE_REQUIRE_EXISTING=false migrate
 
 # Start API and web
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build api web
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d api web
 ```
 
 ### Run DB migrations manually (after schema changes)
@@ -260,15 +243,9 @@ ssh vps-faldi 'cd ~/projects/teacher-exam && \
   docker compose -f docker-compose.prod.yml --env-file .env.production --profile migrate run --rm migrate'
 ```
 
-### Rollback to a previous commit
+### Rollback
 
-```bash
-ssh vps-faldi
-cd ~/projects/teacher-exam
-git log --oneline -10
-git checkout <sha>
-docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build api web
-```
+Follow the rollback table in [`SQLITE-CUTOVER.md`](SQLITE-CUTOVER.md#rollback). Rolling back across the cutover to a Postgres image needs the Postgres-era compose file and loses SQLite writes made after the cutover.
 
 ---
 
@@ -290,8 +267,9 @@ ssh vps-faldi 'df -h / && docker system df'
 # Free up Docker build cache (if disk fills)
 ssh vps-faldi 'docker image prune -af && docker builder prune -af'
 
-# DB backup
-ssh vps-faldi 'docker exec teacher-exam-db-1 pg_dump -U $POSTGRES_USER $POSTGRES_DB > ~/backups/teacher-exam_$(date +%Y%m%d).sql'
+# SQLite backup: online-safe copy onto the sqlite_data volume
+ssh vps-faldi 'docker exec teacher-exam-api-1 node -e "const D=require(\"better-sqlite3\");new D(\"/data/teacher-exam.sqlite\",{readonly:true}).backup(\"/data/manual-\"+Date.now()+\".bak\").then(()=>console.log(\"ok\"))"'
+
 
 # Probe API health internally (bypasses Cloudflare)
 ssh vps-faldi 'docker exec teacher-exam-api-1 wget -qO- http://localhost:3001/api/health'
@@ -305,10 +283,9 @@ ssh vps-faldi 'docker exec teacher-exam-api-1 wget -qO- http://localhost:3001/ap
 |---|---|---|---|
 | `DOMAIN` | `.env.production` | `ujian-sekolah.naufaldi.com` | Web subdomain |
 | `API_DOMAIN` | `.env.production` | `api-ujian-sekolah.naufaldi.com` | API subdomain |
-| `POSTGRES_USER` | `.env.production` | `school_exam` | |
-| `POSTGRES_PASSWORD` | `.env.production` | (secret) | |
-| `POSTGRES_DB` | `.env.production` | `school_exam` | |
-| `DATABASE_URL` | `.env.production` | `postgresql://user:pass@db:5432/dbname` | `@db` = compose service name |
+| `DATABASE_URL` | docker-compose (pinned) | `file:/data/teacher-exam.sqlite` | SQLite on volume `sqlite_data`. A value in `.env.production` is ignored. A `scheme://` URL stops startup. |
+| `SQLITE_REQUIRE_EXISTING` | docker-compose (pinned) | `true` | Migrate/API refuse a missing DB file instead of creating an empty one |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `.env.production` | `school_exam` | Legacy `db` service (`legacy` profile) for import/rollback only |
 | `SESSION_SECRET` | `.env.production` | 64-char hex | `openssl rand -hex 32` |
 | `APP_URL` | docker-compose (from DOMAIN) | `https://ujian-sekolah.naufaldi.com` | better-auth `trustedOrigins` |
 | `BETTER_AUTH_URL` | docker-compose (from API_DOMAIN) | `https://api-ujian-sekolah.naufaldi.com` | better-auth `baseURL` — must be the **API** host |
