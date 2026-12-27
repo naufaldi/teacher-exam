@@ -1,3 +1,4 @@
+import { displayExamTitle } from "@teacher-exam/shared"
 import type { BankSheet, Exam, PublicBankSheet } from "@teacher-exam/shared"
 import type { SheetTableRow } from "./sheet-table.types.js"
 
@@ -8,7 +9,7 @@ function examQuestionCount(exam: Exam): number | null {
 function examToSheetRow(exam: Exam): SheetTableRow {
   return {
     id: exam.id,
-    title: exam.title,
+    title: displayExamTitle(exam.title),
     subject: exam.subject,
     subjectLabel: exam.subjectLabel,
     grade: exam.grade,
@@ -25,7 +26,7 @@ function examToSheetRow(exam: Exam): SheetTableRow {
 function bankSheetToSheetRow(sheet: BankSheet | PublicBankSheet): SheetTableRow {
   const base = {
     id: sheet.id,
-    title: sheet.title,
+    title: displayExamTitle(sheet.title),
     subject: sheet.subject,
     subjectLabel: sheet.subjectLabel,
     grade: sheet.grade,

@@ -5,7 +5,7 @@ import { FILTER_SEARCH_CLASS, SELECT_CHEVRON, SELECT_CLASS } from "../shared/fil
 
 export type StatusFilter = "all" | "final" | "draft"
 export type SubjectFilter = "all" | ExamSubject
-export type GradeFilter = "all" | "5" | "6"
+export type GradeFilter = "all" | "1" | "2" | "3" | "4" | "5" | "6"
 export type PeriodFilter = "all" | "7d" | "30d" | "this_semester"
 export type SortOrder = "terbaru" | "terlama" | "judul"
 
@@ -41,6 +41,10 @@ const SUBJECT_FILTER_OPTIONS: Array<{ value: SubjectFilter; label: string }> = [
 
 const GRADE_OPTIONS: Array<{ value: GradeFilter; label: string }> = [
   { value: "all", label: "Semua kelas" },
+  { value: "1", label: "Kelas 1" },
+  { value: "2", label: "Kelas 2" },
+  { value: "3", label: "Kelas 3" },
+  { value: "4", label: "Kelas 4" },
   { value: "5", label: "Kelas 5" },
   { value: "6", label: "Kelas 6" }
 ]

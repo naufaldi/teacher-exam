@@ -10,7 +10,7 @@ describe("formatExamTitle", () => {
       examDate: "2026-04-24",
       topics: ["Ide Pokok dan Gagasan Pendukung"]
     })
-    expect(result).toBe("Bahasa Indonesia / Kelas 5 / formatif / 24 Apr 2026")
+    expect(result).toBe("Bahasa Indonesia / Kelas 5 / Ulangan Harian / 24 Apr 2026")
   })
 
   it("falls back to topic when examType is empty", () => {
@@ -32,7 +32,7 @@ describe("formatExamTitle", () => {
       examDate: null,
       topics: ["Ide Pokok dan Gagasan Pendukung"]
     })
-    expect(result).toBe("Bahasa Indonesia / Kelas 5 / sas")
+    expect(result).toBe("Bahasa Indonesia / Kelas 5 / UAS")
   })
 
   it("drops date segment and falls back to topic when both examType and examDate are missing", () => {

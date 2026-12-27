@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
+import { semesterStartFor } from "@teacher-exam/shared"
 import type { Exam } from "@teacher-exam/shared"
 import {
   Button,
@@ -43,8 +44,7 @@ function withinPeriod(createdAt: string, period: PeriodFilter): boolean {
   const now = Date.now()
   if (period === "7d") return now - created <= 7 * 24 * 60 * 60 * 1000
   if (period === "30d") return now - created <= 30 * 24 * 60 * 60 * 1000
-  // this_semester: rough — Jan 2026 onward (semester 2 of TA 2025/2026)
-  return created >= new Date("2026-01-01T00:00:00.000Z").getTime()
+  return created >= semesterStartFor(new Date(now)).getTime()
 }
 
 function whatsAppShareHref(publicUrl: string): string {

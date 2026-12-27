@@ -1,3 +1,4 @@
+import { academicYearFor } from "@teacher-exam/shared"
 import { CalendarDays, FolderOpen } from "lucide-react"
 
 interface SummaryItem {
@@ -13,8 +14,12 @@ interface HistoryHeaderProps {
   thisMonthCount: number
 }
 
-function formatTodayLong(): string {
-  return new Date().toLocaleDateString("id-ID", {
+function formatMonthYear(today: Date): string {
+  return today.toLocaleDateString("id-ID", { month: "long", year: "numeric" })
+}
+
+function formatTodayLong(today: Date): string {
+  return today.toLocaleDateString("id-ID", {
     weekday: "long",
     day: "numeric",
     month: "long",
@@ -28,11 +33,12 @@ function HistoryHeader({
   thisMonthCount,
   total
 }: HistoryHeaderProps) {
+  const today = new Date()
   const summary: ReadonlyArray<SummaryItem> = [
     { label: "Total lembar", value: total },
     { label: "Sudah final", value: finalCount },
     { label: "Masih draft", value: draftCount },
-    { label: "Bulan ini", value: thisMonthCount, hint: "April 2026" }
+    { label: "Bulan ini", value: thisMonthCount, hint: formatMonthYear(today) }
   ]
 
   return (
@@ -48,7 +54,7 @@ function HistoryHeader({
         <div>
           <div className="flex items-center gap-2 text-caption font-semibold tracking-wider uppercase text-primary-700">
             <FolderOpen size={13} />
-            Riwayat Ujian · Tahun 2025/2026
+            Riwayat Ujian · Tahun Pelajaran {academicYearFor(today)}
           </div>
 
           <h1 className="text-h1 font-bold text-text-primary mt-2 mb-1.5">
@@ -62,7 +68,7 @@ function HistoryHeader({
 
           <div className="mt-5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-pill bg-kertas-100 border border-border-default text-caption text-text-secondary">
             <CalendarDays size={11} />
-            {formatTodayLong()}
+            {formatTodayLong(today)}
           </div>
         </div>
 

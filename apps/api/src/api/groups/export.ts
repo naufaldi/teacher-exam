@@ -3,7 +3,7 @@ import * as HttpApiGroup from "@effect/platform/HttpApiGroup"
 import * as HttpApiSchema from "@effect/platform/HttpApiSchema"
 import { ExportUrlParamsSchema } from "@teacher-exam/shared"
 import { Schema } from "effect"
-import { ApiBadRequest, ApiNotFound } from "../errors/http"
+import { ApiBadRequest, ApiExportFailed, ApiNotFound } from "../errors/http"
 import { Authorization } from "../middleware/auth"
 import { PublicBankIpRateLimit } from "../middleware/ip-rate-limit"
 import { GlobalRateLimit } from "../middleware/rate-limit"
@@ -17,6 +17,7 @@ export const ExportsGroup = HttpApiGroup.make("exports").add(
     .addSuccess(Schema.Unknown)
     .addError(ApiNotFound, { status: 404 })
     .addError(ApiBadRequest, { status: 400 })
+    .addError(ApiExportFailed, { status: 502 })
     .middleware(Authorization)
     .middleware(GlobalRateLimit)
 )
@@ -27,5 +28,6 @@ export const PublicExportsGroup = HttpApiGroup.make("publicExports").add(
     .addSuccess(Schema.Unknown)
     .addError(ApiNotFound, { status: 404 })
     .addError(ApiBadRequest, { status: 400 })
+    .addError(ApiExportFailed, { status: 502 })
     .middleware(PublicBankIpRateLimit)
 )

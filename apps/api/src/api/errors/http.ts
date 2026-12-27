@@ -89,6 +89,15 @@ export class ApiDatabaseError extends Schema.TaggedError<ApiDatabaseError>()(
   HttpApiSchema.annotations({ status: 500 })
 ) {}
 
+export class ApiExportFailed extends Schema.TaggedError<ApiExportFailed>()(
+  "ApiExportFailed",
+  {
+    error: Schema.String,
+    code: Schema.Literal("EXPORT_FAILED")
+  },
+  HttpApiSchema.annotations({ status: 502 })
+) {}
+
 export class ApiAiError extends Schema.TaggedError<ApiAiError>()(
   "ApiAiError",
   {
@@ -114,7 +123,8 @@ export class ApiFinalizeNotAllowed extends Schema.TaggedError<ApiFinalizeNotAllo
     code: Schema.Literal("FINALIZE_NOT_ALLOWED"),
     details: Schema.Struct({
       pendingCount: Schema.Number,
-      rejectedCount: Schema.Number
+      rejectedCount: Schema.Number,
+      failedQuestionNumbers: Schema.optional(Schema.Array(Schema.Number))
     })
   },
   HttpApiSchema.annotations({ status: 422 })

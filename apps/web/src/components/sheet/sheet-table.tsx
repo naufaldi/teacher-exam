@@ -1,4 +1,4 @@
-import { resolveExamSubjectLabel } from "@teacher-exam/shared"
+import { examTypeLabel, resolveExamSubjectLabel } from "@teacher-exam/shared"
 import {
   Badge,
   Button,
@@ -153,7 +153,7 @@ function SheetTableRowView({
   const actions = getSheetActions(variant, row, { readOnly })
   const isFinal = row.status === "final" || row.source === "bank"
   const subtitle = showExamTypeInSubtitle(variant)
-    ? `${row.examType} · ${row.topics.join(", ")}`
+    ? `${examTypeLabel(row.examType)} · ${row.topics.join(", ")}`
     : row.topics.join(", ")
 
   function runAction(id: SheetActionId) {
