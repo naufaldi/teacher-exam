@@ -170,10 +170,11 @@ function AuthLayout() {
               type="button"
               onClick={handleLogout}
               disabled={isLoggingOut}
+              aria-label="Keluar"
               className="text-body-sm text-text-tertiary hover:text-text-primary flex items-center gap-1.5 transition-colors duration-[120ms] ml-1 disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              <LogOut size={16} />
-              <span className="hidden sm:inline">Keluar</span>
+              <LogOut size={16} aria-hidden="true" />
+              <span className="hidden sm:inline" aria-hidden="true">Keluar</span>
             </button>
           </div>
         </div>
