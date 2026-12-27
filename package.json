@@ -32,15 +32,16 @@
     "eslint-plugin-sort-destructure-keys": "^3.0.0",
     "turbo": "^2.9.14",
     "typescript": "^6.0.3",
-    "wrangler": "^4.176.0"
+    "wrangler": "^4.177.0"
   },
-  "packageManager": "pnpm@10.15.0",
+  "packageManager": "pnpm@10.34.10",
   "engines": {
-    "node": ">=22",
-    "pnpm": ">=9"
+    "node": ">=22.19.0",
+    "pnpm": ">=10.34.10 <11"
   },
   "pnpm": {
     "overrides": {
+      "parse5@>=8 <8.1.1": "8.1.1",
       "effect@>=3 <4": "3.22.6",
       "@effect/ai-openai>effect": "4.0.2",
       "brace-expansion@>=3.0.0 <5.0.12": "5.0.12",

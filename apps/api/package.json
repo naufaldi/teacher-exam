@@ -41,7 +41,7 @@
     "@sentry/node": "^11.28.0",
     "@teacher-exam/db": "workspace:*",
     "@teacher-exam/shared": "workspace:*",
-    "better-auth": "~1.7.31",
+    "better-auth": "~1.7.32",
     "better-sqlite3": "^13.2.0",
     "docx": "^9.5.1",
     "drizzle-orm": "^0.45.4",

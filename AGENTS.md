@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Architecture
 
-pnpm 10.15 + Turborepo monorepo. Node >= 22 required.
+pnpm 10.34.10 + Turborepo monorepo. Node >= 22.19 required.
 
 | Package | Role |
 |---------|------|
