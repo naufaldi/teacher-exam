@@ -48,52 +48,92 @@ export interface AdminPageResult<A> {
   readonly nextOffset: number | null
 }
 
+type PageLoad<A> = { readonly key: string; readonly load: AdminLoad<AdminPageResult<A>> }
+
 export function useAdminPages<A>(
   load: (offset: number) => Promise<Either.Either<AdminPageResult<A>, ApiClientFailure>>,
   key: string
 ) {
-  const [extra, setExtra] = useState<{ key: string; items: ReadonlyArray<A>; nextOffset: number | null } | null>(null)
+  const [page, setPage] = useState<PageLoad<A>>({ key, load: AdminLoad.Loading() })
   const [moreError, setMoreError] = useState("")
   const [loadingMore, setLoadingMore] = useState(false)
   const loadRef = useRef(load)
   loadRef.current = load
-  const first = useAdminData(() => loadRef.current(0), key)
-  const firstReload = first.reload
+  const generation = useRef(0)
+  const loadedCount = useRef(0)
 
-  const reload = useCallback(() => {
-    setExtra(null)
+  const fetchThrough = useCallback(async (count: number) => {
+    let items: ReadonlyArray<A> = []
+    let offset = 0
+    for (;;) {
+      const result: Either.Either<AdminPageResult<A>, ApiClientFailure> = await loadRef.current(offset)
+      if (Either.isLeft(result)) return result
+      items = [...items, ...result.right.items]
+      const next = result.right.nextOffset
+      if (next === null || items.length >= count) return Either.right({ items, nextOffset: next })
+      offset = next
+    }
+  }, [])
+
+  const refresh = useCallback((count: number, showLoading: boolean) => {
+    const current = ++generation.current
     setMoreError("")
-    firstReload()
-  }, [firstReload])
+    setLoadingMore(false)
+    if (showLoading) setPage({ key, load: AdminLoad.Loading() })
+    void fetchThrough(count).then((result) => {
+      if (generation.current !== current) return
+      Either.match(result, {
+        onLeft: (err) => setPage({ key, load: AdminLoad.Failed({ message: clientErrorMessage(err) }) }),
+        onRight: (data) => {
+          loadedCount.current = data.items.length
+          setPage({ key, load: AdminLoad.Ready({ data }) })
+        }
+      })
+    })
+  }, [fetchThrough, key])
 
-  const state: AdminLoad<ReadonlyArray<A>> = Match.value(first.state).pipe(
-    Match.tag(
-      "Ready",
-      ({ data }) => AdminLoad.Ready({ data: extra?.key === key ? [...data.items, ...extra.items] : data.items })
-    ),
+  useEffect(() => {
+    loadedCount.current = 0
+    refresh(1, true)
+    return () => {
+      generation.current++
+    }
+  }, [refresh])
+
+  const reload = useCallback(() => refresh(Math.max(loadedCount.current, 1), false), [refresh])
+
+  const current: AdminLoad<AdminPageResult<A>> = page.key === key ? page.load : AdminLoad.Loading()
+  const state: AdminLoad<ReadonlyArray<A>> = Match.value(current).pipe(
+    Match.tag("Ready", ({ data }) => AdminLoad.Ready({ data: data.items })),
     Match.tag("Loading", () => AdminLoad.Loading()),
     Match.tag("Failed", ({ message }) => AdminLoad.Failed({ message })),
     Match.exhaustive
   )
-  const firstNext = first.state._tag === "Ready" ? first.state.data.nextOffset : null
-  const nextOffset = extra?.key === key ? extra.nextOffset : firstNext
+  const nextOffset = current._tag === "Ready" ? current.data.nextOffset : null
 
   const loadMore = useCallback(async () => {
     if (nextOffset === null) return
+    const started = generation.current
     setLoadingMore(true)
     setMoreError("")
     const result = await loadRef.current(nextOffset)
+    if (generation.current !== started) return
     setLoadingMore(false)
     Either.match(result, {
       onLeft: (err) => setMoreError(clientErrorMessage(err)),
       onRight: (more) =>
-        setExtra((prev) => ({
-          key,
-          items: [...(prev?.key === key ? prev.items : []), ...more.items],
-          nextOffset: more.nextOffset
-        }))
+        setPage((prev) =>
+          Match.value(prev.load).pipe(
+            Match.tag("Ready", ({ data }) => {
+              const items = [...data.items, ...more.items]
+              loadedCount.current = items.length
+              return { key: prev.key, load: AdminLoad.Ready({ data: { items, nextOffset: more.nextOffset } }) }
+            }),
+            Match.orElse(() => prev)
+          )
+        )
     })
-  }, [key, nextOffset])
+  }, [nextOffset])
 
   return { state, reload, nextOffset, loadMore, loadingMore, moreError }
 }

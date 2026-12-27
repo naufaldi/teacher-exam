@@ -269,6 +269,43 @@ describe("/admin management", () => {
     )
   })
 
+  it("keeps a roster from a later page open and refreshed after adding a student", async () => {
+    const user = userEvent.setup()
+    const later = { ...klass, id: "cls-201", name: "6B", students: [] as typeof klass.students, studentCount: 0 }
+    let added = false
+    admin.classes.mockImplementation((_q: string, offset?: number) =>
+      Promise.resolve(
+        offset === 200 ?
+          page([
+            added ?
+              {
+                ...later,
+                studentCount: 1,
+                students: [{ id: "stu-9", name: "Tono", identifier: null, hasSubmissions: false }]
+              } :
+              later
+          ]) :
+          page([klass], 200)
+      )
+    )
+    admin.addStudent.mockImplementation(() => {
+      added = true
+      return Promise.resolve(Either.right(undefined))
+    })
+    renderAdmin()
+
+    await user.click(await screen.findByRole("tab", { name: "Kelas" }))
+    await user.click(await screen.findByRole("button", { name: /muat lagi/i }))
+    await user.click(await screen.findByRole("button", { name: /siswa kelas 6b/i }))
+    const dialog = await screen.findByRole("dialog")
+    await user.type(within(dialog).getByLabelText("Nama siswa baru"), "Tono")
+    await user.click(within(dialog).getByRole("button", { name: /tambah/i }))
+
+    const reopened = await screen.findByRole("dialog")
+    expect(await within(reopened).findByText("Tono")).toBeInTheDocument()
+    expect(screen.getByText("5A")).toBeInTheDocument()
+  })
+
   it("explains why questions are frozen once students answered", async () => {
     const user = userEvent.setup()
     admin.exams.mockResolvedValue(page([exam("exam-1", "UTS IPAS")]))

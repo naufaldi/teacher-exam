@@ -102,10 +102,6 @@ function parseVersion(value: string): number | null {
   return Number.isNaN(ms) ? null : ms
 }
 
-function ms(value: Date | null | undefined): number | null {
-  return value instanceof Date ? value.getTime() : null
-}
-
 export const AdminManageServiceLive = Layer.effect(
   AdminManageService,
   Effect.gen(function*() {
@@ -118,10 +114,16 @@ export const AdminManageServiceLive = Layer.effect(
         Exclude<R, DbClient | SqlClient>
       >
 
-    const auditWhenChanged = (table: SQLiteTable, idColumn: SQLiteColumn, rowId: string, audit: AuditInput) =>
+    const auditWhenChanged = (
+      table: SQLiteTable,
+      idColumn: SQLiteColumn,
+      rowId: string,
+      audit: AuditInput,
+      auditId: string
+    ) =>
       db.insert(adminAuditLog).select(
         db.select({
-          id: sql<string>`${crypto.randomUUID()}`.as("id"),
+          id: sql<string>`${auditId}`.as("id"),
           actorUserId: sql<string>`${audit.actorId}`.as("actor_user_id"),
           action: sql<string>`${audit.action}`.as("action"),
           targetType: sql<string>`${audit.targetType}`.as("target_type"),
@@ -143,15 +145,18 @@ export const AdminManageServiceLive = Layer.effect(
         return version
       })
 
-    const confirmVersion = (
-      read: Effect.Effect<ReadonlyArray<{ v: Date }>, ApiDatabaseError, DbClient>,
-      nowMs: number,
-      targetType: string,
-      id: string
-    ) =>
+    const auditWritten = (auditId: string) =>
+      sql`exists (select 1 from "admin_audit_log" where "admin_audit_log"."id" = ${auditId})`
+
+    const wasAudited = (auditId: string) =>
+      Effect.map(
+        runDb(db.select({ id: adminAuditLog.id }).from(adminAuditLog).where(eq(adminAuditLog.id, auditId)).limit(1)),
+        (rows) => rows.length > 0
+      )
+
+    const confirmAudited = (auditId: string, targetType: string, id: string) =>
       Effect.gen(function*() {
-        const rows = yield* read
-        if (ms(rows[0]?.v) !== nowMs) return yield* Effect.fail(new AdminStaleEdit({ targetType, id }))
+        if (!(yield* wasAudited(auditId))) return yield* Effect.fail(new AdminStaleEdit({ targetType, id }))
       })
 
     const nextVersion = (previous: number) => Math.max(Date.now(), previous + 1)
@@ -165,6 +170,7 @@ export const AdminManageServiceLive = Layer.effect(
         if (!target) return yield* Effect.fail(new AdminTargetNotFound({ targetType: "user", id }))
         const version = yield* expectVersion(target.updatedAt, input.expectedUpdatedAt, "user", id)
         const now = nextVersion(version)
+        const auditId = crypto.randomUUID()
         yield* writeBatch([
           db.update(user)
             .set({
@@ -184,14 +190,9 @@ export const AdminManageServiceLive = Layer.effect(
               before: { name: target.name, school: target.school, schoolAddress: target.schoolAddress },
               after: { name: input.name, school: input.school, schoolAddress: input.schoolAddress }
             }
-          })
+          }, auditId)
         ])
-        yield* confirmVersion(
-          runDb(db.select({ v: user.updatedAt }).from(user).where(eq(user.id, id))),
-          now,
-          "user",
-          id
-        )
+        yield* confirmAudited(auditId, "user", id)
       }))
 
     const findExam = (id: string) =>
@@ -207,10 +208,9 @@ export const AdminManageServiceLive = Layer.effect(
     const noAttempts = () =>
       sql`not exists (select 1 from "session_students" inner join "exam_sessions" on "exam_sessions"."id" = "session_students"."session_id" where "exam_sessions"."exam_id" = "exams"."id")`
 
-    const examOutcome = (id: string, now: number, kind: "exam" | "question") =>
+    const examOutcome = (id: string, auditId: string, kind: "exam" | "question") =>
       Effect.gen(function*() {
-        const rows = yield* runDb(db.select({ v: exams.updatedAt }).from(exams).where(eq(exams.id, id)))
-        if (ms(rows[0]?.v) === now) return
+        if (yield* wasAudited(auditId)) return
         const locks = yield* examEditLocks(id)
         const lock = kind === "exam" ? locks.examLock : locks.questionLock
         if (lock !== "none") return yield* Effect.fail(new AdminEditLocked({ lock }))
@@ -233,6 +233,7 @@ export const AdminManageServiceLive = Layer.effect(
           examDate: input.examDate,
           semester: input.semester
         }
+        const auditId = crypto.randomUUID()
         yield* writeBatch([
           db.update(exams)
             .set({ ...after, updatedAt: new Date(now) })
@@ -255,9 +256,9 @@ export const AdminManageServiceLive = Layer.effect(
               },
               after
             }
-          })
+          }, auditId)
         ])
-        yield* examOutcome(id, now, "exam")
+        yield* examOutcome(id, auditId, "exam")
       }))
 
     const updateQuestion: AdminManageServiceApi["updateQuestion"] = (actorId, id, input) =>
@@ -274,6 +275,7 @@ export const AdminManageServiceLive = Layer.effect(
         const version = yield* expectVersion(exam.updatedAt, input.expectedUpdatedAt, "exam", exam.id)
         const now = nextVersion(version)
         const updateData = buildQuestionUpdate(question, input.changes)
+        const auditId = crypto.randomUUID()
         yield* writeBatch([
           db.update(exams)
             .set({ updatedAt: new Date(now) })
@@ -306,15 +308,10 @@ export const AdminManageServiceLive = Layer.effect(
               },
               changes: input.changes
             }
-          }),
-          db.update(questions)
-            .set(updateData)
-            .where(and(
-              eq(questions.id, id),
-              sql`exists (select 1 from "exams" where "exams"."id" = ${exam.id} and "exams"."updated_at" = ${now})`
-            ))
+          }, auditId),
+          db.update(questions).set(updateData).where(and(eq(questions.id, id), auditWritten(auditId)))
         ])
-        yield* examOutcome(exam.id, now, "question")
+        yield* examOutcome(exam.id, auditId, "question")
       }))
 
     const findClass = (id: string) =>
@@ -335,27 +332,25 @@ export const AdminManageServiceLive = Layer.effect(
         return student
       })
 
-    const classVersionIs = (classId: string, now: number) =>
-      sql`exists (select 1 from "classes" where "classes"."id" = ${classId} and "classes"."updated_at" = ${now})`
-
     const rosterWrite = (
       cls: typeof classes.$inferSelect,
       expected: string,
       audit: Omit<AuditInput, "actorId"> & { readonly actorId: string },
-      write: (now: number) => Parameters<typeof writeBatch>[0][number],
+      write: (audited: SQL) => Parameters<typeof writeBatch>[0][number],
       bumpGuard?: SQL
     ) =>
       Effect.gen(function*() {
         const version = yield* expectVersion(cls.updatedAt, expected, "class", cls.id)
         const now = nextVersion(version)
+        const auditId = crypto.randomUUID()
         yield* writeBatch([
           db.update(classes)
             .set({ updatedAt: new Date(now) })
             .where(and(eq(classes.id, cls.id), eq(classes.updatedAt, new Date(version)), bumpGuard)),
-          auditWhenChanged(classes, classes.id, cls.id, audit),
-          write(now)
+          auditWhenChanged(classes, classes.id, cls.id, audit, auditId),
+          write(auditWritten(auditId))
         ])
-        return now
+        return auditId
       })
 
     const updateClass: AdminManageServiceApi["updateClass"] = (actorId, id, input) =>
@@ -363,6 +358,7 @@ export const AdminManageServiceLive = Layer.effect(
         const cls = yield* findClass(id)
         const version = yield* expectVersion(cls.updatedAt, input.expectedUpdatedAt, "class", id)
         const now = nextVersion(version)
+        const auditId = crypto.randomUUID()
         yield* writeBatch([
           db.update(classes)
             .set({ name: input.name, grade: input.grade, updatedAt: new Date(now) })
@@ -374,29 +370,16 @@ export const AdminManageServiceLive = Layer.effect(
             targetId: id,
             targetLabel: input.name,
             detail: { before: { name: cls.name, grade: cls.grade }, after: { name: input.name, grade: input.grade } }
-          })
+          }, auditId)
         ])
-        yield* confirmVersion(
-          runDb(db.select({ v: classes.updatedAt }).from(classes).where(eq(classes.id, id))),
-          now,
-          "class",
-          id
-        )
+        yield* confirmAudited(auditId, "class", id)
       }))
-
-    const confirmClass = (id: string, now: number) =>
-      confirmVersion(
-        runDb(db.select({ v: classes.updatedAt }).from(classes).where(eq(classes.id, id))),
-        now,
-        "class",
-        id
-      )
 
     const addStudent: AdminManageServiceApi["addStudent"] = (actorId, classId, input) =>
       provide(Effect.gen(function*() {
         const cls = yield* findClass(classId)
         const studentId = crypto.randomUUID()
-        const now = yield* rosterWrite(
+        const auditId = yield* rosterWrite(
           cls,
           input.expectedUpdatedAt,
           {
@@ -407,25 +390,25 @@ export const AdminManageServiceLive = Layer.effect(
             targetLabel: `${input.name} · ${cls.name}`,
             detail: { classId, after: { name: input.name, identifier: input.identifier } }
           },
-          (version) =>
+          (audited) =>
             db.insert(students).select(
               db.select({
                 id: sql<string>`${studentId}`.as("id"),
                 classId: classes.id,
                 name: sql<string>`${input.name}`.as("name"),
                 identifier: sql<string | null>`${input.identifier}`.as("identifier"),
-                createdAt: sql<number>`${version}`.as("created_at")
-              }).from(classes).where(and(eq(classes.id, classId), eq(classes.updatedAt, new Date(version))))
+                createdAt: sql<number>`${Date.now()}`.as("created_at")
+              }).from(classes).where(and(eq(classes.id, classId), audited))
             )
         )
-        yield* confirmClass(classId, now)
+        yield* confirmAudited(auditId, "class", classId)
       }))
 
     const updateStudent: AdminManageServiceApi["updateStudent"] = (actorId, classId, studentId, input) =>
       provide(Effect.gen(function*() {
         const cls = yield* findClass(classId)
         const student = yield* findStudent(classId, studentId)
-        const now = yield* rosterWrite(
+        const auditId = yield* rosterWrite(
           cls,
           input.expectedUpdatedAt,
           {
@@ -440,12 +423,12 @@ export const AdminManageServiceLive = Layer.effect(
               after: { name: input.name, identifier: input.identifier }
             }
           },
-          (version) =>
+          (audited) =>
             db.update(students)
               .set({ name: input.name, identifier: input.identifier })
-              .where(and(eq(students.id, studentId), eq(students.classId, classId), classVersionIs(classId, version)))
+              .where(and(eq(students.id, studentId), eq(students.classId, classId), audited))
         )
-        yield* confirmClass(classId, now)
+        yield* confirmAudited(auditId, "class", classId)
       }))
 
     const studentHasSubmissions = (studentId: string) =>
@@ -467,7 +450,9 @@ export const AdminManageServiceLive = Layer.effect(
         if (input.confirm.trim() !== student.name.trim()) {
           return yield* Effect.fail(new AdminConfirmationMismatch({ expected: "nama siswa" }))
         }
-        const now = yield* rosterWrite(
+        const noAttempts =
+          sql`not exists (select 1 from "session_students" where "session_students"."student_id" = ${studentId})`
+        const auditId = yield* rosterWrite(
           cls,
           input.expectedUpdatedAt,
           {
@@ -478,13 +463,12 @@ export const AdminManageServiceLive = Layer.effect(
             targetLabel: `${student.name} · ${cls.name}`,
             detail: { classId, before: { name: student.name, identifier: student.identifier } }
           },
-          (version) =>
+          (audited) =>
             db.delete(students)
-              .where(and(eq(students.id, studentId), eq(students.classId, classId), classVersionIs(classId, version))),
-          sql`not exists (select 1 from "session_students" where "session_students"."student_id" = ${studentId})`
+              .where(and(eq(students.id, studentId), eq(students.classId, classId), audited, noAttempts)),
+          noAttempts
         )
-        const rows = yield* runDb(db.select({ v: classes.updatedAt }).from(classes).where(eq(classes.id, classId)))
-        if (ms(rows[0]?.v) === now) return
+        if (yield* wasAudited(auditId)) return
         if (yield* studentHasSubmissions(studentId)) {
           return yield* Effect.fail(new AdminEditLocked({ lock: "attempts" }))
         }
@@ -504,6 +488,7 @@ export const AdminManageServiceLive = Layer.effect(
         const template = yield* findTemplate(id)
         const version = yield* expectVersion(template.updatedAt, input.expectedUpdatedAt, "template", id)
         const now = nextVersion(version)
+        const auditId = crypto.randomUUID()
         yield* writeBatch([
           db.update(examTemplates)
             .set({ name: input.name, description: input.description, updatedAt: new Date(now) })
@@ -518,14 +503,9 @@ export const AdminManageServiceLive = Layer.effect(
               before: { name: template.name, description: template.description },
               after: { name: input.name, description: input.description }
             }
-          })
+          }, auditId)
         ])
-        yield* confirmVersion(
-          runDb(db.select({ v: examTemplates.updatedAt }).from(examTemplates).where(eq(examTemplates.id, id))),
-          now,
-          "template",
-          id
-        )
+        yield* confirmAudited(auditId, "template", id)
       }))
 
     const deleteTemplate: AdminManageServiceApi["deleteTemplate"] = (actorId, id, input) =>
@@ -535,6 +515,7 @@ export const AdminManageServiceLive = Layer.effect(
           return yield* Effect.fail(new AdminConfirmationMismatch({ expected: "nama template" }))
         }
         const version = yield* expectVersion(template.updatedAt, input.expectedUpdatedAt, "template", id)
+        const auditId = crypto.randomUUID()
         yield* writeBatch([
           db.update(examTemplates)
             .set({ updatedAt: new Date(version) })
@@ -546,13 +527,10 @@ export const AdminManageServiceLive = Layer.effect(
             targetId: id,
             targetLabel: template.name,
             detail: { before: { name: template.name, ownerId: template.userId, usageCount: template.usageCount } }
-          }),
-          db.delete(examTemplates).where(and(eq(examTemplates.id, id), eq(examTemplates.updatedAt, new Date(version))))
+          }, auditId),
+          db.delete(examTemplates).where(and(eq(examTemplates.id, id), auditWritten(auditId)))
         ])
-        const left = yield* runDb(
-          db.select({ id: examTemplates.id }).from(examTemplates).where(eq(examTemplates.id, id))
-        )
-        if (left.length > 0) return yield* Effect.fail(new AdminStaleEdit({ targetType: "template", id }))
+        yield* confirmAudited(auditId, "template", id)
       }))
 
     const deleteMaterial: AdminManageServiceApi["deleteMaterial"] = (actorId, id, confirm) =>
@@ -566,6 +544,7 @@ export const AdminManageServiceLive = Layer.effect(
           return yield* Effect.fail(new AdminConfirmationMismatch({ expected: "nama file" }))
         }
         const deletedAt = Date.now()
+        const auditId = crypto.randomUUID()
         yield* writeBatch([
           db.update(pdfUploads)
             .set({ deletedAt: new Date(deletedAt) })
@@ -577,10 +556,9 @@ export const AdminManageServiceLive = Layer.effect(
             targetId: id,
             targetLabel: upload.fileName,
             detail: { ownerId: upload.userId, fileSize: upload.fileSize, storageKey: upload.storageKey }
-          })
+          }, auditId)
         ])
-        const after = yield* runDb(db.select({ v: pdfUploads.deletedAt }).from(pdfUploads).where(eq(pdfUploads.id, id)))
-        if (ms(after[0]?.v) !== deletedAt) {
+        if (!(yield* wasAudited(auditId))) {
           return yield* Effect.fail(new AdminTargetNotFound({ targetType: "material", id }))
         }
         const storage = yield* ObjectStorage
@@ -603,11 +581,15 @@ export const AdminManageServiceLive = Layer.effect(
         if (opensAt === null || closesAt === null) {
           return yield* Effect.fail(new AdminInvalidInput({ message: "Tanggal sesi tidak valid" }))
         }
+        if (opensAt <= nowMs) {
+          return yield* Effect.fail(new AdminInvalidInput({ message: "Waktu buka harus di masa depan" }))
+        }
         if (closesAt <= opensAt) {
           return yield* Effect.fail(new AdminInvalidInput({ message: "Waktu tutup harus setelah waktu buka" }))
         }
         const version = yield* expectVersion(session.updatedAt, input.expectedUpdatedAt, "session", id)
         const now = nextVersion(version)
+        const auditId = crypto.randomUUID()
         yield* writeBatch([
           db.update(examSessions)
             .set({ opensAt: new Date(opensAt), closesAt: new Date(closesAt), updatedAt: new Date(now) })
@@ -627,14 +609,14 @@ export const AdminManageServiceLive = Layer.effect(
               before: { opensAt: session.opensAt.toISOString(), closesAt: session.closesAt.toISOString() },
               after: { opensAt: new Date(opensAt).toISOString(), closesAt: new Date(closesAt).toISOString() }
             }
-          })
+          }, auditId)
         ])
+        if (yield* wasAudited(auditId)) return
         const after = yield* runDb(
-          db.select({ v: examSessions.updatedAt, status: examSessions.status, opensAt: examSessions.opensAt })
+          db.select({ status: examSessions.status, opensAt: examSessions.opensAt })
             .from(examSessions).where(eq(examSessions.id, id))
         )
         const current = after[0]
-        if (ms(current?.v) === now) return
         if (current && (current.status !== "scheduled" || current.opensAt.getTime() <= Date.now())) {
           return yield* Effect.fail(new AdminEditLocked({ lock: "active_session" }))
         }
@@ -648,6 +630,7 @@ export const AdminManageServiceLive = Layer.effect(
         if (!result) return yield* Effect.fail(new AdminTargetNotFound({ targetType: "result", id: resultId }))
         const version = yield* expectVersion(result.updatedAt, input.expectedUpdatedAt, "result", resultId)
         const now = nextVersion(version)
+        const auditId = crypto.randomUUID()
         yield* writeBatch([
           db.update(sessionResults)
             .set({ score: input.score, gradedStatus: "manual", gradedAt: new Date(now), updatedAt: new Date(now) })
@@ -669,14 +652,9 @@ export const AdminManageServiceLive = Layer.effect(
               after: { score: input.score, gradedStatus: "manual" },
               reason: input.reason
             }
-          })
+          }, auditId)
         ])
-        yield* confirmVersion(
-          runDb(db.select({ v: sessionResults.updatedAt }).from(sessionResults).where(eq(sessionResults.id, resultId))),
-          now,
-          "result",
-          resultId
-        )
+        yield* confirmAudited(auditId, "result", resultId)
       }))
 
     return {

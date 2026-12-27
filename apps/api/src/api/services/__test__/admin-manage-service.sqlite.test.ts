@@ -5,6 +5,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
+import type * as WriteBatchModule from "../../lib/write-batch"
 
 const NOW = Date.now()
 const V1 = 1_767_225_600_000
@@ -103,9 +104,30 @@ function query<T>(file: string, sql: string): Array<T> {
   }
 }
 
-async function loadManage(file: string) {
+async function loadManage(file: string, beforeBatch?: (sqlite: Database.Database) => void) {
   vi.resetModules()
   vi.doMock("@teacher-exam/db", async () => await import("@teacher-exam/db/schema"))
+  vi.doUnmock("../../lib/write-batch")
+  if (beforeBatch) {
+    vi.doMock("../../lib/write-batch", async (importOriginal) => {
+      const actual = await importOriginal<typeof WriteBatchModule>()
+      return {
+        ...actual,
+        writeBatch: (...args: Parameters<typeof actual.writeBatch>) =>
+          Effect.zipRight(
+            Effect.sync(() => {
+              const sqlite = new Database(file)
+              try {
+                beforeBatch(sqlite)
+              } finally {
+                sqlite.close()
+              }
+            }),
+            actual.writeBatch(...args)
+          )
+      }
+    })
+  }
   const [manage, { DbClient }, SqliteDrizzle, { SqliteClient }, schema, { ObjectStorage }] = await Promise.all([
     import("../admin-manage-service"),
     import("../db"),
@@ -471,13 +493,137 @@ describe("super admin manages templates, materials and sessions", () => {
     const backwards = await run((svc) =>
       svc.rescheduleSession("owner", "ses-later", { expectedUpdatedAt: V1_ISO, opensAt: closesAt, closesAt: opensAt })
     )
+    const past = await run((svc) =>
+      svc.rescheduleSession("owner", "ses-later", {
+        expectedUpdatedAt: V1_ISO,
+        opensAt: new Date(NOW - 60_000).toISOString(),
+        closesAt
+      })
+    )
 
     expect(tag(ok)).toBe("ok")
     expect(open).toEqual(Either.left(expect.objectContaining({ _tag: "AdminEditLocked", lock: "active_session" })))
     expect(tag(backwards)).toBe("AdminInvalidInput")
+    expect(tag(past)).toBe("AdminInvalidInput")
     expect(query(file, "SELECT opens_at, closes_at FROM exam_sessions WHERE id = 'ses-later'")).toEqual([
       { opens_at: Date.parse(opensAt), closes_at: Date.parse(closesAt) }
     ])
     expect(audit(file).map((r) => r.action)).toEqual(["session.reschedule"])
+  })
+})
+
+describe("a write that races another change between the read and the batch", () => {
+  const SAME_MS = NOW + 10_000
+
+  it("lands no question edit when a concurrent write stamped the exam with the same millisecond", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(SAME_MS)
+    try {
+      const file = await freshDb()
+      const { run } = await loadManage(file, (sqlite) => {
+        sqlite.prepare("UPDATE exams SET updated_at = ? WHERE id = 'exam-free'").run(SAME_MS)
+      })
+
+      const result = await run((svc) =>
+        svc.updateQuestion("owner", "exam-free-q1", {
+          expectedUpdatedAt: V1_ISO,
+          changes: { text: "Diubah diam-diam" }
+        })
+      )
+
+      expect(tag(result)).toBe("AdminStaleEdit")
+      expect(query(file, "SELECT text FROM questions WHERE id = 'exam-free-q1'")).toEqual([{ text: "2 + 2 = ?" }])
+      expect(audit(file)).toEqual([])
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it("renames no student when a concurrent roster write stamped the class with the same millisecond", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(SAME_MS)
+    try {
+      const file = await freshDb()
+      const { run } = await loadManage(file, (sqlite) => {
+        sqlite.prepare("UPDATE classes SET updated_at = ? WHERE id = 'cls-1'").run(SAME_MS)
+      })
+
+      const result = await run((svc) =>
+        svc.updateStudent("owner", "cls-1", "stu-new", {
+          expectedUpdatedAt: V1_ISO,
+          name: "Sari Baru",
+          identifier: null
+        })
+      )
+
+      expect(tag(result)).toBe("AdminStaleEdit")
+      expect(query(file, "SELECT name FROM students WHERE id = 'stu-new'")).toEqual([{ name: "Sari" }])
+      expect(audit(file)).toEqual([])
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it("keeps a student who joins a session after the admin opened the roster", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(SAME_MS)
+    try {
+      const file = await freshDb()
+      const { run } = await loadManage(file, (sqlite) => {
+        sqlite.prepare(
+          "INSERT INTO session_students (id, session_id, student_id, student_name, token) VALUES ('ss-race', 'ses-done', 'stu-new', 'Sari', 'tok-race')"
+        ).run()
+        sqlite.prepare("UPDATE classes SET updated_at = ? WHERE id = 'cls-1'").run(SAME_MS)
+      })
+
+      const result = await run((svc) =>
+        svc.removeStudent("owner", "cls-1", "stu-new", { expectedUpdatedAt: V1_ISO, confirm: "Sari" })
+      )
+
+      expect(result).toEqual(Either.left(expect.objectContaining({ _tag: "AdminEditLocked", lock: "attempts" })))
+      expect(query(file, "SELECT id FROM students WHERE id = 'stu-new'")).toEqual([{ id: "stu-new" }])
+      expect(query(file, "SELECT id FROM session_students WHERE id = 'ss-race'")).toEqual([{ id: "ss-race" }])
+      expect(audit(file)).toEqual([])
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it("refuses an exam edit when a session opens after the read, without an audit row", async () => {
+    const file = await freshDb()
+    const { run } = await loadManage(file, (sqlite) => {
+      sqlite.prepare(
+        "INSERT INTO exam_sessions (id, exam_id, class_id, session_code, opens_at, closes_at, status, updated_at) VALUES ('ses-race', 'exam-free', 'cls-1', 'RACE01', ?, ?, 'open', ?)"
+      ).run(NOW - 1000, NOW + 3_600_000, V1)
+    })
+
+    const result = await run((svc) =>
+      svc.updateExam("owner", "exam-free", {
+        expectedUpdatedAt: V1_ISO,
+        title: "Judul Baru",
+        instructions: null,
+        schoolName: null,
+        academicYear: null,
+        examType: "TKA",
+        examDate: null,
+        semester: null
+      })
+    )
+
+    expect(result).toEqual(Either.left(expect.objectContaining({ _tag: "AdminEditLocked", lock: "active_session" })))
+    expect(query(file, "SELECT title FROM exams WHERE id = 'exam-free'")).toEqual([{ title: "Belum Dijadwalkan" }])
+    expect(audit(file)).toEqual([])
+  })
+
+  it("rejects a grade correction when a teacher regraded after the read", async () => {
+    const file = await freshDb()
+    const { run } = await loadManage(file, (sqlite) => {
+      sqlite.prepare("UPDATE session_results SET score = 55, updated_at = ? WHERE id = 'res-1'").run(V1 + 5)
+    })
+
+    const result = await run((svc) =>
+      svc.correctGrade("owner", "res-1", { expectedUpdatedAt: V1_ISO, score: 100, reason: "Kunci nomor 1 salah" })
+    )
+
+    expect(tag(result)).toBe("AdminStaleEdit")
+    expect(query(file, "SELECT score FROM session_results WHERE id = 'res-1'")).toEqual([{ score: 55 }])
+    expect(audit(file)).toEqual([])
   })
 })
