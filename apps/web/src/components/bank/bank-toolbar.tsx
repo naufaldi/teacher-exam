@@ -131,7 +131,7 @@ function BankToolbar({
           ) :
           null}
 
-        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+        <div className="flex flex-wrap items-center gap-2 basis-full min-w-0 md:basis-0 md:flex-1">
           <div className="relative flex-1 min-w-[200px]">
             <Search
               size={14}

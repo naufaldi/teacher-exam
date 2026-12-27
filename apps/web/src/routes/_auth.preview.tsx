@@ -88,8 +88,12 @@ function PreviewPage() {
         data-no-print
         className="flex flex-col md:flex-row md:items-center md:justify-between gap-4"
       >
-        <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
-          <TabsList>
+        <Tabs
+          value={tab}
+          onValueChange={(v) => setTab(v as typeof tab)}
+          className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"
+        >
+          <TabsList className="w-max">
             <TabsTrigger value="semua">
               <Layers className="h-3.5 w-3.5 mr-1.5" /> Semua
             </TabsTrigger>
