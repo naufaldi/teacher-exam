@@ -26,6 +26,20 @@ test("image builds copy .pnpmfile.cjs before the frozen install", () => {
   }
 })
 
+test("release web build takes VITE_DELIVERY_ENABLED from the repo variable and is off by default", () => {
+  const dockerfile = readFileSync(new URL("../../apps/web/Dockerfile", import.meta.url), "utf8")
+  const deploy = readFileSync(new URL("../../.github/workflows/deploy.yml", import.meta.url), "utf8")
+  const buildAt = dockerfile.indexOf("RUN pnpm --filter @teacher-exam/web build")
+  assert.ok(
+    dockerfile.indexOf("ARG VITE_DELIVERY_ENABLED=\n") >= 0,
+    "Dockerfile declares the arg with an empty default"
+  )
+  const envAt = dockerfile.indexOf("ENV VITE_DELIVERY_ENABLED=$VITE_DELIVERY_ENABLED")
+  assert.ok(envAt >= 0 && envAt < buildAt, "Dockerfile exposes the arg to the web build")
+  assert.match(deploy, /^\s+VITE_DELIVERY_ENABLED=\$\{\{ vars\.VITE_DELIVERY_ENABLED \}\}$/m)
+  assert.doesNotMatch(deploy, /VITE_DELIVERY_ENABLED=true/)
+})
+
 test("cloudflare origin errors during boot are retried and a redirect loop is not", () => {
   assert.equal(isBootFailure({ ok: false, reason: "status 0" }), true)
   assert.equal(isBootFailure({ ok: false, reason: "status 502" }), true)
