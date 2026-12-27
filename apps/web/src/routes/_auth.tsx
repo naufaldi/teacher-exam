@@ -23,6 +23,7 @@ type RouteUser = {
   email: string
   image?: string | null
   profileCompleted?: boolean
+  role?: string
 }
 
 export const Route = createFileRoute("/_auth")({
@@ -125,7 +126,11 @@ function AuthLayout() {
               to="/profile"
               className="flex items-center gap-2.5 py-1 pl-3 pr-1.5 border border-border-default rounded-pill bg-bg-surface text-body-sm font-medium hover:border-kertas-300 hover:bg-kertas-50 transition-colors duration-[120ms]"
             >
-              <span className="text-text-primary">{user.name}</span>
+              <span
+                className={user.role === "super_admin" ? "hidden text-text-primary sm:inline" : "text-text-primary"}
+              >
+                {user.name}
+              </span>
               {user.image ?
                 (
                   <img
@@ -140,6 +145,17 @@ function AuthLayout() {
                   </div>
                 )}
             </Link>
+
+            {user.role === "super_admin" ?
+              (
+                <Link
+                  to="/admin"
+                  className="text-body-sm font-semibold text-primary-700 hover:text-primary-800 transition-colors duration-[120ms]"
+                >
+                  Admin
+                </Link>
+              ) :
+              null}
 
             <Link
               to="/akun"

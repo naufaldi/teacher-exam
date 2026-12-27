@@ -5,6 +5,7 @@ describe("api composed shape", () => {
   it("exposes every domain group", () => {
     expect(Object.keys(api).sort()).toEqual(
       [
+        "admin",
         "ai",
         "analytics",
         "bank",

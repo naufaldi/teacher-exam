@@ -10,6 +10,7 @@ import {
   UnauthorizedClientError,
   UnauthorizedError
 } from "./api-errors.js"
+import { adminApi } from "./api/admin.js"
 import { aiApi, type GenerateApiResult } from "./api/ai.js"
 import { analyticsApi } from "./api/analytics.js"
 import { bankApi } from "./api/bank.js"
@@ -68,5 +69,6 @@ export const api = {
   classes: classesApi,
   sessions: sessionsApi,
   results: resultsApi,
-  analytics: analyticsApi
+  analytics: analyticsApi,
+  admin: adminApi
 }

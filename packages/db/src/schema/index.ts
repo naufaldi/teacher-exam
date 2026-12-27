@@ -1,3 +1,4 @@
+export * from "./admin-audit-log"
 export * from "./classes"
 export * from "./columns"
 export * from "./document-chunks"

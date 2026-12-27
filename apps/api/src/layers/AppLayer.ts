@@ -5,6 +5,7 @@ import { Layer } from "effect"
 import { createCorsLayer } from "../api/cors"
 import { TeacherExamApi } from "../api/definition"
 import { AccountLive } from "../api/handlers/account"
+import { AdminLive } from "../api/handlers/admin"
 import { AiLive } from "../api/handlers/ai"
 import { AnalyticsLive } from "../api/handlers/analytics"
 import { BankLive } from "../api/handlers/bank"
@@ -24,6 +25,8 @@ import { TemplatesLive } from "../api/handlers/templates"
 import { AuthorizationLive } from "../api/middleware/auth"
 import { PublicBankIpRateLimitLive } from "../api/middleware/ip-rate-limit"
 import { AiGenerateRateLimitLive, GlobalRateLimitLive } from "../api/middleware/rate-limit"
+import { SuperAdminAuthorizationLive } from "../api/middleware/super-admin"
+import { AdminServiceLive } from "../api/services/admin-service"
 import { AiLayer } from "../api/services/ai"
 import { AnalyticsServiceLive } from "../api/services/analytics-service"
 import { AppConfigLive } from "../api/services/app-config"
@@ -46,6 +49,7 @@ const ClassServiceWithDbLive = ClassServiceLive.pipe(Layer.provide(getSharedData
 const SessionServiceWithDbLive = SessionServiceLive.pipe(Layer.provide(getSharedDatabaseLayer()))
 const GradingServiceWithDbLive = GradingServiceLive.pipe(Layer.provide(getSharedDatabaseLayer()))
 const AnalyticsServiceWithDbLive = AnalyticsServiceLive.pipe(Layer.provide(getSharedDatabaseLayer()))
+const AdminServiceWithDbLive = AdminServiceLive.pipe(Layer.provide(getSharedDatabaseLayer()))
 
 const CoreLive = Layer.mergeAll(
   AppConfigLive,
@@ -58,11 +62,13 @@ const CoreLive = Layer.mergeAll(
   SessionServiceWithDbLive,
   GradingServiceWithDbLive,
   AnalyticsServiceWithDbLive,
+  AdminServiceWithDbLive,
   ExportServiceLive
 )
 
 const MiddlewareLive = Layer.mergeAll(
   AuthorizationLive,
+  SuperAdminAuthorizationLive,
   GlobalRateLimitLive,
   AiGenerateRateLimitLive,
   PublicBankIpRateLimitLive
@@ -93,7 +99,8 @@ const HandlersLive = Layer.mergeAll(
   SessionsLive,
   PublicSessionsLive,
   ResultsLive,
-  AnalyticsLive
+  AnalyticsLive,
+  AdminLive
 )
 
 const ApiLive = HttpApiBuilder.api(TeacherExamApi).pipe(
