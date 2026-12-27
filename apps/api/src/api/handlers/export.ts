@@ -3,6 +3,7 @@ import * as HttpServerResponse from "@effect/platform/HttpServerResponse"
 import { user } from "@teacher-exam/db"
 import {
   BLANK_SCHOOL_NAME,
+  displayExamTitle,
   type ExportFormat,
   type ExportVariant,
   resolveExamSchoolName,
@@ -132,7 +133,7 @@ export const ExportsLive = HttpApiBuilder.group(
             })
           )
 
-        return HttpServerResponse.fromWeb(buildBinaryResponse(bytes, format, exam.title, variant))
+        return HttpServerResponse.fromWeb(buildBinaryResponse(bytes, format, displayExamTitle(exam.title), variant))
       }))
 )
 

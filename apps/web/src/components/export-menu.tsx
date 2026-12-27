@@ -54,7 +54,7 @@ export function ExportMenu({
   }
 
   return (
-    <div className="inline-flex flex-col gap-1">
+    <div className="inline-flex flex-col items-start gap-1">
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button variant={variant} size="sm" disabled={disabled || busy} type="button">

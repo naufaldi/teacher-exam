@@ -25,7 +25,7 @@ export function ExportActionButton({ label, onExport, variant = "secondary" }: E
   }
 
   return (
-    <div className="inline-flex flex-col gap-1">
+    <div className="inline-flex flex-col items-start gap-1">
       <Button
         variant={variant}
         size="sm"
