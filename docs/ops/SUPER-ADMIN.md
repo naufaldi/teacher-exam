@@ -46,16 +46,18 @@ There is no UI for this, on purpose. An operator with database access does it in
 
 ## What the super admin can do
 
+Every edit carries the version (`updatedAt`) the admin saw. If someone changed the record in the meantime, the API answers 409 and writes nothing. Each write and its `admin_audit_log` row commit in one batch (a D1 batch on Workers, one transaction on SQLite), and the audit row's `detail` keeps the values from before the change. Ownership never moves: every record stays with the teacher who made it.
+
 | Data | View | Create | Edit | Delete | Notes |
 | --- | --- | --- | --- | --- | --- |
-| Teacher accounts | All, with sign-in providers, counts, last login | No | No | Yes, typed email, audited, cascades their data | Cannot delete self or a super admin |
-| Exams / sheets | All, with owner and question count | No | Publish or hide a banked sheet (audited) | Yes, typed title, audited | |
-| Questions | Read inside an exam | No | No | Only by deleting the exam | Content stays the teacher's |
-| Classes and students | All, with roster preview | No | No | Class, typed name, audited (students and sessions cascade) | |
-| Exam sessions | All, with participation counts | No | Close (audited) | Only through the class or exam | |
-| Submissions and grades | Per session | No | No | Only through the session's class or exam | Grade corrections stay with the teacher |
-| Materials (PDF uploads) | All | No | No | No | |
-| Templates | Count only | No | No | No | |
-| Audit log | Newest 200 | Automatic | No | No | |
+| Teacher accounts | All, with sign-in providers, counts, last login | No | Name, school, school address | Yes, typed email, cascades their data | No edits to email, role, username, password, sign-in accounts or sessions, and no impersonation. Cannot edit or delete self or the super admin here |
+| Exams / sheets | All, with owner, question count and metadata | No | Title, exam type, school, academic year, semester, date, instructions. Publish or hide a banked sheet | Yes, typed title | Edits are refused while a session for the sheet is scheduled or open |
+| Questions | Inside an exam, with the lock state | No | Text, options, answer key, true/false statements, using the same merge rules as the teacher editor | Only by deleting the exam | Refused while a session is scheduled or open, and once any student has joined a session for the sheet, so recorded results never disagree with the key |
+| Classes and students | All, with the full roster and which students have answers | Add a student | Class name and grade; student name and NIS | Class with typed name (students and sessions cascade). Student with typed name | A student who has joined any session cannot be removed, because removal would cascade to their answers |
+| Exam sessions | All, with participation counts | No | Close. Reschedule a session that has not opened yet (close must be after open) | Only through the class or exam | |
+| Submissions and grades | Per session | No | Correct a score with a required reason | Only through the session's class or exam | The student's submitted answers and the auto-graded per-question breakdown stay untouched. The result becomes `manual`; the audit keeps the old score, status, grading time and the reason |
+| Materials (PDF uploads) | All | No | No | Soft delete with typed file name | The record stays, so exams that used it keep their link. The stored file is removed like the teacher's own delete; if removing the file fails, the record stays deleted and a warning is logged |
+| Templates | All, with owner and usage | No | Name and description | Yes, typed name | Template settings stay with the teacher |
+| Audit log | All, newest first, with the reason for grade corrections | Automatic | No | No | |
 
-Lists return the newest 200 rows and support a text search. Deletes are plain database deletes, like the teacher's own delete: uploaded images in object storage are not cleaned up.
+Every list pages in steps of 200 (`?offset=200`, `400`, …; responses are `{ items, nextOffset }`) and supports a text search; the panel shows "Muat lagi" when there is more. Deletes from the teacher, exam and class rows are plain database deletes like the teacher's own delete: they cascade to sessions and submissions after the typed confirmation, and uploaded question images in object storage are not cleaned up.
