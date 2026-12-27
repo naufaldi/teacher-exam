@@ -14,7 +14,8 @@ export interface AuthSession {
 
 export interface AuthServiceApi {
   readonly getSession: (
-    headers: Headers
+    headers: Headers,
+    options?: { readonly fresh?: boolean }
   ) => Effect.Effect<AuthSession | null, AuthError>
   readonly signInEmail: (input: {
     email: string
@@ -66,9 +67,13 @@ export const AuthServiceLive = Layer.sync(AuthService, () => {
   const auth = getAuth()
 
   return {
-    getSession: (headers) =>
+    getSession: (headers, options) =>
       Effect.tryPromise({
-        try: () => auth.api.getSession({ headers: headersToRecord(headers) }),
+        try: () =>
+          auth.api.getSession({
+            headers: headersToRecord(headers),
+            ...(options?.fresh === true ? { query: { disableCookieCache: true } } : {})
+          }),
         catch: (cause) => new AuthError({ cause })
       }),
 

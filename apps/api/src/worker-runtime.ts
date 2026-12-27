@@ -51,6 +51,7 @@ import { withHttpSpan } from "./api/telemetry"
 import { processQueuedGenerationJobs } from "./jobs/generation-worker"
 import { processQueuedIngestJobs } from "./jobs/ingest-worker"
 import { initAuth } from "./lib/auth"
+import { withCredentialSignInGuard, workerSignInClientKey } from "./lib/credential-sign-in-guard"
 import { createDefaultAiService } from "./services/AiService"
 import { applyWorkerEnv, type WorkerBindings } from "./worker-env"
 
@@ -190,7 +191,7 @@ export async function handleWorkerRequest(request: Request, env: WorkerBindings)
   const url = new URL(request.url)
   if (url.pathname.startsWith("/api/auth/")) {
     const { getAuth } = await import("./lib/auth.js")
-    return getAuth().handler(request)
+    return withCredentialSignInGuard(getAuth().handler, workerSignInClientKey)(request)
   }
   return runtime.handle(request)
 }
