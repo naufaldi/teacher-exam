@@ -16,7 +16,8 @@
     "db:migrate": "node --import tsx/esm src/migrate-cli.ts",
     "db:studio": "drizzle-kit studio",
     "test": "vitest run",
-    "db:import-legacy": "node --import tsx/esm src/legacy-import-cli.ts"
+    "db:import-legacy": "node --import tsx/esm src/legacy-import-cli.ts",
+    "db:d1-load": "node --import tsx/esm src/d1-load-cli.ts"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",

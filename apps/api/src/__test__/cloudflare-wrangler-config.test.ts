@@ -1,8 +1,23 @@
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, test } from "vitest"
+import { dryRunWorker, readWranglerConfig, repoRoot } from "./fixtures/workerd"
 
-const repoRoot = join(process.cwd(), "../..")
+type Binding = { binding: string; database_name?: string; bucket_name?: string }
+type EnvConfig = {
+  name: string
+  vars?: Record<string, string>
+  d1_databases?: Array<Binding>
+  r2_buckets?: Array<Binding>
+  browser?: Binding
+}
+
+function envConfig(name: string): EnvConfig {
+  const config = readWranglerConfig() as unknown as { env?: Record<string, EnvConfig> }
+  const env = config.env?.[name]
+  expect(env, `env.${name} in wrangler.jsonc`).toBeDefined()
+  return env!
+}
 
 describe("Cloudflare deploy config", () => {
   test("wrangler config binds D1 and does not embed secrets", () => {
@@ -14,4 +29,27 @@ describe("Cloudflare deploy config", () => {
     expect(source).not.toMatch(/SESSION_SECRET\s*[:=]\s*["'][^"']+["']/)
     expect(source).not.toContain("postgresql://")
   })
+
+  test.each(["staging", "production"])("%s binds its own D1, R2 and Browser Run and runs as production", (name) => {
+    const env = envConfig(name)
+    expect(env.name).toBe(`teacher-exam-${name}`)
+    expect(env.d1_databases?.[0]).toMatchObject({ binding: "DB", database_name: `teacher-exam-${name}` })
+    expect(env.r2_buckets?.[0]).toMatchObject({ binding: "FILES", bucket_name: `teacher-exam-${name}-files` })
+    expect(env.browser?.binding).toBe("BROWSER")
+    expect(env.vars?.["NODE_ENV"]).toBe("production")
+  })
+
+  test.each(["staging", "production"])("%s vars hold no credentials or dev login", (name) => {
+    const vars = envConfig(name).vars ?? {}
+    for (const key of Object.keys(vars)) {
+      expect(key).not.toMatch(/SECRET|PASSWORD|TOKEN|API_KEY|DEV_AUTH/)
+    }
+  })
+
+  test.each(["staging", "production"])("wrangler deploy --dry-run --env %s lists the bindings", (name) => {
+    const out = dryRunWorker({ env: name }).stdout
+    expect(out).toContain(`env.DB (teacher-exam-${name})`)
+    expect(out).toContain(`env.FILES (teacher-exam-${name}-files)`)
+    expect(out).toContain("env.BROWSER")
+  }, 120_000)
 })

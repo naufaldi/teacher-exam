@@ -7,7 +7,6 @@ settings:
 overrides:
   parse5@>=8 <8.1.1: 8.1.1
   effect@>=3 <4: 3.22.6
-  '@effect/ai-openai>effect': 4.0.2
   brace-expansion@>=3.0.0 <5.0.12: 5.0.12
   browserslist@<=4.28.6: 4.28.7
   ws@<8.23.0: 8.23.4
@@ -86,9 +85,6 @@ importers:
       '@effect/ai-anthropic':
         specifier: ^0.27.0
         version: 0.27.0(@effect/ai@0.37.1(@effect/experimental@0.61.3(@effect/platform@0.97.4(effect@3.22.6))(effect@3.22.6))(@effect/platform@0.97.4(effect@3.22.6))(@effect/rpc@0.76.4(@effect/platform@0.97.4(effect@3.22.6))(effect@3.22.6))(effect@3.22.6))(@effect/experimental@0.61.3(@effect/platform@0.97.4(effect@3.22.6))(effect@3.22.6))(@effect/platform@0.97.4(effect@3.22.6))(effect@3.22.6)
-      '@effect/ai-openai':
-        specifier: ^4.0.2
-        version: 4.0.2
       '@effect/cluster':
         specifier: 0.60.5
         version: 0.60.5(@effect/platform@0.97.4(effect@3.22.6))(@effect/rpc@0.76.4(@effect/platform@0.97.4(effect@3.22.6))(effect@3.22.6))(@effect/sql@0.52.2(@effect/experimental@0.61.3(@effect/platform@0.97.4(effect@3.22.6))(effect@3.22.6))(@effect/platform@0.97.4(effect@3.22.6))(effect@3.22.6))(@effect/workflow@0.19.1(@effect/experimental@0.61.3(@effect/platform@0.97.4(effect@3.22.6))(effect@3.22.6))(@effect/platform@0.97.4(effect@3.22.6))(@effect/rpc@0.76.4(@effect/platform@0.97.4(effect@3.22.6))(effect@3.22.6))(effect@3.22.6))(effect@3.22.6)
@@ -180,6 +176,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: ^4.1.12
         version: 4.1.12(vitest@4.1.12)
+      miniflare:
+        specifier: 5.20261217.1
+        version: 5.20261217.1(@types/node@25.6.0)
       tsx:
         specifier: ^4.23.16
         version: 4.23.16
@@ -926,9 +925,6 @@ packages:
       '@effect/experimental': 0.61.3
       '@effect/platform': ^0.97.0
       effect: 3.22.6
-
-  '@effect/ai-openai@4.0.2':
-    resolution: {integrity: sha512-xNaXIInCYaqzVmx5tt3gfnQ7KPlLs3BX02cWomfu/uLggaHoQNlrfbIxRyCtuzBW5teqFACAPTUAf2SUzlGq6g==}
 
   '@effect/ai@0.37.1':
     resolution: {integrity: sha512-2WAg5dpcvHlOkxoTHjOHE3u0XgoJ38kmtjD8XBZKggInVmzcH++oaGCuV03BELoyqjTNplHc516kwvOWfPrBpQ==}
@@ -3958,9 +3954,6 @@ packages:
 
   effect@3.22.6:
     resolution: {integrity: sha512-9BPRUonaI5QXfm7Ce64XuNtLGuCnOnc/1WtNohCArIPm2MWI9B4X7H4rbcF1hGxRb7pC0l9+7qoftkOfW0zfeg==}
-
-  effect@4.0.2:
-    resolution: {integrity: sha512-YeYnLqSFrL4+tCOXRrfNP03w8FILoF/wDl+ukraJAGzXrjcS383W7LAAvGBbLatEyktmLxRq+9xJinx7QzXW5A==}
 
   electron-to-chromium@1.5.452:
     resolution: {integrity: sha512-cVvk1YBSj6571VmV6hdJTqj94Y79xSu8cj6Y9t6ae4Y4431z8/7EJFvu3rVp90xhfuv9BpPKUmaLfTo4+FOGBg==}
@@ -7045,10 +7038,6 @@ snapshots:
       '@effect/platform': 0.97.4(effect@3.22.6)
       effect: 3.22.6
 
-  '@effect/ai-openai@4.0.2':
-    dependencies:
-      effect: 4.0.2
-
   '@effect/ai@0.37.1(@effect/experimental@0.61.3(@effect/platform@0.97.4(effect@3.22.6))(effect@3.22.6))(@effect/platform@0.97.4(effect@3.22.6))(@effect/rpc@0.76.4(@effect/platform@0.97.4(effect@3.22.6))(effect@3.22.6))(effect@3.22.6)':
     dependencies:
       '@effect/experimental': 0.61.3(@effect/platform@0.97.4(effect@3.22.6))(effect@3.22.6)
@@ -9610,8 +9599,6 @@ snapshots:
     dependencies:
       '@standard-schema/spec': 1.1.0
       fast-check: 3.23.2
-
-  effect@4.0.2: {}
 
   electron-to-chromium@1.5.452: {}
 
