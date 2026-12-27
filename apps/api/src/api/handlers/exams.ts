@@ -1,6 +1,6 @@
 import * as HttpApiBuilder from "@effect/platform/HttpApiBuilder"
 import { SqlClient } from "@effect/sql/SqlClient"
-import { exams, questions } from "@teacher-exam/db"
+import { exams, questions, user } from "@teacher-exam/db"
 import { formatExamTitle, resolveExamSubjectLabel, UpdateExamInputSchema } from "@teacher-exam/shared"
 import type { ExamShareResponse, ExamWithQuestions } from "@teacher-exam/shared"
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
@@ -100,9 +100,15 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
           }
           return result
         }
+        const failedQuestionNumbers = questionsForExam
+          .filter((q) => q.generationFailed === true)
+          .map((q) => q.number)
         const result: ExamWithQuestions = {
           ...exam,
-          questions: questionsForExam
+          questions: questionsForExam,
+          ...(failedQuestionNumbers.length > 0
+            ? { generationIncomplete: true, failedQuestionNumbers }
+            : {})
         }
         return result
       }))
@@ -438,6 +444,9 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
             .update(exams)
             .set({
               status: "final",
+              schoolName: sql<
+                string | null
+              >`coalesce(nullif(trim(${exams.schoolName}), ''), (select nullif(trim(${user.school}), '') from ${user} where ${user.id} = ${userId}))`,
               bankedAt: new Date(),
               isPublic: true,
               updatedAt: new Date()
