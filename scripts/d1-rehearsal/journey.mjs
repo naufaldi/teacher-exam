@@ -292,18 +292,21 @@ try {
       cookie = adminCookie
       await call("GET", "/api/admin/overview", { expect: 401 })
 
-      let limited = 0
-      for (let attempt = 1; attempt <= 6 && limited === 0; attempt++) {
-        const response = await fetch(`${base}/api/auth/sign-in/email`, {
-          method: "POST",
-          headers: { origin: base, "content-type": "application/json" },
-          body: JSON.stringify({ email: adminEmail, password: `${adminPassword}-guess-${attempt}` })
-        })
-        if (response.status === 429) limited = attempt
-        else assert.equal(response.status, 401)
-      }
-      assert.ok(limited > 0, "repeated wrong passwords are rate limited")
-      return { adminSees: { users: users.length }, rateLimitedAtAttempt: limited }
+      // Earlier steps used 3 of the 5 password attempts allowed per client per minute. A parallel burst
+      // must still let at most the remaining 2 through: the D1 counter cannot lose concurrent increments.
+      const burst = await Promise.all(
+        Array.from({ length: 12 }, (_, attempt) =>
+          fetch(`${base}/api/auth/sign-in/email`, {
+            method: "POST",
+            headers: { origin: base, "content-type": "application/json" },
+            body: JSON.stringify({ email: adminEmail, password: `${adminPassword}-guess-${attempt}` })
+          }).then((response) => response.status))
+      )
+      const rejected = burst.filter((status) => status === 401).length
+      const limited = burst.filter((status) => status === 429).length
+      assert.equal(rejected + limited, burst.length, `unexpected statuses ${burst}`)
+      assert.ok(rejected <= 2, `burst let ${rejected} password attempts through`)
+      return { adminSees: { users: users.length }, burst: { rejected, limited } }
     } finally {
       cookie = teacherCookie
     }
