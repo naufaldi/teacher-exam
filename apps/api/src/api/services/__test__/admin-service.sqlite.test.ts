@@ -57,7 +57,7 @@ function query<T>(file: string, sql: string): Array<T> {
   }
 }
 
-async function loadAdmin(file: string) {
+async function loadAdmin(file: string, queries: Array<ReadonlyArray<unknown>> = []) {
   vi.resetModules()
   vi.doMock("@teacher-exam/db", async () => await import("@teacher-exam/db/schema"))
   const [admin, { DbClient }, SqliteDrizzle, { SqliteClient }, schema] = await Promise.all([
@@ -71,7 +71,10 @@ async function loadAdmin(file: string) {
     DbClient,
     Effect.map(
       SqliteDrizzle.makeWithConfig(
-        { schema: schema as Record<string, unknown> } as Parameters<typeof SqliteDrizzle.makeWithConfig>[0]
+        {
+          schema: schema as Record<string, unknown>,
+          logger: { logQuery: (_query: string, params: ReadonlyArray<unknown>) => queries.push(params) }
+        } as Parameters<typeof SqliteDrizzle.makeWithConfig>[0]
       ),
       (db) => db as never
     )
@@ -129,14 +132,35 @@ describe("super admin bootstrap against SQLite", () => {
     expect(auditActions(file)).toEqual([])
   })
 
+  it("logs a fresh grant after the role was handed back by an operator", async () => {
+    const file = await freshDb()
+    const { run } = await loadAdmin(file)
+    await run((svc) => svc.bootstrapSuperAdmin("owner@synthetic.test"))
+    const sqlite = new Database(file)
+    sqlite.prepare("UPDATE user SET role = 'teacher' WHERE id = 'owner'").run()
+    sqlite.close()
+
+    const again = await run((svc) => svc.bootstrapSuperAdmin("owner@synthetic.test"))
+
+    expect(again).toEqual(Either.right({ outcome: "granted", userId: "owner" }))
+    expect(auditActions(file).map((a) => a.action)).toEqual(["super_admin.bootstrap", "super_admin.bootstrap"])
+  })
+
   it("never grants a second super admin, even when two bootstraps race", async () => {
     const file = await freshDb()
     const { run } = await loadAdmin(file)
 
-    const raced = await Promise.all([
-      run((svc) => svc.bootstrapSuperAdmin("guru1@synthetic.test")),
-      run((svc) => svc.bootstrapSuperAdmin("guru2@synthetic.test"))
-    ])
+    const raced = Either.getOrThrow(
+      await run((svc) =>
+        Effect.all(
+          [
+            Effect.either(svc.bootstrapSuperAdmin("guru1@synthetic.test")),
+            Effect.either(svc.bootstrapSuperAdmin("guru2@synthetic.test"))
+          ],
+          { concurrency: "unbounded" }
+        )
+      )
+    )
     const later = await run((svc) => svc.bootstrapSuperAdmin("owner@synthetic.test"))
 
     expect(raced.filter(Either.isRight)).toHaveLength(1)
@@ -176,6 +200,36 @@ describe("super admin management against SQLite", () => {
       ["exam-1", "guru1@synthetic.test", 1]
     ])
     expect(Either.getOrThrow(overview)).toMatchObject({ teachers: 4, exams: 1, classes: 1, students: 1, sessions: 1 })
+  })
+
+  it("lists more than 100 teachers and classes within D1's 100-variable limit", async () => {
+    const file = await freshDb()
+    const sqlite = new Database(file)
+    const addUser = sqlite.prepare("INSERT INTO user (id, name, email, username) VALUES (?, ?, ?, ?)")
+    const addAccount = sqlite.prepare(
+      "INSERT INTO account (id, account_id, provider_id, user_id) VALUES (?, ?, 'google', ?)"
+    )
+    const addClass = sqlite.prepare("INSERT INTO classes (id, user_id, name) VALUES (?, ?, ?)")
+    const addStudent = sqlite.prepare("INSERT INTO students (id, class_id, name) VALUES (?, ?, ?)")
+    for (let i = 0; i < 150; i++) {
+      addUser.run(`bulk-${i}`, `Guru ${i}`, `bulk${i}@synthetic.test`, `bulk${i}`)
+      addAccount.run(`bulk-acc-${i}`, `g-bulk-${i}`, `bulk-${i}`)
+      addClass.run(`bulk-cls-${i}`, `bulk-${i}`, `Kelas ${i}`)
+      addStudent.run(`bulk-stu-${i}`, `bulk-cls-${i}`, `Siswa ${i}`)
+    }
+    sqlite.close()
+    const queries: Array<ReadonlyArray<unknown>> = []
+    const { run } = await loadAdmin(file, queries)
+
+    const users = Either.getOrThrow(await run((svc) => svc.listUsers({})))
+    const classes = Either.getOrThrow(await run((svc) => svc.listClasses({})))
+
+    expect(users).toHaveLength(155)
+    expect(users.find((u) => u.id === "bulk-7")).toMatchObject({ providers: ["google"], classCount: 1, examCount: 0 })
+    expect(users.find((u) => u.id === "guru-1")).toMatchObject({ classCount: 1, examCount: 1 })
+    expect(classes).toHaveLength(151)
+    expect(classes.find((c) => c.id === "bulk-cls-7")?.students).toEqual([{ id: "bulk-stu-7", name: "Siswa 7" }])
+    expect(Math.max(...queries.map((params) => params.length))).toBeLessThanOrEqual(100)
   })
 
   it("deletes a teacher only with their email typed, and records who did it", async () => {

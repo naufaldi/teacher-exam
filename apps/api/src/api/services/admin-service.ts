@@ -158,23 +158,34 @@ export const AdminServiceLive = Layer.effect(
         if (existing.length > 0) {
           return yield* Effect.fail(new SuperAdminBootstrapRefused({ reason: "another_super_admin" }))
         }
-        const granted = yield* runDb(
-          db.update(user)
-            .set({ role: "super_admin" })
-            .where(and(
-              eq(user.id, candidate.id),
-              sql`not exists (select 1 from ${user} as holder where holder.role = 'super_admin')`
-            ))
-            .returning({ id: user.id })
-        ).pipe(Effect.catchTag("ApiDatabaseError", () => Effect.succeed([])))
-        if (granted.length === 0) {
+        const eligible = and(
+          eq(user.id, candidate.id),
+          eq(user.role, "teacher"),
+          eq(user.emailVerified, true),
+          sql`exists (select 1 from ${account} where ${account.userId} = ${user.id} and ${account.providerId} = 'google')`,
+          sql`not exists (select 1 from ${user} as holder where holder.role = 'super_admin')`
+        )
+        yield* writeBatch([
+          db.update(user).set({ role: "super_admin" }).where(eligible),
+          db.insert(adminAuditLog).select(
+            db.select({
+              id: sql<string>`lower(hex(randomblob(16)))`.as("id"),
+              actorUserId: user.id,
+              action: sql<string>`'super_admin.bootstrap'`.as("action"),
+              targetType: sql<string>`'user'`.as("target_type"),
+              targetId: user.id,
+              targetLabel: user.email,
+              detail: sql<null>`null`.as("detail"),
+              createdAt: sql<number>`(cast(strftime('%s','now') as integer) * 1000)`.as("created_at")
+            })
+              .from(user)
+              .where(and(eq(user.id, candidate.id), eq(user.role, "super_admin"), sql`changes() = 1`))
+          )
+        ]).pipe(Effect.catchTag("ApiDatabaseError", () => Effect.void))
+        const after = yield* runDb(db.select({ role: user.role }).from(user).where(eq(user.id, candidate.id)).limit(1))
+        if (after[0]?.role !== "super_admin") {
           return yield* Effect.fail(new SuperAdminBootstrapRefused({ reason: "another_super_admin" }))
         }
-        yield* runDb(
-          db.insert(adminAuditLog).values(
-            auditRow(candidate.id, "super_admin.bootstrap", "user", candidate.id, candidate.email)
-          )
-        )
         return { outcome: "granted" as const, userId: candidate.id }
       }))
 
@@ -233,27 +244,25 @@ export const AdminServiceLive = Layer.effect(
         const rows = yield* runDb(
           db.select({
             row: user,
-            examCount: sql<number>`(select count(*) from ${exams} where ${exams.userId} = ${user.id})`,
-            classCount: sql<number>`(select count(*) from ${classes} where ${classes.userId} = ${user.id})`
+            examCount: sql<number>`(select count(*) from "exams" where "exams"."user_id" = "user"."id")`,
+            classCount: sql<number>`(select count(*) from "classes" where "classes"."user_id" = "user"."id")`,
+            providers: sql<
+              string | null
+            >`(select group_concat("account"."provider_id") from "account" where "account"."user_id" = "user"."id")`
           })
             .from(user)
             .where(search(query.q, user.email, user.name))
             .orderBy(desc(user.createdAt))
             .limit(LIST_LIMIT)
         )
-        const ids = rows.map((r) => r.row.id)
-        const providers = ids.length === 0 ? [] : yield* runDb(
-          db.select({ userId: account.userId, providerId: account.providerId }).from(account)
-            .where(inArray(account.userId, ids))
-        )
-        return rows.map(({ classCount, examCount, row }) => ({
+        return rows.map(({ classCount, examCount, providers, row }) => ({
           id: row.id,
           name: row.name,
           email: row.email,
           role: row.role,
           school: row.school,
           emailVerified: row.emailVerified,
-          providers: providers.filter((p) => p.userId === row.id).map((p) => p.providerId),
+          providers: providers === null ? [] : providers.split(","),
           examCount: Number(examCount),
           classCount: Number(classCount),
           lastLoginAt: isoOrNull(row.lastLoginAt),
@@ -362,18 +371,24 @@ export const AdminServiceLive = Layer.effect(
 
     const listClasses: AdminServiceApi["listClasses"] = (query) =>
       provide(Effect.gen(function*() {
+        const where = search(query.q, classes.name, user.email)
         const rows = yield* runDb(
           db.select({ cls: classes, ownerEmail: user.email })
             .from(classes)
             .innerJoin(user, eq(classes.userId, user.id))
-            .where(search(query.q, classes.name, user.email))
+            .where(where)
             .orderBy(desc(classes.createdAt))
             .limit(LIST_LIMIT)
         )
-        const ids = rows.map((r) => r.cls.id)
-        const roster = ids.length === 0 ? [] : yield* runDb(
+        const classIds = db.select({ id: classes.id })
+          .from(classes)
+          .innerJoin(user, eq(classes.userId, user.id))
+          .where(where)
+          .orderBy(desc(classes.createdAt))
+          .limit(LIST_LIMIT)
+        const roster = rows.length === 0 ? [] : yield* runDb(
           db.select({ id: students.id, name: students.name, classId: students.classId }).from(students)
-            .where(inArray(students.classId, ids))
+            .where(inArray(students.classId, classIds))
             .orderBy(asc(students.name))
         )
         return rows.map(({ cls, ownerEmail }) => {

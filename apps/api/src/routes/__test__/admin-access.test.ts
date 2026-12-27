@@ -1,5 +1,5 @@
 import { db } from "@teacher-exam/db"
-import { Effect, Layer } from "effect"
+import { Effect, Effectable, Layer } from "effect"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { buildTestHandler } from "../../api/__test__/test-harness"
 import { AdminAccessDenied, AdminService, type AdminServiceApi } from "../../api/services/admin-service"
@@ -103,5 +103,27 @@ describe("POST /api/account for the super admin", () => {
 
     expect(res.status).toBe(409)
     expect(db.delete).not.toHaveBeenCalled()
+  })
+
+  it("keeps an account that became super admin after the role check", async () => {
+    vi.mocked(db.select).mockReturnValue(makeChain([{ id: "guru-1", role: "teacher" }]))
+    class NothingDeleted extends Effectable.Class<Array<{ id: string }>, never, never> {
+      commit() {
+        return Effect.succeed([])
+      }
+    }
+    const nothing = Object.assign(new NothingDeleted(), {
+      where: () => nothing,
+      returning: () => nothing
+    })
+    vi.mocked(db.delete).mockReturnValue(nothing as never)
+
+    const res = await buildApp().request("/api/account", {
+      method: "POST",
+      headers: { cookie: "better-auth.session_token=guru", "content-type": "application/json" },
+      body: JSON.stringify({ confirm: "HAPUS" })
+    })
+
+    expect(res.status).toBe(409)
   })
 })

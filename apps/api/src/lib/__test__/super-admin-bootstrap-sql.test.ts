@@ -49,6 +49,16 @@ describe("D1 super admin bootstrap SQL", () => {
     }
   )
 
+  it("logs a fresh grant after the role was handed back", async () => {
+    const db = await fixture()
+    db.exec(superAdminBootstrapSql("owner@synthetic.test"))
+    db.exec("UPDATE user SET role = 'teacher' WHERE id = 'owner'")
+    db.exec(superAdminBootstrapSql("owner@synthetic.test"))
+
+    expect(holders(db)).toEqual([{ id: "owner" }])
+    expect(audits(db)).toHaveLength(2)
+  })
+
   it("does not grant a second super admin", async () => {
     const db = await fixture()
     db.exec(superAdminBootstrapSql("owner@synthetic.test"))

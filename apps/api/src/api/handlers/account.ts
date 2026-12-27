@@ -1,6 +1,6 @@
 import * as HttpApiBuilder from "@effect/platform/HttpApiBuilder"
 import { user } from "@teacher-exam/db"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { Effect } from "effect"
 import { TeacherExamApi } from "../definition"
 import { ApiConflict } from "../errors/http"
@@ -22,7 +22,14 @@ export const AccountLive = HttpApiBuilder.group(
             new ApiConflict({ error: "Akun super admin tidak bisa dihapus. Pindahkan peran super admin lebih dulu." })
           )
         }
-        yield* runDb(db.delete(user).where(eq(user.id, userId)))
+        const deleted = yield* runDb(
+          db.delete(user).where(and(eq(user.id, userId), eq(user.role, "teacher"))).returning({ id: user.id })
+        )
+        if (deleted.length === 0) {
+          return yield* Effect.fail(
+            new ApiConflict({ error: "Akun super admin tidak bisa dihapus. Pindahkan peran super admin lebih dulu." })
+          )
+        }
         return { deleted: true as const }
       }))
 )
