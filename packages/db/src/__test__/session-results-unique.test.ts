@@ -1,5 +1,5 @@
 import Database from "better-sqlite3"
-import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -49,26 +49,34 @@ function seedDuplicateResults(dbPath: string): void {
 }
 
 describe("session_results unique student migration", () => {
-  test("keeps one result per student, preferring a teacher's manual grade, then rejects new duplicates", async () => {
+  test("stops on existing duplicate results and removes nothing", async () => {
     const root = mkdtempSync(join(tmpdir(), "teacher-exam-results-"))
     const dbPath = join(root, "results.sqlite")
     await applySqliteMigrations(dbPath, { migrationsFolder: baselineOnlyFolder(root) })
     seedDuplicateResults(dbPath)
 
-    await applySqliteMigrations(dbPath)
+    await expect(applySqliteMigrations(dbPath)).rejects.toThrow(/UNIQUE/)
 
+    const db = new Database(dbPath, { readonly: true })
+    const ids = db.prepare("SELECT id FROM session_results ORDER BY id").all()
+    const applied = db.prepare("SELECT count(*) AS n FROM __drizzle_migrations").get()
+    db.close()
+    expect(ids).toEqual([{ id: "r-1" }, { id: "r-2" }, { id: "r-3" }, { id: "r-4" }])
+    expect(applied).toEqual({ n: 1 })
+    expect(readdirSync(root).some((name) => name.startsWith("results.sqlite.pre-migrate-"))).toBe(true)
+  })
+
+  test("rejects a second result for the same student once applied", async () => {
+    const root = mkdtempSync(join(tmpdir(), "teacher-exam-results-"))
+    const dbPath = join(root, "results.sqlite")
+    await applySqliteMigrations(dbPath)
     const db = new Database(dbPath)
-    const rows = db.prepare("SELECT id, session_student_id AS student, score FROM session_results ORDER BY student")
-      .all()
-    expect(rows).toEqual([
-      { id: "r-1", student: "ss-1", score: 60 },
-      { id: "r-4", student: "ss-2", score: 90 }
-    ])
-    expect(() =>
-      db.prepare(
-        "INSERT INTO session_results (id, session_student_id, session_id, exam_id, student_name, score, correct_count, total_count) VALUES ('r-5', 'ss-1', 's-1', 'e-1', 'Budi', 10, 1, 10)"
-      ).run()
-    ).toThrow(/UNIQUE/)
+    db.pragma("foreign_keys = OFF")
+    const insert = db.prepare(
+      "INSERT INTO session_results (id, session_student_id, session_id, exam_id, student_name, score, correct_count, total_count) VALUES (?, 'ss-1', 's-1', 'e-1', 'Budi', 10, 1, 10)"
+    )
+    insert.run("r-1")
+    expect(() => insert.run("r-2")).toThrow(/UNIQUE/)
     db.close()
   })
 })

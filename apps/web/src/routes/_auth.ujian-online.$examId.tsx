@@ -35,6 +35,7 @@ import { ComingSoonPage } from "../components/coming-soon-page.js"
 import type { ApiClientFailure } from "../lib/api-errors.js"
 import { api, unwrapApiEither } from "../lib/api.js"
 import { DELIVERY_ENABLED } from "../lib/feature-flags.js"
+import { monitorScoreLabel } from "../lib/session-score.js"
 
 export const Route = createFileRoute("/_auth/ujian-online/$examId")({
   loader: async ({ params }) => unwrapApiEither(await api.exams.get(params.examId)),
@@ -633,8 +634,12 @@ function MonitorPanel({
                     <TableCell className="py-2 text-body-sm tabular-nums text-text-secondary hidden sm:table-cell">
                       {formatClock(student.joinedAt)}
                     </TableCell>
-                    <TableCell className="px-3 py-2 text-body-sm text-right font-semibold tabular-nums text-text-primary sm:px-4">
-                      {student.score ?? "–"}
+                    <TableCell
+                      className={student.score === null ?
+                        "px-3 py-2 text-body-sm text-right text-text-tertiary sm:px-4" :
+                        "px-3 py-2 text-body-sm text-right font-semibold tabular-nums text-text-primary sm:px-4"}
+                    >
+                      {monitorScoreLabel(student)}
                     </TableCell>
                   </TableRow>
                 ))}

@@ -44,6 +44,9 @@ function seed(file: string) {
         JSON.stringify({ "q-1": { _tag: "mcq_single", answer } })
       )
     }
+    sqlite.prepare(
+      "INSERT INTO session_students (id, session_id, student_name, token, joined_at) VALUES ('ss-3', 'ses-1', 'Yoga', 'tok-ss-3', ?)"
+    ).run(NOW - 60 * MINUTE)
   } finally {
     sqlite.close()
   }
@@ -118,6 +121,22 @@ describe("grading a closed session against SQLite", () => {
       { sessionStudentId: "ss-1", score: 100 },
       { sessionStudentId: "ss-2", score: 0 }
     ])
+  })
+
+  it("keeps a joined student who never saved an answer unscored while an earned zero stays 0", async () => {
+    const { GradingService, layer } = await loadGrading(filename)
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function*() {
+          const grading = yield* GradingService
+          return yield* grading.gradeSession("guru-1", "ses-1")
+        }).pipe(Effect.provide(layer))
+      )
+    )
+
+    const rows = resultRows(filename)
+    expect(rows.find((row) => row.sessionStudentId === "ss-3")).toBeUndefined()
+    expect(rows.find((row) => row.sessionStudentId === "ss-2")).toEqual({ sessionStudentId: "ss-2", score: 0 })
   })
 })
 

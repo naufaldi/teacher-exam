@@ -242,6 +242,41 @@ describe("importLegacyExport", () => {
         counts({ exams: 0, rate_limit_counters: 0 })
       ],
       error: /foreign key/
+    },
+    {
+      name: "two results for the same student session",
+      lines: () => {
+        const resultColumns = {
+          id: "uuid",
+          session_student_id: "uuid",
+          session_id: "uuid",
+          exam_id: "uuid",
+          student_name: "text",
+          score: "integer",
+          correct_count: "integer",
+          total_count: "integer"
+        }
+        const result = (id: string, score: number) =>
+          row("session_results", {
+            id,
+            session_student_id: "ss-1",
+            session_id: "s-1",
+            exam_id: examRow.id,
+            student_name: "Budi",
+            score,
+            correct_count: 1,
+            total_count: 2
+          })
+        return [
+          manifest({ session_results: resultColumns }),
+          row("user", userRow),
+          row("exams", examRow),
+          result("r-1", 50),
+          result("r-2", 50),
+          counts({ questions: 0, rate_limit_counters: 0, session_results: 2 })
+        ]
+      },
+      error: /session_results has more than one result for session student ss-1; resolve the duplicates in Postgres/
     }
   ])("stops on $name and leaves no database behind", async ({ error, lines }) => {
     const { exportPath, target } = setup(lines())

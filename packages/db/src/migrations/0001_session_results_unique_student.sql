@@ -1,3 +1,2 @@
-DELETE FROM `session_results` WHERE `rowid` NOT IN (SELECT `rowid` FROM (SELECT `rowid`, ROW_NUMBER() OVER (PARTITION BY `session_student_id` ORDER BY (`graded_status` = 'manual') DESC, `created_at`, `rowid`) AS `rn` FROM `session_results`) WHERE `rn` = 1);--> statement-breakpoint
 DROP INDEX `session_results_session_student_id_idx`;--> statement-breakpoint
 CREATE UNIQUE INDEX `session_results_session_student_id_unique` ON `session_results` (`session_student_id`);
