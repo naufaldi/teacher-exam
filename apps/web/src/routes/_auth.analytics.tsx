@@ -15,7 +15,6 @@ import { Either, Schema } from "effect"
 import { ArrowLeft, BarChart3 } from "lucide-react"
 import { useEffect, useState } from "react"
 import { ComingSoonPage } from "../components/coming-soon-page.js"
-import { ExportMenu } from "../components/export-menu.js"
 import { api } from "../lib/api.js"
 import { DELIVERY_ENABLED } from "../lib/feature-flags.js"
 
@@ -29,16 +28,25 @@ export const Route = createFileRoute("/_auth/analytics")({
 })
 
 function AnalyticsPage() {
-  return (
-    <ComingSoonPage
-      title="Analitik"
-      subtitle="Lihat performa siswa dan distribusi nilai per ujian."
-      icon={<BarChart3 size={24} className="text-text-tertiary" />}
-    />
-  )
+  if (!DELIVERY_ENABLED) {
+    return (
+      <ComingSoonPage
+        title="Analitik"
+        subtitle="Lihat performa siswa dan distribusi nilai per ujian."
+        icon={<BarChart3 size={24} className="text-text-tertiary" />}
+      />
+    )
+  }
+  return <AnalyticsPageImpl />
 }
 
-function _AnalyticsPageImpl() {
+const QUESTION_TYPE_LABELS: Record<ExamAnalyticsResponse["perQuestion"][number]["type"], string> = {
+  mcq_single: "Pilihan ganda",
+  mcq_multi: "Pilihan ganda kompleks",
+  true_false: "Benar/Salah"
+}
+
+function AnalyticsPageImpl() {
   const examId = Route.useSearch({
     select: (s) => s["examId"] as string | undefined
   })
@@ -47,7 +55,7 @@ function _AnalyticsPageImpl() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!DELIVERY_ENABLED || !examId) {
+    if (!examId) {
       setLoading(false)
       return
     }
@@ -64,16 +72,6 @@ function _AnalyticsPageImpl() {
       setError("Gagal memuat analitik")
     }
     setLoading(false)
-  }
-
-  if (!DELIVERY_ENABLED) {
-    return (
-      <EmptyState
-        title="Analitik belum tersedia"
-        description="Fitur analitik sedang dalam pengembangan."
-        className="py-16"
-      />
-    )
   }
 
   if (!examId) {
@@ -103,10 +101,10 @@ function _AnalyticsPageImpl() {
   if (analytics.participantCount === 0) {
     return (
       <div className="space-y-4">
-        <AnalyticsHeader examId={examId} title={analytics.examTitle} />
+        <AnalyticsHeader analytics={analytics} />
         <EmptyState
-          title="Belum ada peserta"
-          description="Analitik akan muncul setelah siswa menyelesaikan ujian pada sesi yang ditutup."
+          title="Belum ada nilai"
+          description="Analitik muncul setelah jawaban siswa dinilai dari halaman Ujian online."
           className="py-16"
         />
       </div>
@@ -115,7 +113,7 @@ function _AnalyticsPageImpl() {
 
   return (
     <div className="space-y-6">
-      <AnalyticsHeader examId={examId} title={analytics.examTitle} />
+      <AnalyticsHeader analytics={analytics} />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <StatCard label="Peserta" value={String(analytics.participantCount)} />
@@ -126,21 +124,11 @@ function _AnalyticsPageImpl() {
       <ScoreDistributionChart bands={analytics.scoreDistribution} />
 
       <PerQuestionTable analytics={analytics} />
-
-      <div className="pt-2">
-        <ExportMenu
-          triggerLabel="Unduh Rekap"
-          onExport={(format) => {
-            void api.exams.export(examId, format, "kunci")
-          }}
-          onPrint={() => window.print()}
-        />
-      </div>
     </div>
   )
 }
 
-function AnalyticsHeader({ examId, title }: { examId: string; title: string }) {
+function AnalyticsHeader({ analytics }: { analytics: ExamAnalyticsResponse }) {
   return (
     <div className="space-y-2">
       <Link
@@ -151,8 +139,8 @@ function AnalyticsHeader({ examId, title }: { examId: string; title: string }) {
         Riwayat
       </Link>
       <PageHeader
-        title={`Analitik · ${title}`}
-        subtitle={`Ujian ${examId}`}
+        title="Analitik"
+        subtitle={`${analytics.examTitle} · ${analytics.sessionCount} sesi`}
       >
         <BarChart3 className="h-5 w-5 text-primary-600" />
       </PageHeader>
@@ -216,7 +204,7 @@ function PerQuestionTable({ analytics }: { analytics: ExamAnalyticsResponse }) {
               <TableCell className="px-3 py-2 text-body-sm text-text-tertiary tabular-nums">
                 {q.number}
               </TableCell>
-              <TableCell className="py-2 text-body-sm text-text-secondary">{q.type}</TableCell>
+              <TableCell className="py-2 text-body-sm text-text-secondary">{QUESTION_TYPE_LABELS[q.type]}</TableCell>
               <TableCell className="py-2 text-center text-body-sm text-text-secondary tabular-nums">
                 {q.answeredCount}
               </TableCell>

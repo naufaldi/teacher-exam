@@ -2,6 +2,7 @@ import * as HttpApiBuilder from "@effect/platform/HttpApiBuilder"
 import { Effect, ManagedRuntime } from "effect"
 import { createBridgeServer } from "./api/bridge/create-bridge-server"
 import { adjustGenerateResponseStatus } from "./api/lib/generate-response"
+import { sanitizePublicSessionDecodeError } from "./api/lib/public-session-decode-error"
 import { attachRateLimitHeaders } from "./api/lib/rate-limit-response"
 import { refreshTrustedProxyHosts } from "./api/middleware/ip-rate-limit"
 import { setAuthEffectRunner } from "./api/services/auth-service"
@@ -67,7 +68,7 @@ async function main() {
         )
       )
       const withRateLimit = await attachRateLimitHeaders(response)
-      return adjustGenerateResponseStatus(request, withRateLimit)
+      return adjustGenerateResponseStatus(request, await sanitizePublicSessionDecodeError(request, withRateLimit))
     },
     disposeHttpApi: dispose,
     onListen: () => {

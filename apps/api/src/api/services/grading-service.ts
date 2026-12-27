@@ -78,6 +78,8 @@ type ResultRow = typeof sessionResults.$inferSelect
 
 const PASSING_THRESHOLD = 70
 
+export const RESULT_ROWS_PER_INSERT = 7
+
 function toIso(value: Date | string | null): string | null {
   if (value === null) return null
   return value instanceof Date ? value.toISOString() : String(value)
@@ -267,33 +269,33 @@ export const GradingServiceLive = Layer.effect(
         const gradedStudentIds = new Set(existingResults.map((r) => r.sessionStudentId))
         const ungradedStudents = submittedStudents.filter((s) => !gradedStudentIds.has(s.id))
 
-        for (const student of ungradedStudents) {
+        const resultValues = ungradedStudents.map((student) => {
           const answers = (student.answers ?? {}) as Record<string, unknown>
-          const perQuestion = questionsSorted.map((q) => {
-            const raw = answers[q.id]
-            return gradeQuestion(q, readAnswer(raw))
-          })
+          const perQuestion = questionsSorted.map((q) => gradeQuestion(q, readAnswer(answers[q.id])))
           const correctCount = perQuestion.filter((p) => p.isCorrect).length
-          const score = computeScore(correctCount, totalCount)
+          return {
+            id: crypto.randomUUID(),
+            sessionStudentId: student.id,
+            sessionId: session.id,
+            examId: exam.id,
+            studentName: student.studentName,
+            score: computeScore(correctCount, totalCount),
+            correctCount,
+            totalCount,
+            gradedStatus: "auto" as const,
+            answers: perQuestion,
+            gradedAt: now,
+            createdAt: now,
+            updatedAt: now
+          }
+        })
+
+        for (let start = 0; start < resultValues.length; start += RESULT_ROWS_PER_INSERT) {
           yield* runDb(
             db
               .insert(sessionResults)
-              .values({
-                id: crypto.randomUUID(),
-                sessionStudentId: student.id,
-                sessionId: session.id,
-                examId: exam.id,
-                studentName: student.studentName,
-                score,
-                correctCount,
-                totalCount,
-                gradedStatus: "auto",
-                answers: perQuestion,
-                gradedAt: now,
-                createdAt: now,
-                updatedAt: now
-              })
-              .onConflictDoNothing()
+              .values(resultValues.slice(start, start + RESULT_ROWS_PER_INSERT))
+              .onConflictDoNothing({ target: sessionResults.sessionStudentId })
           )
         }
 
@@ -323,7 +325,9 @@ export const GradingServiceLive = Layer.effect(
         const sessionRows = yield* runDb(
           db.select().from(examSessions).where(eq(examSessions.examId, exam.id))
         )
-        const latestSession = sessionRows[0]
+        const latestSession = [...sessionRows].sort((a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        )[0]
         if (!latestSession) {
           return {
             sessionId: "" as SessionResultsResponse["sessionId"],

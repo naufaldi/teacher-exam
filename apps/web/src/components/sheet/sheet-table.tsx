@@ -22,7 +22,7 @@ import {
   TooltipProvider,
   TooltipTrigger
 } from "@teacher-exam/ui"
-import { CheckSquare, Copy, Eye, Globe, Link2, Lock, MoreHorizontal, Pencil, Trash2 } from "lucide-react"
+import { CheckSquare, Copy, Eye, Globe, Link2, Lock, MonitorPlay, MoreHorizontal, Pencil, Trash2 } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { subjectMetaFor } from "../../lib/subjects.js"
 import {
@@ -112,6 +112,8 @@ function actionIcon(id: SheetActionId): ReactNode {
       return <Copy size={14} />
     case "correction":
       return <CheckSquare size={14} />
+    case "online-exam":
+      return <MonitorPlay size={14} />
     case "share":
       return <Link2 size={14} />
     case "delete":
@@ -173,6 +175,9 @@ function SheetTableRowView({
         break
       case "correction":
         handlers.onCorrection(row)
+        break
+      case "online-exam":
+        handlers.onOnlineExam(row)
         break
       case "share":
         if (handlers.onShare) {

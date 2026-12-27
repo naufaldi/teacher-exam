@@ -28,6 +28,7 @@ import { Route as AuthDashboardRouteImport } from './routes/_auth.dashboard'
 import { Route as AuthBankSoalRouteImport } from './routes/_auth.bank-soal'
 import { Route as AuthAnalyticsRouteImport } from './routes/_auth.analytics'
 import { Route as AuthAkunRouteImport } from './routes/_auth.akun'
+import { Route as AuthUjianOnlineExamIdRouteImport } from './routes/_auth.ujian-online.$examId'
 import { Route as AuthHelpNotasiMatematikaRouteImport } from './routes/_auth.help.notasi-matematika'
 import { Route as AuthCorrectionExamIdRouteImport } from './routes/_auth.correction.$examId'
 
@@ -125,6 +126,11 @@ const AuthAkunRoute = AuthAkunRouteImport.update({
   path: '/akun',
   getParentRoute: () => AuthRoute,
 } as any)
+const AuthUjianOnlineExamIdRoute = AuthUjianOnlineExamIdRouteImport.update({
+  id: '/ujian-online/$examId',
+  path: '/ujian-online/$examId',
+  getParentRoute: () => AuthRoute,
+} as any)
 const AuthHelpNotasiMatematikaRoute =
   AuthHelpNotasiMatematikaRouteImport.update({
     id: '/help/notasi-matematika',
@@ -158,6 +164,7 @@ export interface FileRoutesByFullPath {
   '/ujian/$code': typeof UjianCodeRoute
   '/correction/$examId': typeof AuthCorrectionExamIdRoute
   '/help/notasi-matematika': typeof AuthHelpNotasiMatematikaRoute
+  '/ujian-online/$examId': typeof AuthUjianOnlineExamIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -180,6 +187,7 @@ export interface FileRoutesByTo {
   '/ujian/$code': typeof UjianCodeRoute
   '/correction/$examId': typeof AuthCorrectionExamIdRoute
   '/help/notasi-matematika': typeof AuthHelpNotasiMatematikaRoute
+  '/ujian-online/$examId': typeof AuthUjianOnlineExamIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -204,6 +212,7 @@ export interface FileRoutesById {
   '/ujian/$code': typeof UjianCodeRoute
   '/_auth/correction/$examId': typeof AuthCorrectionExamIdRoute
   '/_auth/help/notasi-matematika': typeof AuthHelpNotasiMatematikaRoute
+  '/_auth/ujian-online/$examId': typeof AuthUjianOnlineExamIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -228,6 +237,7 @@ export interface FileRouteTypes {
     | '/ujian/$code'
     | '/correction/$examId'
     | '/help/notasi-matematika'
+    | '/ujian-online/$examId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -250,6 +260,7 @@ export interface FileRouteTypes {
     | '/ujian/$code'
     | '/correction/$examId'
     | '/help/notasi-matematika'
+    | '/ujian-online/$examId'
   id:
     | '__root__'
     | '/'
@@ -273,6 +284,7 @@ export interface FileRouteTypes {
     | '/ujian/$code'
     | '/_auth/correction/$examId'
     | '/_auth/help/notasi-matematika'
+    | '/_auth/ujian-online/$examId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -420,6 +432,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthAkunRouteImport
       parentRoute: typeof AuthRoute
     }
+    '/_auth/ujian-online/$examId': {
+      id: '/_auth/ujian-online/$examId'
+      path: '/ujian-online/$examId'
+      fullPath: '/ujian-online/$examId'
+      preLoaderRoute: typeof AuthUjianOnlineExamIdRouteImport
+      parentRoute: typeof AuthRoute
+    }
     '/_auth/help/notasi-matematika': {
       id: '/_auth/help/notasi-matematika'
       path: '/help/notasi-matematika'
@@ -452,6 +471,7 @@ interface AuthRouteChildren {
   AuthTemplatesRoute: typeof AuthTemplatesRoute
   AuthCorrectionExamIdRoute: typeof AuthCorrectionExamIdRoute
   AuthHelpNotasiMatematikaRoute: typeof AuthHelpNotasiMatematikaRoute
+  AuthUjianOnlineExamIdRoute: typeof AuthUjianOnlineExamIdRoute
 }
 
 const AuthRouteChildren: AuthRouteChildren = {
@@ -469,6 +489,7 @@ const AuthRouteChildren: AuthRouteChildren = {
   AuthTemplatesRoute: AuthTemplatesRoute,
   AuthCorrectionExamIdRoute: AuthCorrectionExamIdRoute,
   AuthHelpNotasiMatematikaRoute: AuthHelpNotasiMatematikaRoute,
+  AuthUjianOnlineExamIdRoute: AuthUjianOnlineExamIdRoute,
 }
 
 const AuthRouteWithChildren = AuthRoute._addFileChildren(AuthRouteChildren)

@@ -9,6 +9,7 @@ import {
   CheckSquare,
   Copy,
   FolderOpen,
+  MonitorPlay,
   Pencil,
   PrinterIcon,
   Sparkles
@@ -461,6 +462,20 @@ function DashboardPage() {
                             <CheckSquare size={13} />
                             Koreksi
                           </Button>
+                          {DELIVERY_ENABLED && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() =>
+                                void navigate({
+                                  to: "/ujian-online/$examId",
+                                  params: { examId: lastExam.id }
+                                })}
+                            >
+                              <MonitorPlay size={13} />
+                              Ujian online
+                            </Button>
+                          )}
                           {DELIVERY_ENABLED && (
                             <Button
                               variant="secondary"

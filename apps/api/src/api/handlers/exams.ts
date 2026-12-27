@@ -6,7 +6,7 @@ import type { ExamShareResponse, ExamWithQuestions } from "@teacher-exam/shared"
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
 import { Effect, Schema } from "effect"
 import { buildExamUpdateData, mapDuplicatedQuestionRows } from "../../lib/exams-mutations"
-import { fetchExamWithQuestions, toExam } from "../../lib/exams-query"
+import { examHasActiveSession, fetchExamWithQuestions, toExam } from "../../lib/exams-query"
 import { getGenerateStreamResponse } from "../../lib/generation-job-service"
 import { buildPembahasanPrompt } from "../../lib/pembahasan-prompt"
 import { rowToQuestion } from "../../lib/question-mapper"
@@ -80,7 +80,7 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
           examRow.status === "final" &&
           examRow.bankedAt !== null
 
-        if (!isOwner && !isPublicBankSheet) {
+        if (!isOwner && (!isPublicBankSheet || (yield* examHasActiveSession(examRow.id)))) {
           return yield* Effect.fail(
             new ApiNotFound({ error: "Exam not found", code: "NOT_FOUND" })
           )

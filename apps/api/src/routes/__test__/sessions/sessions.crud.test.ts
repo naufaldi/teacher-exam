@@ -70,7 +70,8 @@ describe("POST /api/exams/:id/sessions (teacher)", () => {
     let selectCount = 0
     ;(db.select as Mock).mockImplementation(() => {
       selectCount++
-      return makeChain(selectCount === 1 ? [exam] : [])
+      if (selectCount === 1) return makeChain([exam])
+      return makeChain(selectCount === 2 ? [{ id: "cls-1", userId: "test-user-id", name: "5A" }] : [])
     })
     ;(db.insert as Mock).mockReturnValue({
       values: vi.fn(() => ({

@@ -21,6 +21,7 @@ import { ResultsLive } from "./api/handlers/results"
 import { PublicSessionsLive, SessionsLive } from "./api/handlers/sessions"
 import { TemplatesLive } from "./api/handlers/templates"
 import { adjustGenerateResponseStatus } from "./api/lib/generate-response"
+import { sanitizePublicSessionDecodeError } from "./api/lib/public-session-decode-error"
 import { setRateLimitD1 } from "./api/lib/rate-limit-core"
 import { attachRateLimitHeaders } from "./api/lib/rate-limit-response"
 import { AuthorizationLive } from "./api/middleware/auth"
@@ -151,7 +152,7 @@ async function bootWorker(env: WorkerBindings): Promise<WorkerRuntime> {
         )
       )
       const withRateLimit = await attachRateLimitHeaders(response)
-      return adjustGenerateResponseStatus(request, withRateLimit)
+      return adjustGenerateResponseStatus(request, await sanitizePublicSessionDecodeError(request, withRateLimit))
     },
     runJobs: async () => {
       const aiService = createDefaultAiService()

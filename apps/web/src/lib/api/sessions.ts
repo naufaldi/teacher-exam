@@ -1,23 +1,53 @@
 import type {
+  CreateSessionInput,
+  ExamSession,
   SaveSessionAnswersInput,
   SaveSessionAnswersResponse,
   SessionAttempt,
   SessionDetailResponse,
+  SessionMonitorResponse,
   StartSessionInput,
   SubmitSessionInput,
-  SubmitSessionResponse
+  SubmitSessionResponse,
+  TeacherSessionListResponse,
+  TeacherSessionSummary
 } from "@teacher-exam/shared"
 import {
+  ExamSessionSchema,
   SaveSessionAnswersResponseSchema,
   SessionAttemptSchema,
   SessionDetailResponseSchema,
-  SubmitSessionResponseSchema
+  SessionMonitorResponseSchema,
+  SubmitSessionResponseSchema,
+  TeacherSessionListResponseSchema,
+  TeacherSessionSummarySchema
 } from "@teacher-exam/shared"
-import { Either } from "effect"
+import { Either, type Schema } from "effect"
 import type { ApiClientFailure } from "../api-errors.js"
 import { apiFetchEither, decodeEither } from "./core.js"
 
+async function fetchDecoded<A, I>(
+  schema: Schema.Schema<A, I>,
+  path: string,
+  init?: RequestInit
+): Promise<Either.Either<A, ApiClientFailure>> {
+  const raw = await apiFetchEither<unknown>(path, init)
+  if (Either.isLeft(raw)) return raw as Either.Either<A, ApiClientFailure>
+  return decodeEither(schema, raw.right)
+}
+
 export const sessionsApi = {
+  create: (examId: string, input: CreateSessionInput): Promise<Either.Either<ExamSession, ApiClientFailure>> =>
+    fetchDecoded(ExamSessionSchema, `/exams/${examId}/sessions`, {
+      method: "POST",
+      body: JSON.stringify(input)
+    }),
+  listByExam: (examId: string): Promise<Either.Either<TeacherSessionListResponse, ApiClientFailure>> =>
+    fetchDecoded(TeacherSessionListResponseSchema, `/exams/${examId}/sessions`),
+  monitor: (sessionId: string): Promise<Either.Either<SessionMonitorResponse, ApiClientFailure>> =>
+    fetchDecoded(SessionMonitorResponseSchema, `/sessions/${sessionId}/monitor`),
+  close: (sessionId: string): Promise<Either.Either<TeacherSessionSummary, ApiClientFailure>> =>
+    fetchDecoded(TeacherSessionSummarySchema, `/sessions/${sessionId}/close`, { method: "POST" }),
   public: {
     get: async (
       code: string

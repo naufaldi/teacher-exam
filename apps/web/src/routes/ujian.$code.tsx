@@ -103,6 +103,8 @@ function UjianTakeExamPage() {
   const answersRef = useRef<AnswerByQuestion>({})
   answersRef.current = answers
 
+  const [detailTick, setDetailTick] = useState(0)
+
   useEffect(() => {
     let cancelled = false
     api.sessions.public.get(code).then((result) => {
@@ -116,7 +118,20 @@ function UjianTakeExamPage() {
     return () => {
       cancelled = true
     }
-  }, [code])
+  }, [code, detailTick])
+
+  const opensAtMs = detail === null ? null : Date.parse(detail.opensAt)
+  const awaitingQuestions = detail !== null && detail.questions.length === 0
+  useEffect(() => {
+    if (opensAtMs === null || !awaitingQuestions) return
+    const untilOpen = opensAtMs - Date.now()
+    const delay = untilOpen > 0 ? untilOpen + 250 : 5_000
+    const id = window.setTimeout(() => {
+      setNowMs(Date.now())
+      setDetailTick((tick) => tick + 1)
+    }, delay)
+    return () => window.clearTimeout(id)
+  }, [opensAtMs, awaitingQuestions, detailTick])
 
   const adoptAttempt = useCallback((next: SessionAttempt) => {
     storeToken(code, next.token)
@@ -331,7 +346,7 @@ function UjianTakeExamPage() {
   if (!attempt && notOpenYet) {
     return (
       <NoticeCard title="Ujian belum dibuka">
-        <p className="text-body-sm text-text-secondary">{detail.title}</p>
+        <p className="text-body-sm text-text-secondary">{examHeading(detail)}</p>
         <p className="text-body-sm text-text-secondary">Dibuka {formatClock(detail.opensAt)}.</p>
       </NoticeCard>
     )
@@ -342,7 +357,7 @@ function UjianTakeExamPage() {
       <div className="min-h-screen bg-bg-app flex items-center justify-center px-6">
         <Card className="max-w-md w-full p-6 space-y-4">
           <div>
-            <h1 className="text-h2 font-semibold text-text-primary">{detail.title}</h1>
+            <h1 className="text-h2 font-semibold text-text-primary">{examHeading(detail)}</h1>
             <p className="text-body-sm text-text-secondary">
               Durasi {detail.durationMinutes ?? "-"} menit · {detail.questions.length} soal
             </p>
@@ -358,7 +373,11 @@ function UjianTakeExamPage() {
             />
           </label>
           {error ? <p className="text-body-sm text-primary-600">{error}</p> : null}
-          <Button className="w-full" disabled={name.trim().length === 0} onClick={handleStart}>
+          <Button
+            className="w-full"
+            disabled={name.trim().length === 0 || detail.questions.length === 0}
+            onClick={handleStart}
+          >
             Mulai
           </Button>
         </Card>
@@ -373,7 +392,7 @@ function UjianTakeExamPage() {
     <div className="min-h-screen bg-bg-app">
       <main className="max-w-2xl mx-auto px-6 py-8 space-y-6">
         <div className="flex items-start justify-between gap-4">
-          <h1 className="text-h3 font-semibold text-text-primary min-w-0">{detail.title}</h1>
+          <h1 className="text-h3 font-semibold text-text-primary min-w-0">{examHeading(detail)}</h1>
           <div className="shrink-0 text-right">
             <span className="block text-body-sm font-mono tabular-nums text-text-secondary">
               {secondsLeft !== null ? formatTime(secondsLeft) : "--:--"}
@@ -412,6 +431,21 @@ function UjianTakeExamPage() {
   )
 }
 
+const OPTION_ROW_CLASS = [
+  "flex min-h-11 cursor-pointer items-start gap-3 rounded-sm border border-border-ui bg-bg-surface px-3 py-2.5",
+  "transition-colors duration-[120ms] hover:bg-kertas-50",
+  "has-[:checked]:border-primary-600 has-[:checked]:bg-primary-50",
+  "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary-600/40"
+].join(" ")
+
+const TRUE_FALSE_CLASS = OPTION_ROW_CLASS.replace("items-start", "items-center")
+
+const CHOICE_INPUT_CLASS = "mt-0.5 h-5 w-5 shrink-0 accent-primary-600"
+
+function examHeading(detail: SessionDetailResponse): string {
+  return `${detail.subject} · Kelas ${detail.grade}`
+}
+
 function formatTime(seconds: number): string {
   const m = Math.floor(seconds / 60)
   const s = seconds % 60
@@ -441,8 +475,9 @@ function QuestionCard({
         Match.tag("mcq_single", (q) => (
           <div className="space-y-2">
             {(["a", "b", "c", "d"] as const).map((key) => (
-              <label key={key} className="flex items-start gap-2">
+              <label key={key} className={OPTION_ROW_CLASS}>
                 <input
+                  className={CHOICE_INPUT_CLASS}
                   type="radio"
                   name={q.id}
                   checked={answer?._tag === "mcq_single" && answer.answer === key}
@@ -460,8 +495,9 @@ function QuestionCard({
             {(["a", "b", "c", "d"] as const).map((key) => {
               const selected = answer?._tag === "mcq_multi" && answer.answers.includes(key)
               return (
-                <label key={key} className="flex items-start gap-2">
+                <label key={key} className={OPTION_ROW_CLASS}>
                   <input
+                    className={CHOICE_INPUT_CLASS}
                     type="checkbox"
                     checked={selected}
                     onChange={() => {
@@ -489,9 +525,10 @@ function QuestionCard({
                   <p className="text-body text-text-primary">
                     <MathText text={statement.text} />
                   </p>
-                  <div className="flex gap-3">
-                    <label className="flex items-center gap-1">
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className={TRUE_FALSE_CLASS}>
                       <input
+                        className={CHOICE_INPUT_CLASS}
                         type="radio"
                         name={`${q.id}-${i}`}
                         checked={currentArr[i] === true}
@@ -503,8 +540,9 @@ function QuestionCard({
                       />
                       <span className="text-body-sm text-text-secondary">Benar</span>
                     </label>
-                    <label className="flex items-center gap-1">
+                    <label className={TRUE_FALSE_CLASS}>
                       <input
+                        className={CHOICE_INPUT_CLASS}
                         type="radio"
                         name={`${q.id}-${i}`}
                         checked={currentArr[i] === false}

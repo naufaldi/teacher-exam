@@ -252,7 +252,7 @@ describe("time-up attempts are graded from the last autosave", () => {
     })
     expect(res.status).toBe(200)
     expect(((await res.json()) as Record<string, unknown>)["gradedCount"]).toBe(1)
-    expect(values).toHaveBeenCalledWith(expect.objectContaining({ sessionStudentId: "ss-1", score: 100 }))
+    expect(values).toHaveBeenCalledWith([expect.objectContaining({ sessionStudentId: "ss-1", score: 100 })])
   })
 
   it("grades an unsubmitted attempt from its last autosave once the teacher closes the session", async () => {
@@ -273,7 +273,7 @@ describe("time-up attempts are graded from the last autosave", () => {
       method: "POST"
     })
     expect(res.status).toBe(200)
-    expect(values).toHaveBeenCalledWith(expect.objectContaining({ sessionStudentId: "ss-1", score: 100 }))
+    expect(values).toHaveBeenCalledWith([expect.objectContaining({ sessionStudentId: "ss-1", score: 100 })])
   })
 
   it("does not grade an attempt that is still in progress", async () => {

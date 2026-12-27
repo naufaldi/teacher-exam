@@ -1,9 +1,14 @@
 import Database from "better-sqlite3"
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import { describe, expect, test } from "vitest"
 import { importLegacyExport } from "../import-legacy-export.js"
+
+const shippedMigrationCount = (JSON.parse(
+  readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../migrations/meta/_journal.json"), "utf8")
+) as { entries: Array<unknown> }).entries.length
 
 const tables = [
   "account",
@@ -175,7 +180,7 @@ describe("importLegacyExport", () => {
     expect(question.exam_id).toBe(examRow.id)
     expect(JSON.parse(question.payload)).toEqual({ kind: "mcq", options: ["3/4", "2/6"], note: "line\nbreak" })
     expect(db.prepare("SELECT hits FROM rate_limit_counters").get()).toEqual({ hits: "{\"login\":[1,2]}" })
-    expect(db.prepare("SELECT count(*) AS n FROM __drizzle_migrations").get()).toEqual({ n: 1 })
+    expect(db.prepare("SELECT count(*) AS n FROM __drizzle_migrations").get()).toEqual({ n: shippedMigrationCount })
     db.close()
   })
 

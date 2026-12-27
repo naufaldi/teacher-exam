@@ -30,6 +30,9 @@ function useSheetTableHandlers(handlers: {
     onCorrection: (row) => {
       void navigate({ to: "/correction/$examId", params: { examId: row.id } })
     },
+    onOnlineExam: (row) => {
+      void navigate({ to: "/ujian-online/$examId", params: { examId: row.id } })
+    },
     ...(handlers.onShare ? { onShare: handlers.onShare } : {}),
     ...(handlers.onUseSheet ? { onUseSheet: handlers.onUseSheet } : {}),
     ...(handlers.onTogglePublic ? { onTogglePublic: handlers.onTogglePublic } : {})
