@@ -8,13 +8,15 @@
     ".": "./src/index.ts",
     "./schema": "./src/schema/index.ts",
     "./sqlite-path": "./src/sqlite-path.ts",
-    "./apply-sqlite-migrations": "./src/apply-sqlite-migrations.ts"
+    "./apply-sqlite-migrations": "./src/apply-sqlite-migrations.ts",
+    "./import-legacy-export": "./src/import-legacy-export.ts"
   },
   "scripts": {
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --import tsx/esm src/migrate-cli.ts",
     "db:studio": "drizzle-kit studio",
-    "test": "vitest run"
+    "test": "vitest run",
+    "db:import-legacy": "node --import tsx/esm src/legacy-import-cli.ts"
   },
   "dependencies": {
     "better-sqlite3": "^13.2.0",

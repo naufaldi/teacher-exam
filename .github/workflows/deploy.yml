@@ -1,8 +1,18 @@
 name: Build and Deploy
 
+# Deploys only on a manual run from main. Merging to main runs CI alone, so a merge can never
+# replace production containers or touch production data. See docs/ops/SQLITE-CUTOVER.md.
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type deploy to build and roll out this main commit to the VPS
+        required: true
+        type: string
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -14,10 +24,18 @@ env:
   WEB_IMAGE: ghcr.io/${{ github.repository }}/teacher-exam-web
 
 jobs:
+  guard:
+    if: ${{ inputs.confirm == 'deploy' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Manual deploy of ${{ github.sha }} confirmed by ${{ github.actor }}"
+
   quality:
+    needs: [guard]
     uses: ./.github/workflows/ci.yml
 
   commit-hash:
+    needs: [guard]
     runs-on: ubuntu-latest
     outputs:
       commit_hash: ${{ steps.get_commit.outputs.commit_hash }}
@@ -129,12 +147,20 @@ jobs:
             mv .env.production.tmp .env.production
             echo "GITHUB_REPOSITORY=${{ github.repository }}" >> .env.production
 
-            # Run DB migration with the new image (do not persist IMAGE_TAG until success)
+            # Migrate the SQLite file on the sqlite_data volume with the new image. The migrate
+            # service refuses to create a missing database (SQLITE_REQUIRE_EXISTING), so a deploy
+            # before the legacy import stops here. Pending migrations back the file up first.
+            # No pipe: the exit status of docker compose itself decides whether the deploy goes on.
             echo "Running database migration..."
             IMAGE_TAG="${{ needs.commit-hash.outputs.commit_hash }}" \
             GITHUB_REPOSITORY="${{ github.repository }}" \
             docker compose -f docker-compose.prod.yml --env-file .env.production \
-              --profile migrate run --rm migrate 2>&1 | tee /tmp/migrate.log
+              --profile migrate run --rm migrate > /tmp/teacher-exam-migrate.log 2>&1 || {
+                cat /tmp/teacher-exam-migrate.log
+                echo "Migration failed: containers and IMAGE_TAG are unchanged." >&2
+                exit 1
+              }
+            cat /tmp/teacher-exam-migrate.log
 
             # Remember the tag that is still serving, then persist the new tag.
             grep '^IMAGE_TAG=' .env.production | head -n 1 | cut -d= -f2- | tr -d '[:space:]' > .deploy-previous-tag || true

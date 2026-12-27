@@ -11,7 +11,7 @@ pnpm 10.34.10 + Turborepo monorepo. Node >= 22.19 required.
 | `apps/api` | Effect HttpApi server, Effect-TS service layers, better-auth (Google OAuth), `@effect/sql-drizzle` |
 | `apps/web` | React 19 + Vite 8 + TanStack Router (file-based) + Tailwind CSS v4 |
 | `packages/shared` | Effect Schema validation contracts — single source of truth for API types |
-| `packages/db` | Drizzle ORM PostgreSQL schemas + migrations |
+| `packages/db` | Drizzle ORM SQLite schemas + migrations, legacy Postgres import (`db:import-legacy`) |
 | `packages/ui` | Radix UI + CVA + tailwind-merge component library |
 
 ## Commands
@@ -262,14 +262,12 @@ Full operational reference (architecture decisions, deploy commands, bug history
 - **Vite bake:** `VITE_API_URL` is baked into the JS bundle at Docker build time. Domain changes require `--build web`.
 - **Auth redirect:** `callbackURL` in `signIn.social()` must be an **absolute URL** (`window.location.origin + '/dashboard'`), not relative — or better-auth resolves it against the API host.
 - Compose file: `docker-compose.prod.yml`. Env file: `.env.production` (on VPS, not in repo).
+- **Database:** SQLite at `/data/teacher-exam.sqlite` on the `sqlite_data` volume. Compose pins that path for `api` and `migrate` and sets `SQLITE_REQUIRE_EXISTING=true`, so a missing file fails startup and the API never creates an empty production DB. The legacy Postgres `db` service and `db_data` volume are kept under the `legacy` profile, which only the one-time import and rollback use. Cutover, rollback and backups: **`docs/ops/SQLITE-CUTOVER.md`**. Never run `down -v`, `volume rm` or `--remove-orphans`.
+- `SQLITE_REQUIRE_EXISTING` (`true`/unset): when `true`, migrate and API startup refuse a missing SQLite file. Production only; leave it unset locally and in CI.
 
 ### Update flow
 
-```bash
-# After git push to main:
-ssh vps-faldi 'cd ~/projects/teacher-exam && git pull && \
-  docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build'
-```
+Merging to `main` runs CI only. To deploy, run **Actions → Build and Deploy → Run workflow** on `main` and type `deploy`. The workflow builds both images, migrates the SQLite file (taking a backup first when migrations are pending), and stops before switching if the migration fails. Before the one-time SQLite cutover is done on the VPS, a deploy stops at migrate by design.
 
 ---
 

@@ -2,6 +2,8 @@ services:
   db:
     image: postgres:16-alpine
     restart: always
+    profiles:
+      - legacy
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -18,16 +20,31 @@ services:
 
   migrate:
     image: ghcr.io/${GITHUB_REPOSITORY}/teacher-exam-api:${IMAGE_TAG:-latest}
-    command: ["pnpm", "--filter", "@teacher-exam/db", "db:migrate"]
+    # node directly, not pnpm: corepack would download pnpm at run time as USER node.
+    working_dir: /app/packages/db
+    command: ["node", "--import", "tsx/esm", "src/migrate-cli.ts"]
     environment:
-      DATABASE_URL: ${DATABASE_URL}
-    networks:
-      - teacher-exam-private
-    depends_on:
-      db:
-        condition: service_healthy
+      DATABASE_URL: file:/data/teacher-exam.sqlite
+      SQLITE_REQUIRE_EXISTING: "true"
+    volumes:
+      - sqlite_data:/data
+    network_mode: none
     profiles:
       - migrate
+
+  legacy-import:
+    image: ghcr.io/${GITHUB_REPOSITORY}/teacher-exam-api:${IMAGE_TAG:-latest}
+    # Reads the export on stdin (run -T ... < legacy-export.jsonl), so the 600-mode file never needs
+    # to be readable by the container user.
+    working_dir: /app/packages/db
+    command: ["node", "--import", "tsx/esm", "src/legacy-import-cli.ts", "/dev/stdin"]
+    environment:
+      DATABASE_URL: file:/data/teacher-exam.sqlite
+    volumes:
+      - sqlite_data:/data
+    network_mode: none
+    profiles:
+      - legacy
 
   api:
     image: ghcr.io/${GITHUB_REPOSITORY}/teacher-exam-api:${IMAGE_TAG:-latest}
@@ -38,7 +55,8 @@ services:
       NODE_ENV: production
       TRUSTED_PROXY_HOSTS: ${TRUSTED_PROXY_HOSTS:-edge-proxy-caddy}
       TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
-      DATABASE_URL: ${DATABASE_URL}
+      DATABASE_URL: file:/data/teacher-exam.sqlite
+      SQLITE_REQUIRE_EXISTING: "true"
       SESSION_SECRET: ${SESSION_SECRET}
       APP_URL: https://${DOMAIN}
       BETTER_AUTH_URL: https://${API_DOMAIN}
@@ -59,6 +77,8 @@ services:
       R2_BUCKET_NAME: ${R2_BUCKET_NAME}
       API_PORT: 3001
       SENTRY_DSN: ${SENTRY_DSN:-}
+    volumes:
+      - sqlite_data:/data
     networks:
       - edge
       - teacher-exam-private
@@ -74,9 +94,6 @@ services:
       caddy.header.X-Content-Type-Options: nosniff
       caddy.header.X-Frame-Options: DENY
       caddy.header.Referrer-Policy: strict-origin-when-cross-origin
-    depends_on:
-      db:
-        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
       interval: 30s
@@ -109,6 +126,7 @@ services:
 
 volumes:
   db_data: {}
+  sqlite_data: {}
 
 networks:
   edge:
