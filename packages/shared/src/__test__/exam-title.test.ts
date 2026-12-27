@@ -86,12 +86,16 @@ describe("formatExamTitle", () => {
 
 describe("displayExamTitle", () => {
   it("rewrites a stored exam type code in an older title", () => {
-    expect(displayExamTitle("Bahasa Indonesia / Kelas 5 / formatif")).toBe("Bahasa Indonesia / Kelas 5 / Ulangan Harian")
+    expect(displayExamTitle("Bahasa Indonesia / Kelas 5 / formatif")).toBe(
+      "Bahasa Indonesia / Kelas 5 / Ulangan Harian"
+    )
     expect(displayExamTitle("Matematika / Kelas 6 / sas / 1 Jun 2026")).toBe("Matematika / Kelas 6 / UAS / 1 Jun 2026")
   })
 
   it("leaves titles a teacher wrote untouched", () => {
     expect(displayExamTitle("Latihan pecahan formatif kelas 5")).toBe("Latihan pecahan formatif kelas 5")
-    expect(displayExamTitle("Bahasa Indonesia / Kelas 5 / Ulangan Harian")).toBe("Bahasa Indonesia / Kelas 5 / Ulangan Harian")
+    expect(displayExamTitle("Bahasa Indonesia / Kelas 5 / Ulangan Harian")).toBe(
+      "Bahasa Indonesia / Kelas 5 / Ulangan Harian"
+    )
   })
 })

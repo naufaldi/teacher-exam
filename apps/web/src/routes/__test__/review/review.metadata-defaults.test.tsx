@@ -1,8 +1,8 @@
 import { screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
-import { api } from "../../../lib/api.js"
 import { mockApiSpyResolvedValue } from "../../../lib/api-test-utils.js"
+import { api } from "../../../lib/api.js"
 import { examDraftStore } from "../../../lib/exam-draft-store.js"
 import { makeExamWithCompleteMetadata } from "./fixtures.js"
 import {

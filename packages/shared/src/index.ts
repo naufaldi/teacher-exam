@@ -1,3 +1,4 @@
+export * from "./academic-period.js"
 export {
   checkClockDrawing,
   checkFigureAnswer,
@@ -7,7 +8,6 @@ export {
   renderFigureSvg
 } from "./diagram.js"
 export type { DiagramQuestion, FigureCheck, TopicDiagramKind } from "./diagram.js"
-export * from "./academic-period.js"
 export * from "./exam-date.js"
 export * from "./exam-school.js"
 export * from "./exam-title.js"
