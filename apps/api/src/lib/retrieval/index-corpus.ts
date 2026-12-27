@@ -1,9 +1,11 @@
+import type { SqlClient } from "@effect/sql/SqlClient"
 import { documentChunks } from "@teacher-exam/db"
 import type { CurriculumSourceManifestItem, ExamSubject } from "@teacher-exam/shared"
 import { and, eq, inArray } from "drizzle-orm"
 import { Effect } from "effect"
 import type { ApiDatabaseError } from "../../api/errors/http.js"
 import { runDb } from "../../api/lib/db-effect.js"
+import { batches, writeBatch } from "../../api/lib/write-batch"
 import { DbClient } from "../../api/services/db.js"
 import { babsToRewrite, type IndexedBab, indexMarkdownBabs, removedBabNumbers } from "../../curriculum/bab-index.js"
 import { formatBabLabel } from "../../curriculum/parse-bab.js"
@@ -106,7 +108,7 @@ export function indexCorpusSubjectGrade(
   subject: ExamSubject,
   grade: number,
   markdown: string
-): Effect.Effect<CorpusIndexResult, ApiDatabaseError, DbClient> {
+): Effect.Effect<CorpusIndexResult, ApiDatabaseError, DbClient | SqlClient> {
   return Effect.gen(function*() {
     const db = yield* DbClient
     const docId = corpusDocId(subject, grade)
@@ -131,26 +133,13 @@ export function indexCorpusSubjectGrade(
     const ids = legacy
       ? stored.map((row) => row.id)
       : stored.filter((row) => staleBabNumbers.has(row.babNumber)).map((row) => row.id)
-    if (ids.length > 0) {
-      yield* runDb(db.delete(documentChunks).where(inArray(documentChunks.id, [...ids])))
-    }
-
     const rows = rewrite.flatMap((bab) => buildBabChunkRows(subject, grade, bab))
-    if (rows.length === 0) {
-      return { indexed: true, chunkCount: 0 }
-    }
-
-    yield* runDb(
-      db.insert(documentChunks).values(
-        rows.map((row) => ({
-          docId: row.docId,
-          source: row.source,
-          content: row.content,
-          metadata: row.metadata,
-          embedding: [...row.embedding]
-        }))
+    yield* writeBatch([
+      ...batches(db, ids, 1).map((batch) => db.delete(documentChunks).where(inArray(documentChunks.id, batch))),
+      ...batches(db, rows, 6).map((batch) =>
+        db.insert(documentChunks).values(batch.map((row) => ({ ...row, embedding: [...row.embedding] })))
       )
-    )
+    ])
     return { indexed: true, chunkCount: rows.length }
   })
 }

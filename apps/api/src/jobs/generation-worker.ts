@@ -1,7 +1,7 @@
 import type { SqlClient } from "@effect/sql/SqlClient"
 import { generationJobs } from "@teacher-exam/db"
 import type { GenerateExamInput } from "@teacher-exam/shared"
-import { eq } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { Effect } from "effect"
 import type { ApiDatabaseError } from "../api/errors/http"
 import { runDb } from "../api/lib/db-effect"
@@ -13,7 +13,6 @@ import {
   DEFAULT_STALE_RUNNING_JOB_MS,
   failGenerationJob,
   listQueuedGenerationJobs,
-  markGenerationJobRunning,
   reclaimStaleRunningJobs
 } from "../lib/generation-job-service"
 import type { AiService } from "../services/AiService"
@@ -25,25 +24,30 @@ export function runGenerationJobById(
   examId: string,
   aiService: AiService
 ): Effect.Effect<
-  GenerateExamResult,
+  GenerateExamResult | null,
   ApiDatabaseError,
   DbClient | SqlClient | CurriculumService | ObjectStorage
 > {
   return Effect.gen(function*() {
     const db = yield* DbClient
+    const lease = { jobId, startedAt: new Date() }
     const jobRows = yield* runDb(
-      db.select().from(generationJobs).where(eq(generationJobs.id, jobId)).limit(1)
+      db.update(generationJobs).set({ status: "running", startedAt: lease.startedAt })
+        .where(
+          and(eq(generationJobs.id, jobId), eq(generationJobs.examId, examId), eq(generationJobs.status, "queued"))
+        )
+        .returning()
     )
     const job = jobRows[0]
-    const stored = job?.inputJson as StoredJobInput | null | undefined
-    if (!job || !stored?.userId) {
-      yield* failGenerationJob(jobId, "Job input missing", 0)
+    if (!job) return null
+    const stored = job.inputJson as StoredJobInput | null | undefined
+    if (!stored?.userId) {
+      yield* failGenerationJob(lease, "Job input missing", 0)
       return { _tag: "database_error", message: "Job input missing" } as const
     }
 
-    yield* markGenerationJobRunning(jobId)
     const { userId, ...input } = stored
-    const result = yield* executeGenerateExam(userId, input, aiService, { examId, jobId }).pipe(
+    const result = yield* executeGenerateExam(userId, input, aiService, { examId, lease }).pipe(
       Effect.catchTag(
         "AiGenerationError",
         (err) => Effect.succeed({ _tag: "ai_error" as const, message: String(err.cause) })
@@ -59,11 +63,13 @@ export function runGenerationJobById(
     }
 
     if (result._tag === "ai_error") {
-      yield* failGenerationJob(jobId, result.message, 0)
-    } else if (result._tag === "validation_error" || result._tag === "insufficient_materi") {
-      yield* failGenerationJob(jobId, result.details, 0)
+      yield* failGenerationJob(lease, result.message, 0)
+    } else if (
+      result._tag === "validation_error" || result._tag === "conflict_error" || result._tag === "insufficient_materi"
+    ) {
+      yield* failGenerationJob(lease, result.details, 0)
     } else if (result._tag === "database_error") {
-      yield* failGenerationJob(jobId, result.message, 0)
+      yield* failGenerationJob(lease, result.message, 0)
     }
 
     return result
@@ -80,10 +86,10 @@ export function processQueuedGenerationJobs(
     let processed = 0
 
     for (const item of queued) {
-      yield* runGenerationJobById(item.id, item.examId, aiService).pipe(
-        Effect.catchAll(() => Effect.void)
+      const result = yield* runGenerationJobById(item.id, item.examId, aiService).pipe(
+        Effect.catchAll(() => Effect.succeed(null))
       )
-      processed += 1
+      if (result) processed += 1
     }
     return processed
   })

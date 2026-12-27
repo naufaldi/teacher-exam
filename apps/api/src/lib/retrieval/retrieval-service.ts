@@ -21,7 +21,7 @@ export interface RetrievalContext {
 export function ensureCorpusIndexed(
   subject: string,
   grade: number
-): Effect.Effect<void, ApiDatabaseError | CurriculumReadError, DbClient | CurriculumService> {
+): Effect.Effect<void, ApiDatabaseError | CurriculumReadError, DbClient | SqlClient | CurriculumService> {
   return Effect.gen(function*() {
     const curriculum = yield* CurriculumService
     const markdown = yield* curriculum.getText(subject as ExamSubject, grade)

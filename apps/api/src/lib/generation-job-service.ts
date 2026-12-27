@@ -47,68 +47,29 @@ export function createGenerationJob(
   })
 }
 
-export function markGenerationJobRunning(
-  jobId: string
-): Effect.Effect<void, ApiDatabaseError, DbClient> {
-  return Effect.gen(function*() {
-    const db = yield* DbClient
-    yield* runDb(
-      db
-        .update(generationJobs)
-        .set({ status: "running", startedAt: new Date() })
-        .where(eq(generationJobs.id, jobId))
-    )
-  })
+export interface GenerationLease {
+  readonly jobId: string
+  readonly startedAt: Date
 }
 
-export function updateGenerationJobProgress(
-  jobId: string,
-  questionsDone: number
-): Effect.Effect<void, ApiDatabaseError, DbClient> {
-  return Effect.gen(function*() {
-    const db = yield* DbClient
-    yield* runDb(
-      db.update(generationJobs).set({ questionsDone }).where(eq(generationJobs.id, jobId))
-    )
-  })
-}
-
-export function completeGenerationJob(
-  jobId: string,
-  questionsDone: number
-): Effect.Effect<void, ApiDatabaseError, DbClient> {
-  return Effect.gen(function*() {
-    const db = yield* DbClient
-    yield* runDb(
-      db
-        .update(generationJobs)
-        .set({
-          status: "completed",
-          questionsDone,
-          finishedAt: new Date()
-        })
-        .where(eq(generationJobs.id, jobId))
-    )
-  })
+export function ownsGenerationJob({ jobId, startedAt }: GenerationLease) {
+  return and(
+    eq(generationJobs.id, jobId),
+    eq(generationJobs.status, "running"),
+    eq(generationJobs.startedAt, startedAt)
+  )
 }
 
 export function failGenerationJob(
-  jobId: string,
+  lease: GenerationLease,
   error: string,
   questionsDone: number
 ): Effect.Effect<void, ApiDatabaseError, DbClient> {
   return Effect.gen(function*() {
     const db = yield* DbClient
     yield* runDb(
-      db
-        .update(generationJobs)
-        .set({
-          status: "failed",
-          error,
-          questionsDone,
-          finishedAt: new Date()
-        })
-        .where(eq(generationJobs.id, jobId))
+      db.update(generationJobs).set({ status: "failed", error, questionsDone, finishedAt: new Date() })
+        .where(ownsGenerationJob(lease))
     )
   })
 }
@@ -171,10 +132,12 @@ export function reclaimStaleRunningJobs(
 
     let reclaimed = 0
     for (const job of rows) {
+      if (!job.startedAt) continue
+      const lease = { jobId: job.id, startedAt: job.startedAt }
       const inputJson = (job.inputJson ?? {}) as Record<string, unknown>
       const reclaimCount = readReclaimCount(inputJson)
       if (reclaimCount >= 1) {
-        yield* failGenerationJob(job.id, "Worker timeout after retry", job.questionsDone)
+        yield* failGenerationJob(lease, "Worker timeout after retry", job.questionsDone)
       } else {
         yield* runDb(
           db
@@ -184,7 +147,7 @@ export function reclaimStaleRunningJobs(
               startedAt: null,
               inputJson: { ...inputJson, reclaimCount: reclaimCount + 1 }
             })
-            .where(eq(generationJobs.id, job.id))
+            .where(ownsGenerationJob(lease))
         )
       }
       reclaimed += 1

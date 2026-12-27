@@ -189,11 +189,11 @@ export function createPdfUpload(
       })
     )
 
-    yield* enqueueIngestJob(docId)
+    const jobId = yield* enqueueIngestJob(docId)
 
     const syncIngest = process.env["DEV_INGEST_SYNC"] === "1" || process.env["NODE_ENV"] === "test"
     if (syncIngest) {
-      const ingestResult = yield* Effect.either(runIngestJob(docId))
+      const ingestResult = yield* Effect.either(runIngestJob(docId, jobId))
       if (ingestResult._tag === "Left") {
         return yield* Effect.fail(
           new PdfUploadValidationError({

@@ -3,9 +3,10 @@ import * as schema from "@teacher-exam/db/schema"
 import type { SqliteRemoteDatabase } from "drizzle-orm/sqlite-proxy"
 import { Context, Effect, Layer } from "effect"
 import { AppConfigLive } from "./app-config"
+import type { D1Like } from "./d1-client"
 import { SqliteClientLive } from "./sqlite-client"
 
-export type AppDb = SqliteRemoteDatabase<typeof schema>
+export type AppDb = SqliteRemoteDatabase<typeof schema> & { readonly d1?: D1Like }
 
 export class DbClient extends Context.Tag("DbClient")<DbClient, AppDb>() {}
 

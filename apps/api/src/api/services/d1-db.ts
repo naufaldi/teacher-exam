@@ -11,7 +11,7 @@ export function D1DbLayer(db: D1Like) {
       SqliteDrizzle.makeWithConfig(
         { schema: schema as Record<string, unknown> } as Parameters<typeof SqliteDrizzle.makeWithConfig>[0]
       ),
-      (sqlite) => sqlite as unknown as AppDb
+      (sqlite) => Object.assign(sqlite, { d1: db }) as unknown as AppDb
     )
   )
   return drizzleLayer.pipe(
