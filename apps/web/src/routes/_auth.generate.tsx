@@ -1406,7 +1406,11 @@ function GeneratePage() {
                 <span className="text-text-tertiary shrink-0">Mata Pelajaran</span>
                 <span className="text-right">
                   <Badge variant={subjectMeta.badgeVariant} className="text-caption">
-                    {sourceMode === "pdf_guru" ? (customMapel.trim() || "—") : subjectMeta.short}
+                    {sourceMode === "pdf_guru"
+                      ? (customMapel.trim() || "—")
+                      : kelas === ""
+                      ? "—"
+                      : subjectMeta.short}
                   </Badge>
                 </span>
               </div>
