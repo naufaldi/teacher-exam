@@ -35,6 +35,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 const getMock = vi.fn()
 const startMock = vi.fn()
 const submitMock = vi.fn()
+const saveMock = vi.fn()
 
 vi.mock("../../lib/api.js", () => ({
   api: {
@@ -42,15 +43,16 @@ vi.mock("../../lib/api.js", () => ({
       public: {
         get: (...args: Array<unknown>) => getMock(...args),
         start: (...args: Array<unknown>) => startMock(...args),
-        submit: (...args: Array<unknown>) => submitMock(...args)
+        submit: (...args: Array<unknown>) => submitMock(...args),
+        saveAnswers: (...args: Array<unknown>) => saveMock(...args)
       }
     }
   },
   unwrapApiEither: (result: { _tag: "Right"; right: unknown }) => result.right
 }))
 
-const OPEN = "2099-01-01T08:00:00.000Z"
-const CLOSE = "2099-01-01T10:00:00.000Z"
+const OPEN = new Date(Date.now() - 60 * 60_000).toISOString()
+const CLOSE = new Date(Date.now() + 60 * 60_000).toISOString()
 
 function makeDetail(overrides: Record<string, unknown> = {}) {
   return {
@@ -77,7 +79,27 @@ function makeDetail(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  window.localStorage.clear()
+  saveMock.mockResolvedValue(Either.right({ ok: true, savedAt: new Date().toISOString() }))
 })
+
+function makeAttempt(overrides: Record<string, unknown> = {}) {
+  const serverNow = new Date().toISOString()
+  return {
+    id: "ss-1",
+    sessionId: "ses-1",
+    studentId: null,
+    studentName: "Budi",
+    identifier: null,
+    token: "tok-1",
+    joinedAt: OPEN,
+    submittedAt: null,
+    deadlineAt: new Date(Date.parse(serverNow) + 10 * 60_000).toISOString(),
+    serverNow,
+    answers: {},
+    ...overrides
+  }
+}
 
 function renderRoute() {
   const Component = (Route as unknown as { options: { component: React.ComponentType } }).options.component
@@ -99,18 +121,7 @@ describe("Ujian take-exam route", () => {
   it("starts the session and enrolls the student", async () => {
     const user = userEvent.setup()
     getMock.mockResolvedValue(Either.right(makeDetail()))
-    startMock.mockResolvedValue(
-      Either.right({
-        id: "ss-1",
-        sessionId: "ses-1",
-        studentId: null,
-        studentName: "Budi",
-        identifier: null,
-        token: "tok-1",
-        joinedAt: OPEN,
-        submittedAt: null
-      })
-    )
+    startMock.mockResolvedValue(Either.right(makeAttempt()))
 
     renderRoute()
     const nameInput = await screen.findByLabelText(/nama/i)
@@ -123,18 +134,7 @@ describe("Ujian take-exam route", () => {
   it("submits answers after enrolling", async () => {
     const user = userEvent.setup()
     getMock.mockResolvedValue(Either.right(makeDetail()))
-    startMock.mockResolvedValue(
-      Either.right({
-        id: "ss-1",
-        sessionId: "ses-1",
-        studentId: null,
-        studentName: "Budi",
-        identifier: null,
-        token: "tok-1",
-        joinedAt: OPEN,
-        submittedAt: null
-      })
-    )
+    startMock.mockResolvedValue(Either.right(makeAttempt()))
     submitMock.mockResolvedValue(Either.right({ ok: true }))
 
     renderRoute()
@@ -163,5 +163,67 @@ describe("Ujian take-exam route", () => {
     )
     renderRoute()
     expect(await screen.findByRole("heading", { name: /berakhir/i })).toBeInTheDocument()
+  })
+
+  it("shows a not-yet-open notice and no start button before the window opens", async () => {
+    getMock.mockResolvedValue(
+      Either.right(makeDetail({ opensAt: new Date(Date.now() + 30 * 60_000).toISOString() }))
+    )
+    renderRoute()
+    expect(await screen.findByRole("heading", { name: /belum dibuka/i })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^mulai$/i })).not.toBeInTheDocument()
+  })
+
+  it("remembers the attempt token after starting", async () => {
+    const user = userEvent.setup()
+    getMock.mockResolvedValue(Either.right(makeDetail()))
+    startMock.mockResolvedValue(Either.right(makeAttempt({ token: "tok-remember" })))
+    renderRoute()
+    await user.type(await screen.findByLabelText(/nama/i), "Budi")
+    await user.click(screen.getByRole("button", { name: /^mulai$/i }))
+    await screen.findAllByRole("radio")
+    expect(window.localStorage.getItem("ujian:ABC123")).toBe("tok-remember")
+  })
+
+  it("resumes after reload with saved answers and the server deadline", async () => {
+    window.localStorage.setItem("ujian:ABC123", "tok-1")
+    getMock.mockResolvedValue(Either.right(makeDetail()))
+    startMock.mockResolvedValue(
+      Either.right(makeAttempt({ answers: { "q-1": { _tag: "mcq_single", answer: "b" } } }))
+    )
+    renderRoute()
+    const radios = await screen.findAllByRole("radio")
+    expect(startMock).toHaveBeenCalledWith("ABC123", { token: "tok-1" })
+    expect(radios[1]).toBeChecked()
+    expect(screen.queryByLabelText(/nama/i)).not.toBeInTheDocument()
+    expect(await screen.findByText(/^(10:00|09:59)$/)).toBeInTheDocument()
+  })
+
+  it("shows the submitted state when a reloaded attempt was already submitted", async () => {
+    window.localStorage.setItem("ujian:ABC123", "tok-1")
+    getMock.mockResolvedValue(Either.right(makeDetail()))
+    startMock.mockResolvedValue(Either.right(makeAttempt({ submittedAt: OPEN })))
+    renderRoute()
+    expect(await screen.findByRole("heading", { name: /jawaban terkumpul/i })).toBeInTheDocument()
+  })
+
+  it("autosaves an answer to the server", async () => {
+    const user = userEvent.setup()
+    window.localStorage.setItem("ujian:ABC123", "tok-1")
+    getMock.mockResolvedValue(Either.right(makeDetail()))
+    startMock.mockResolvedValue(Either.right(makeAttempt()))
+    renderRoute()
+    const radios = await screen.findAllByRole("radio")
+    const third = radios[2]
+    if (!third) throw new Error("no radio rendered")
+    await user.click(third)
+    await waitFor(
+      () =>
+        expect(saveMock).toHaveBeenCalledWith("ABC123", {
+          token: "tok-1",
+          answers: { "q-1": { _tag: "mcq_single", answer: "c" } }
+        }),
+      { timeout: 4000 }
+    )
   })
 })

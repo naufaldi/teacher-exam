@@ -1,11 +1,18 @@
 import type {
+  SaveSessionAnswersInput,
+  SaveSessionAnswersResponse,
+  SessionAttempt,
   SessionDetailResponse,
-  SessionStudent,
   StartSessionInput,
   SubmitSessionInput,
   SubmitSessionResponse
 } from "@teacher-exam/shared"
-import { SessionDetailResponseSchema, SessionStudentSchema, SubmitSessionResponseSchema } from "@teacher-exam/shared"
+import {
+  SaveSessionAnswersResponseSchema,
+  SessionAttemptSchema,
+  SessionDetailResponseSchema,
+  SubmitSessionResponseSchema
+} from "@teacher-exam/shared"
 import { Either } from "effect"
 import type { ApiClientFailure } from "../api-errors.js"
 import { apiFetchEither, decodeEither } from "./core.js"
@@ -24,15 +31,28 @@ export const sessionsApi = {
     start: async (
       code: string,
       input: StartSessionInput
-    ): Promise<Either.Either<SessionStudent, ApiClientFailure>> => {
+    ): Promise<Either.Either<SessionAttempt, ApiClientFailure>> => {
       const raw = await apiFetchEither<unknown>(`/sessions/${code}/start`, {
         method: "POST",
         body: JSON.stringify(input)
       })
       if (Either.isLeft(raw)) {
-        return raw as Either.Either<SessionStudent, ApiClientFailure>
+        return raw as Either.Either<SessionAttempt, ApiClientFailure>
       }
-      return decodeEither(SessionStudentSchema, raw.right)
+      return decodeEither(SessionAttemptSchema, raw.right)
+    },
+    saveAnswers: async (
+      code: string,
+      input: SaveSessionAnswersInput
+    ): Promise<Either.Either<SaveSessionAnswersResponse, ApiClientFailure>> => {
+      const raw = await apiFetchEither<unknown>(`/sessions/${code}/answers`, {
+        method: "PUT",
+        body: JSON.stringify(input)
+      })
+      if (Either.isLeft(raw)) {
+        return raw as Either.Either<SaveSessionAnswersResponse, ApiClientFailure>
+      }
+      return decodeEither(SaveSessionAnswersResponseSchema, raw.right)
     },
     submit: async (
       code: string,
