@@ -299,7 +299,7 @@ export const GradingServiceLive = Layer.effect(
           )
         }
 
-        return { gradedCount: submittedStudents.length }
+        return { gradedCount: ungradedStudents.length }
       }).pipe(Effect.provideService(DbClient, db))
 
     const listResults: GradingServiceApi["listResults"] = (userId, sessionId) =>

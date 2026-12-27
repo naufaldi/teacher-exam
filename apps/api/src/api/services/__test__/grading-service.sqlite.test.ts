@@ -104,7 +104,16 @@ describe("grading a closed session against SQLite", () => {
       )
     })
     await Effect.runPromise(Effect.scoped(program.pipe(Effect.provide(layer))))
+    const again = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function*() {
+          const grading = yield* GradingService
+          return yield* grading.gradeSession("guru-1", "ses-1")
+        }).pipe(Effect.provide(layer))
+      )
+    )
 
+    expect(again).toEqual({ gradedCount: 0 })
     expect(resultRows(filename)).toEqual([
       { sessionStudentId: "ss-1", score: 100 },
       { sessionStudentId: "ss-2", score: 0 }
