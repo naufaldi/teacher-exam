@@ -87,7 +87,7 @@ describe("BankSoalPage", () => {
     render(<Page />)
 
     await waitFor(() => {
-      expect(screen.getByText("IPAS / Kelas 5 / formatif")).toBeInTheDocument()
+      expect(screen.getByText("IPAS / Kelas 5 / Ulangan Harian")).toBeInTheDocument()
     })
     expect(screen.getByText("18")).toBeInTheDocument()
     expect(screen.getByText(/lembar tersimpan/i)).toBeInTheDocument()

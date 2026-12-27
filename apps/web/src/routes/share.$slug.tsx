@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router"
-import { resolveExamSubjectLabel } from "@teacher-exam/shared"
+import { displayExamTitle, resolveExamSubjectLabel } from "@teacher-exam/shared"
 import type { ExportFormat, ExportVariant, PublicExamDetailResponse } from "@teacher-exam/shared"
 import { Badge, Button, EmptyState, PageHeader, Tabs, TabsList, TabsTrigger } from "@teacher-exam/ui"
 import { Either, Match } from "effect"
@@ -80,6 +80,7 @@ function PublicSharePage() {
   const [tab, setTab] = useState<"semua" | "soal" | "lj" | "kunci" | "pembahasan">("semua")
 
   const subjectLabel = resolveExamSubjectLabel(exam)
+  const title = displayExamTitle(exam.title)
   const publishedDate = new Date(exam.publishedAt).toLocaleDateString("id-ID", {
     day: "numeric",
     month: "long",
@@ -92,13 +93,13 @@ function PublicSharePage() {
 
   useEffect(() => {
     applyDocumentPreview(sharePreviewFromExam({
-      title: exam.title,
+      title,
       subjectLabel,
       grade: exam.grade,
       origin: window.location.origin,
       slug
     }))
-  }, [exam.grade, exam.title, slug, subjectLabel])
+  }, [exam.grade, title, slug, subjectLabel])
 
   const handleExport = async (format: ExportFormat, variant: ExportVariant) => {
     await api.publicExams.export(slug, format, variant)
@@ -110,7 +111,7 @@ function PublicSharePage() {
         <PageHeader
           data-screen-only
           data-no-print
-          title={exam.title}
+          title={title}
           subtitle={`${subjectLabel} · Kelas ${exam.grade} SD`}
         >
           <Badge variant="secondary">Publik</Badge>
