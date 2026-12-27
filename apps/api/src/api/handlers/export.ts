@@ -5,6 +5,7 @@ import {
   BLANK_SCHOOL_NAME,
   type ExportFormat,
   type ExportVariant,
+  resolveExamSchoolName,
   resolveExamSubjectLabel,
   type SchoolKop
 } from "@teacher-exam/shared"
@@ -80,7 +81,7 @@ function kopFromUserRow(row: unknown, examSchoolName: string | null): SchoolKop 
   const address = decoded._tag === "Right" ? decoded.right.schoolAddress ?? null : null
   const logo = decoded._tag === "Right" ? decoded.right.schoolLogo ?? null : null
   return {
-    name: school?.trim() || examSchoolName?.trim() || BLANK_SCHOOL_NAME,
+    name: resolveExamSchoolName(examSchoolName, school) || BLANK_SCHOOL_NAME,
     address: address?.trim() ?? "",
     logoDataUrl: logo
   }

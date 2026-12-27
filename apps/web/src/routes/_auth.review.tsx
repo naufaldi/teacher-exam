@@ -1,6 +1,11 @@
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
 import type { ClassEntity, CreateClassInput, ExamType, Question, Semester, UpdateExamInput } from "@teacher-exam/shared"
-import { CreateClassInputSchema, isCompleteClassTemplate, resolveExamSubjectLabel } from "@teacher-exam/shared"
+import {
+  CreateClassInputSchema,
+  isCompleteClassTemplate,
+  resolveExamSchoolName,
+  resolveExamSubjectLabel
+} from "@teacher-exam/shared"
 import {
   Badge,
   Button,
@@ -113,6 +118,12 @@ function buildClassTemplatePayload(
   return Either.right(decoded.right)
 }
 
+async function reviewSchoolName(examSchoolName: string | null): Promise<string> {
+  if (examSchoolName?.trim()) return examSchoolName.trim()
+  const profile = await api.me.get()
+  return Either.isRight(profile) ? resolveExamSchoolName(examSchoolName, profile.right.school) : ""
+}
+
 export const Route = createFileRoute("/_auth/review")({
   component: ReviewPage,
   pendingComponent: ReviewSkeleton,
@@ -143,7 +154,7 @@ export const Route = createFileRoute("/_auth/review")({
       classContext: exam.classContext ?? ""
     })
     examDraftStore.setMetadata({
-      schoolName: exam.schoolName ?? "",
+      schoolName: await reviewSchoolName(exam.schoolName),
       academicYear: exam.academicYear ?? "",
       semester: exam.semester ?? "",
       examDate: exam.examDate ?? "",

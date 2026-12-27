@@ -1,6 +1,6 @@
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router"
 import type { ExamDetailResponse, ExamType } from "@teacher-exam/shared"
-import { resolveExamSubjectLabel } from "@teacher-exam/shared"
+import { resolveExamSchoolName, resolveExamSubjectLabel } from "@teacher-exam/shared"
 import { Badge, Button, PageHeader, Tabs, TabsList, TabsTrigger } from "@teacher-exam/ui"
 import { BookOpen, ClipboardList, FileText, Key, Layers, Printer } from "lucide-react"
 import { useState } from "react"
@@ -39,7 +39,7 @@ export const Route = createFileRoute("/_auth/preview")({
     let schoolLogo: string | null
     try {
       const profile = unwrapApiEither(await api.me.get())
-      if (profile.school?.trim()) schoolName = profile.school.trim()
+      schoolName = resolveExamSchoolName(exam.schoolName, profile.school)
       schoolAddress = profile.schoolAddress?.trim() ?? ""
       schoolLogo = profile.schoolLogo ?? null
     } catch {

@@ -1,6 +1,7 @@
 import { brandExamId, type ExamWithQuestions } from "@teacher-exam/shared"
 import { act, fireEvent, screen, within } from "@testing-library/react"
 import { vi } from "vitest"
+import { api } from "../../../lib/api.js"
 import { mockApiResolvedValueOnce } from "../../../lib/api-test-utils.js"
 import { examDraftStore } from "../../../lib/exam-draft-store.js"
 import { makeExamWithQuestions, makeMcqMulti, makeMcqSingle, makeTrueFalse } from "../../../test/fixtures/exam.js"
@@ -65,6 +66,37 @@ describe("PreviewPage loader", () => {
         examType: "sas"
       }
     })
+  })
+})
+
+describe("PreviewPage loader — school letterhead", () => {
+  function profileWithSchool(school: string | null) {
+    return {
+      school,
+      schoolAddress: "Jl. Melati No. 12",
+      schoolLogo: null
+    }
+  }
+
+  it("prints the school typed for this exam, matching the share page", async () => {
+    mockApiResolvedValueOnce(mockExamsGet, { ...makeExamWithQuestions(["Bab 1"]), schoolName: "SD Negeri 3 Cempaka" })
+    const meSpy = vi.spyOn(api.me, "get")
+    mockApiResolvedValueOnce(meSpy, profileWithSchool("SD Negeri 1 Melati"))
+
+    await getLoader()({ deps: { examId: "exam-1" } })
+
+    expect(examDraftStore.getSnapshot().metadata.schoolName).toBe("SD Negeri 3 Cempaka")
+    expect(examDraftStore.getSnapshot().metadata.schoolAddress).toBe("Jl. Melati No. 12")
+  })
+
+  it("falls back to the profile school when the exam has none", async () => {
+    mockApiResolvedValueOnce(mockExamsGet, { ...makeExamWithQuestions(["Bab 1"]), schoolName: null })
+    const meSpy = vi.spyOn(api.me, "get")
+    mockApiResolvedValueOnce(meSpy, profileWithSchool("SD Negeri 1 Melati"))
+
+    await getLoader()({ deps: { examId: "exam-1" } })
+
+    expect(examDraftStore.getSnapshot().metadata.schoolName).toBe("SD Negeri 1 Melati")
   })
 })
 

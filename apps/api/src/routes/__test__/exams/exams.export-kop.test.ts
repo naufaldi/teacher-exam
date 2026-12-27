@@ -46,23 +46,35 @@ function freshProfile(): ProfileRow {
   }
 }
 
+async function exportedSoalHtml(): Promise<string> {
+  const app = buildHttpApiTestApp({
+    userId: "test-user-id",
+    exportServiceLayer: Layer.succeed(ExportService, {
+      exportExamPdf: (exam, opts) => Effect.succeed(new TextEncoder().encode(renderExamHtml(exam, opts.variant))),
+      exportExamDocx: () => Effect.succeed(new Uint8Array())
+    })
+  })
+  const exported = await app.request("/api/exams/exam-1/export?format=pdf&variant=soal")
+  expect(exported.status).toBe(200)
+  return exported.text()
+}
+
 describe("profile kop reaches the exported sheet", () => {
   let profile: ProfileRow
+  let examSchoolName: string | null
 
   beforeEach(() => {
     vi.clearAllMocks()
     profile = freshProfile()
-    const examRow = makeExamRow({
-      status: "final",
-      userId: "test-user-id",
-      schoolName: "SD Lama"
-    })
+    examSchoolName = "SD Lama"
     const questionRow = makeQuestionRow({ status: "accepted" })
     ;(db.select as Mock).mockImplementation(() => {
       const chain = makeQueryEffect([])
       chain.from.mockImplementation((table: { id?: string }) => {
         if (table?.id === "user.id") return makeQueryEffect([profile])
-        if (table?.id === "exams.id") return makeQueryEffect([examRow])
+        if (table?.id === "exams.id") {
+          return makeQueryEffect([makeExamRow({ status: "final", userId: "test-user-id", schoolName: examSchoolName })])
+        }
         return makeQueryEffect([questionRow])
       })
       return chain
@@ -105,10 +117,20 @@ describe("profile kop reaches the exported sheet", () => {
     const exported = await app.request("/api/exams/exam-1/export?format=pdf&variant=soal")
     expect(exported.status).toBe(200)
     const html = await exported.text()
-    expect(html).toContain(SCHOOL)
     expect(html).toContain(ADDRESS)
     expect(html).toContain(`<img class="logo" alt="" src="${LOGO}">`)
-    expect(html).not.toContain("SD Lama")
+  })
+
+  it("prints the school typed for this exam, as the share page does", async () => {
+    const html = await exportedSoalHtml()
+    expect(html).toContain(`<p class="school">SD Lama</p>`)
+    expect(html).not.toContain(SCHOOL)
+  })
+
+  it("falls back to the profile school when the exam has no school", async () => {
+    examSchoolName = null
+    const html = await exportedSoalHtml()
+    expect(html).toContain(`<p class="school">${SCHOOL}</p>`)
   })
 
   it("rejects a logo that is not a png or jpeg data URL", async () => {
