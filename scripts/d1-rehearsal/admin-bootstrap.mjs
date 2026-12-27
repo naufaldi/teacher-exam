@@ -68,7 +68,10 @@ console.log(`ok  bootstrap refuses ${teacherEmail}, an existing Google teacher`)
 
 bootstrap(adminEmail, adminPassword)
 const created = adminAccounts()
-assert.deepEqual(created.map(({ email, provider }) => ({ email, provider })), [{ email: adminEmail, provider: "credential" }])
+assert.deepEqual(created.map(({ email, provider }) => ({ email, provider })), [{
+  email: adminEmail,
+  provider: "credential"
+}])
 assert.match(created[0].hash, /^[0-9a-f]{32}:[0-9a-f]{128}$/)
 assert.equal(bootstrapAudits(), 1)
 console.log(`ok  first run creates ${adminEmail} as the password-only super admin with one audit row`)

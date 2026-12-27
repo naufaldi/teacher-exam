@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { Route } from "../masuk-admin"
 
-const { signInEmail, assign } = vi.hoisted(() => ({ signInEmail: vi.fn(), assign: vi.fn() }))
+const { assign, signInEmail } = vi.hoisted(() => ({ signInEmail: vi.fn(), assign: vi.fn() }))
 
 vi.mock("../../lib/auth-client", () => ({
   getSession: vi.fn(),
@@ -72,9 +72,11 @@ describe("/masuk-admin", () => {
 
   it("does not submit twice while checking", async () => {
     let resolve: (value: unknown) => void = () => undefined
-    signInEmail.mockReturnValue(new Promise((r) => {
-      resolve = r
-    }))
+    signInEmail.mockReturnValue(
+      new Promise((r) => {
+        resolve = r
+      })
+    )
     renderPage()
 
     await submit("admin@synthetic.test", "synthetic-admin-pass-phrase")
