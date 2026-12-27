@@ -69,6 +69,7 @@ From then on, deploy with **Actions → Build and Deploy → Run workflow** on `
 `SQLITE_REQUIRE_EXISTING` only checks that the file exists. If a stale `/data/teacher-exam.sqlite` stays on the volume after you go back to Postgres, a later **Build and Deploy** passes migrate and serves that old snapshot. Every Postgres write made after the rollback would then be missing from the app. Renaming the file keeps it and restores the guard, and a fresh cutover can import again.
 
 ```bash
+docker volume inspect teacher-exam_sqlite_data >/dev/null && \
 docker run --rm -v teacher-exam_sqlite_data:/data alpine sh -c '
   stamp=$(date +%Y%m%d%H%M%S)
   for f in /data/teacher-exam.sqlite /data/teacher-exam.sqlite-journal /data/teacher-exam.sqlite-wal /data/teacher-exam.sqlite-shm; do
