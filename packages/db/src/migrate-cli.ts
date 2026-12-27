@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { applySqliteMigrations } from "./apply-sqlite-migrations"
+import { requireExistingFromEnv } from "./sqlite-path"
 
 function loadRootEnvFile(): void {
   const envPath = resolve(dirname(fileURLToPath(import.meta.url)), "../../../.env")
@@ -20,5 +21,6 @@ function loadRootEnvFile(): void {
 if (!process.env["DATABASE_URL"]) loadRootEnvFile()
 
 const databaseUrl = process.env["DATABASE_URL"] ?? "file:../../data/teacher-exam.sqlite"
-const tables = await applySqliteMigrations(databaseUrl)
-console.log(`sqlite migrate ok (${tables.length} tables)`)
+const result = await applySqliteMigrations(databaseUrl, { requireExisting: requireExistingFromEnv() })
+if (result.backupPath !== undefined) console.log(`sqlite backup before migrate -> ${result.backupPath}`)
+console.log(`sqlite migrate ok (${result.tables.length} tables)`)
