@@ -27,7 +27,7 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 10.15.0
+          version: 10.34.10
 
       - uses: actions/setup-node@v4
         with:
@@ -39,6 +39,10 @@ jobs:
 
       - name: Audit production dependencies
         run: pnpm audit --prod --audit-level high
+
+      - name: Boot API against fresh SQLite
+        timeout-minutes: 2
+        run: bash scripts/smoke-sqlite.sh
 
       - name: Lint
         run: pnpm lint
@@ -72,7 +76,7 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 10.15.0
+          version: 10.34.10
 
       - uses: actions/setup-node@v4
         with:
@@ -97,7 +101,7 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 10.15.0
+          version: 10.34.10
 
       - uses: actions/setup-node@v4
         with:
@@ -123,7 +127,7 @@ jobs:
           node-version: 22
 
       - name: Deploy gate tests
-        run: node --test scripts/__test__/deploy-gate.test.mjs scripts/__test__/vps-pull.test.mjs scripts/__test__/vps-prune-app-images.test.mjs
+        run: node --test scripts/__test__/deploy-gate.test.mjs scripts/__test__/vps-pull.test.mjs scripts/__test__/vps-prune-app-images.test.mjs scripts/__test__/deploy-storage.test.mjs
 
       - name: Validate Caddyfile with the production image
         run: sh scripts/validate-caddyfile.sh
