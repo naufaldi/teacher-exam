@@ -47,32 +47,34 @@ export function RosterDialog(
             (
               <ul className="mt-2 flex flex-col divide-y divide-border-default">
                 {klass.students.map((student) => (
-                  <li key={student.id} className="flex flex-wrap items-center gap-2 py-2">
-                    <div className="min-w-0 flex-1">
+                  <li key={student.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2">
+                    <div className="min-w-0 flex-1 basis-48">
                       <div className="break-words font-medium text-text-primary">{student.name}</div>
                       <div className="text-body-sm text-text-tertiary">{student.identifier ?? "Tanpa NIS"}</div>
                     </div>
-                    {student.hasSubmissions ? <Badge variant="secondary">Ada jawaban</Badge> : null}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label={`Ubah ${student.name}`}
-                      onClick={() =>
-                        setEditing(student)}
-                    >
-                      Ubah
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-danger-fg"
-                      aria-label={`Hapus ${student.name}`}
-                      disabled={student.hasSubmissions}
-                      onClick={() =>
-                        setRemoving(student)}
-                    >
-                      Hapus
-                    </Button>
+                    <div className="flex items-center gap-1">
+                      {student.hasSubmissions ? <Badge variant="secondary">Ada jawaban</Badge> : null}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        aria-label={`Ubah ${student.name}`}
+                        onClick={() =>
+                          setEditing(student)}
+                      >
+                        Ubah
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-danger-fg"
+                        aria-label={`Hapus ${student.name}`}
+                        disabled={student.hasSubmissions}
+                        onClick={() =>
+                          setRemoving(student)}
+                      >
+                        Hapus
+                      </Button>
+                    </div>
                   </li>
                 ))}
               </ul>

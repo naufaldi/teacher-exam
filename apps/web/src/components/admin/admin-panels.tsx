@@ -13,6 +13,7 @@ import {
   Button,
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   Input,
@@ -245,6 +246,7 @@ function ExamQuestionsDialog(
         <DialogContent className="max-h-[85vh] max-w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>{exam?.title ?? ""}</DialogTitle>
+            <DialogDescription>Milik {exam?.ownerEmail ?? ""}. Perubahan soal tercatat di audit.</DialogDescription>
           </DialogHeader>
           {renderLoad(state, (detail) =>
             detail === null || detail.questions.length === 0 ?
@@ -254,7 +256,7 @@ function ExamQuestionsDialog(
                   {detail.questionLock === "none" ?
                     null :
                     (
-                      <p className="mt-2 rounded-md border border-warning-200 bg-warning-50 px-3 py-2 text-body-sm text-warning-800">
+                      <p className="mt-2 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-body-sm text-warning-fg">
                         {LOCK_NOTES[detail.questionLock]}
                       </p>
                     )}
@@ -565,6 +567,9 @@ function SubmissionsDialog({ onClose, session }: { session: AdminSession | null;
         <DialogContent className="max-h-[85vh] max-w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>Jawaban sesi {session?.sessionCode ?? ""}</DialogTitle>
+            <DialogDescription>
+              {session?.examTitle ?? ""} · {session?.className ?? ""}. Koreksi nilai tidak mengubah jawaban asli siswa.
+            </DialogDescription>
           </DialogHeader>
           {renderLoad(state, (rows) => (
             <TableShell isEmpty={rows.length === 0} empty="Belum ada siswa yang bergabung.">
