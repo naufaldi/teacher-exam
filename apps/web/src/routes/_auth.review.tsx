@@ -1,6 +1,7 @@
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
 import type { ClassEntity, CreateClassInput, ExamType, Question, Semester, UpdateExamInput } from "@teacher-exam/shared"
 import {
+  academicYearFor,
   CreateClassInputSchema,
   isCompleteClassTemplate,
   resolveExamSchoolName,
@@ -155,7 +156,7 @@ export const Route = createFileRoute("/_auth/review")({
     })
     examDraftStore.setMetadata({
       schoolName: await reviewSchoolName(exam.schoolName),
-      academicYear: exam.academicYear ?? "",
+      academicYear: exam.academicYear?.trim() || academicYearFor(new Date()),
       semester: exam.semester ?? "",
       examDate: exam.examDate ?? "",
       durationMinutes: exam.durationMinutes ?? 60,
@@ -867,6 +868,13 @@ function ReviewPage() {
     }
     setFinalizing(true)
     try {
+      const prefilled: Partial<UpdateExamInput> = {
+        ...(schoolName !== (exam?.schoolName ?? "") ? { schoolName } : {}),
+        ...(academicYear !== (exam?.academicYear ?? "") ? { academicYear } : {})
+      }
+      if (Object.keys(prefilled).length > 0) {
+        unwrapApiEither(await api.exams.patch(examId, prefilled))
+      }
       if (mode === "fast") {
         const toSync = draft.questions.filter((q) => (q.status as string) !== "accepted")
         if (toSync.length > 0) {
