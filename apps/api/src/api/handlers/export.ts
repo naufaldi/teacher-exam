@@ -13,7 +13,7 @@ import { eq } from "drizzle-orm"
 import { Effect, Match, Schema } from "effect"
 import { fetchExamWithQuestions, fetchPublicExamWithQuestions } from "../../lib/exams-query"
 import { TeacherExamApi } from "../definition"
-import { ApiBadRequest, ApiDatabaseError, ApiNotFound } from "../errors/http"
+import { ApiBadRequest, ApiExportFailed, ApiNotFound } from "../errors/http"
 import { runDb } from "../lib/db-effect"
 import { CurrentUser } from "../middleware/auth"
 import { DbClient } from "../services/db"
@@ -26,6 +26,7 @@ const UserKopRowSchema = Schema.Struct({
 })
 
 const DEFAULT_VARIANT: ExportVariant = "soal"
+const EXPORT_FAILED_MESSAGE = "Berkas gagal dibuat. Coba unduh lagi sebentar lagi."
 
 function contentTypeFor(format: ExportFormat): string {
   return format === "pdf"
@@ -124,8 +125,9 @@ export const ExportsLive = HttpApiBuilder.group(
           : exportService.exportExamDocx(examWithKop, { variant })).pipe(
             Effect.catchTags({
               ExportError: (e) =>
-                Effect.fail(
-                  new ApiDatabaseError({ error: `Export failed: ${e.reason}`, code: "DATABASE_ERROR" })
+                Effect.zipRight(
+                  Effect.logWarning("export_failed", { reason: e.reason }),
+                  Effect.fail(new ApiExportFailed({ error: EXPORT_FAILED_MESSAGE, code: "EXPORT_FAILED" }))
                 )
             })
           )
@@ -156,8 +158,9 @@ export const PublicExportsLive = HttpApiBuilder.group(
           : exportService.exportExamDocx(exam, { variant })).pipe(
             Effect.catchTags({
               ExportError: (e) =>
-                Effect.fail(
-                  new ApiDatabaseError({ error: `Export failed: ${e.reason}`, code: "DATABASE_ERROR" })
+                Effect.zipRight(
+                  Effect.logWarning("export_failed", { reason: e.reason }),
+                  Effect.fail(new ApiExportFailed({ error: EXPORT_FAILED_MESSAGE, code: "EXPORT_FAILED" }))
                 )
             })
           )

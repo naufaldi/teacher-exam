@@ -47,3 +47,23 @@ describe("ExportMenu funnel", () => {
     expect(recorded.networkStages).toEqual([])
   })
 })
+
+describe("ExportMenu failure", () => {
+  it("tells the teacher why the download failed", async () => {
+    const user = userEvent.setup()
+    render(
+      <ExportMenu
+        onExport={() => Promise.reject(new Error("Berkas gagal dibuat. Coba unduh lagi sebentar lagi."))}
+        onPrint={() => undefined}
+      />
+    )
+
+    await user.click(screen.getByRole("button", { name: "Unduh" }))
+    await user.click(screen.getByRole("button", { name: "PDF" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Gagal mengunduh PDF. Berkas gagal dibuat. Coba unduh lagi sebentar lagi."
+    )
+    expect(screen.getByRole("button", { name: "Unduh" })).toBeEnabled()
+  })
+})

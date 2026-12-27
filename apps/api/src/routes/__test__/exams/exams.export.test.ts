@@ -1,7 +1,7 @@
 import { db } from "@teacher-exam/db"
 import { Effect, Layer } from "effect"
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest"
-import { ExportService } from "../../../api/services/export-service.js"
+import { ExportError, ExportService } from "../../../api/services/export-service.js"
 import { makeChain, makeQuestionRow } from "../helpers.js"
 import { buildHttpApiTestApp } from "../http-api-setup.js"
 
@@ -226,5 +226,36 @@ describe("GET /api/public/exams/:slug/export", () => {
     const res = await app.request("/api/public/exams/share-abc/export?format=pdf&variant=soal")
     expect(res.status).toBe(200)
     expect(res.headers.get("content-type")).toBe("application/pdf")
+  })
+})
+
+describe("GET /api/exams/:id/export when the file cannot be built", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it("reports an export failure, not a database error", async () => {
+    const examRow = makeExamRow({ status: "final" })
+    const questionRow = makeQuestionRow({ status: "accepted" })
+    let selectCount = 0
+    ;(db.select as Mock).mockImplementation(() => {
+      selectCount++
+      if (selectCount === 1) return makeChain([examRow])
+      return makeChain([questionRow])
+    })
+    const app = buildHttpApiTestApp({
+      userId: "test-user-id",
+      exportServiceLayer: Layer.succeed(ExportService, {
+        exportExamPdf: () => Effect.fail(new ExportError({ reason: "Chromium crashed" })),
+        exportExamDocx: () => Effect.fail(new ExportError({ reason: "Chromium crashed" }))
+      })
+    })
+
+    const res = await app.request("/api/exams/exam-1/export?format=pdf&variant=soal")
+
+    expect(res.status).toBe(502)
+    const body = await res.json() as Record<string, unknown>
+    expect(body["code"]).toBe("EXPORT_FAILED")
+    expect(body["error"]).toBe("Berkas gagal dibuat. Coba unduh lagi sebentar lagi.")
   })
 })

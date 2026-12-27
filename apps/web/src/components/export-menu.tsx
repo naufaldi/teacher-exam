@@ -30,13 +30,18 @@ export function ExportMenu({
 }: ExportMenuProps) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   const runExport = async (format: ExportFormat) => {
     setOpen(false)
     setBusy(true)
+    setErrorMessage(null)
     recordFunnelStage("print", activeFunnelSink())
     try {
       await onExport(format)
+    } catch (err) {
+      const reason = err instanceof Error && err.message.trim() !== "" ? err.message : "Coba lagi sebentar lagi."
+      setErrorMessage(`Gagal mengunduh ${format.toUpperCase()}. ${reason}`)
     } finally {
       setBusy(false)
     }
@@ -49,19 +54,24 @@ export function ExportMenu({
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button variant={variant} size="sm" disabled={disabled || busy} type="button">
-          {busy ? "Mengekspor..." : triggerLabel}
-          <ChevronDown className="h-4 w-4 ml-1" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-48 p-1">
-        <MenuItem icon={<FileText className="h-4 w-4" />} label="PDF" onSelect={() => void runExport("pdf")} />
-        <MenuItem icon={<FileType className="h-4 w-4" />} label="DOCX" onSelect={() => void runExport("docx")} />
-        <MenuItem icon={<Printer className="h-4 w-4" />} label="Cetak" onSelect={handlePrint} />
-      </PopoverContent>
-    </Popover>
+    <div className="inline-flex flex-col gap-1">
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button variant={variant} size="sm" disabled={disabled || busy} type="button">
+            {busy ? "Mengekspor..." : triggerLabel}
+            <ChevronDown className="h-4 w-4 ml-1" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-48 p-1">
+          <MenuItem icon={<FileText className="h-4 w-4" />} label="PDF" onSelect={() => void runExport("pdf")} />
+          <MenuItem icon={<FileType className="h-4 w-4" />} label="DOCX" onSelect={() => void runExport("docx")} />
+          <MenuItem icon={<Printer className="h-4 w-4" />} label="Cetak" onSelect={handlePrint} />
+        </PopoverContent>
+      </Popover>
+      {errorMessage !== null ?
+        <p role="alert" className="max-w-[32ch] text-caption text-danger-600">{errorMessage}</p> :
+        null}
+    </div>
   )
 }
 

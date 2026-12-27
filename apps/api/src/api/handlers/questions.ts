@@ -31,6 +31,8 @@ import { CurriculumService } from "../services/curriculum-service"
 import { DbClient } from "../services/db"
 import { removeQuestionImageEffect, setQuestionImageEffect, uploadQuestionImageEffect } from "./question-image-effects"
 
+const REGENERATE_FAILED_MESSAGE = "Soal pengganti gagal dibuat. Coba lagi sebentar lagi."
+
 export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (handlers) =>
   handlers
     .handle("patchQuestion", ({ path, payload }) =>
@@ -259,21 +261,21 @@ export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (
         const aiResult = yield* Effect.either(aiService.generate({ system, user, expectedCount: 1 }))
         if (Either.isLeft(aiResult)) {
           return yield* Effect.fail(
-            new ApiAiError({ error: "AI generation failed", code: "AI_ERROR" })
+            new ApiAiError({ error: REGENERATE_FAILED_MESSAGE, code: "AI_ERROR" })
           )
         }
         const result = aiResult.right
 
         if (result.length === 0 || !result[0]) {
           return yield* Effect.fail(
-            new ApiAiError({ error: "AI generation failed", code: "AI_ERROR" })
+            new ApiAiError({ error: REGENERATE_FAILED_MESSAGE, code: "AI_ERROR" })
           )
         }
 
         let generated = result[0]
         if (generated._tag !== "mcq_single") {
           return yield* Effect.fail(
-            new ApiAiError({ error: "AI generation failed", code: "AI_ERROR" })
+            new ApiAiError({ error: REGENERATE_FAILED_MESSAGE, code: "AI_ERROR" })
           )
         }
 

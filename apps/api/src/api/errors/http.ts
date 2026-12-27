@@ -89,6 +89,15 @@ export class ApiDatabaseError extends Schema.TaggedError<ApiDatabaseError>()(
   HttpApiSchema.annotations({ status: 500 })
 ) {}
 
+export class ApiExportFailed extends Schema.TaggedError<ApiExportFailed>()(
+  "ApiExportFailed",
+  {
+    error: Schema.String,
+    code: Schema.Literal("EXPORT_FAILED")
+  },
+  HttpApiSchema.annotations({ status: 502 })
+) {}
+
 export class ApiAiError extends Schema.TaggedError<ApiAiError>()(
   "ApiAiError",
   {
