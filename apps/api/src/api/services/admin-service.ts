@@ -160,6 +160,7 @@ export const AdminServiceLive = Layer.effect(
         }
         const eligible = and(
           eq(user.id, candidate.id),
+          eq(sql`lower(${user.email})`, normalized),
           eq(user.role, "teacher"),
           eq(user.emailVerified, true),
           sql`exists (select 1 from ${account} where ${account.userId} = ${user.id} and ${account.providerId} = 'google')`,
@@ -181,10 +182,22 @@ export const AdminServiceLive = Layer.effect(
               .from(user)
               .where(and(eq(user.id, candidate.id), eq(user.role, "super_admin"), sql`changes() = 1`))
           )
-        ]).pipe(Effect.catchTag("ApiDatabaseError", () => Effect.void))
+        ]).pipe(
+          Effect.catchTag("ApiDatabaseError", (error) =>
+            Effect.gen(function*() {
+              const holders = yield* currentSuperAdmin()
+              if (holders.length > 0) {
+                return yield* Effect.fail(new SuperAdminBootstrapRefused({ reason: "another_super_admin" }))
+              }
+              return yield* Effect.fail(error)
+            }))
+        )
         const after = yield* runDb(db.select({ role: user.role }).from(user).where(eq(user.id, candidate.id)).limit(1))
         if (after[0]?.role !== "super_admin") {
-          return yield* Effect.fail(new SuperAdminBootstrapRefused({ reason: "another_super_admin" }))
+          const holders = yield* currentSuperAdmin()
+          return yield* Effect.fail(
+            new SuperAdminBootstrapRefused({ reason: holders.length > 0 ? "another_super_admin" : "not_found" })
+          )
         }
         return { outcome: "granted" as const, userId: candidate.id }
       }))

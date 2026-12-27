@@ -146,6 +146,19 @@ describe("super admin bootstrap against SQLite", () => {
     expect(auditActions(file).map((a) => a.action)).toEqual(["super_admin.bootstrap", "super_admin.bootstrap"])
   })
 
+  it("reports a database failure instead of blaming another admin, and grants nothing", async () => {
+    const file = await freshDb()
+    const sqlite = new Database(file)
+    sqlite.prepare("DROP TABLE admin_audit_log").run()
+    sqlite.close()
+    const { run } = await loadAdmin(file)
+
+    const result = await run((svc) => svc.bootstrapSuperAdmin("owner@synthetic.test"))
+
+    expect(Either.isLeft(result) && result.left).toMatchObject({ _tag: "ApiDatabaseError" })
+    expect(superAdmins(file)).toEqual([])
+  })
+
   it("never grants a second super admin, even when two bootstraps race", async () => {
     const file = await freshDb()
     const { run } = await loadAdmin(file)
