@@ -3,8 +3,10 @@ import * as HttpServerResponse from "@effect/platform/HttpServerResponse"
 import { user } from "@teacher-exam/db"
 import {
   BLANK_SCHOOL_NAME,
+  displayExamTitle,
   type ExportFormat,
   type ExportVariant,
+  resolveExamSchoolName,
   resolveExamSubjectLabel,
   type SchoolKop
 } from "@teacher-exam/shared"
@@ -12,7 +14,7 @@ import { eq } from "drizzle-orm"
 import { Effect, Match, Schema } from "effect"
 import { fetchExamWithQuestions, fetchPublicExamWithQuestions } from "../../lib/exams-query"
 import { TeacherExamApi } from "../definition"
-import { ApiBadRequest, ApiDatabaseError, ApiNotFound } from "../errors/http"
+import { ApiBadRequest, ApiExportFailed, ApiNotFound } from "../errors/http"
 import { runDb } from "../lib/db-effect"
 import { CurrentUser } from "../middleware/auth"
 import { DbClient } from "../services/db"
@@ -25,6 +27,7 @@ const UserKopRowSchema = Schema.Struct({
 })
 
 const DEFAULT_VARIANT: ExportVariant = "soal"
+const EXPORT_FAILED_MESSAGE = "Berkas gagal dibuat. Coba unduh lagi sebentar lagi."
 
 function contentTypeFor(format: ExportFormat): string {
   return format === "pdf"
@@ -74,13 +77,13 @@ function resolveVariant(input: ExportVariant | undefined): ExportVariant {
   return input ?? DEFAULT_VARIANT
 }
 
-function kopFromUserRow(row: unknown, examSchoolName: string | null): SchoolKop {
+function kopFromUserRow(row: unknown, exam: { status: string; schoolName: string | null }): SchoolKop {
   const decoded = Schema.decodeUnknownEither(UserKopRowSchema)(row ?? {})
   const school = decoded._tag === "Right" ? decoded.right.school ?? null : null
   const address = decoded._tag === "Right" ? decoded.right.schoolAddress ?? null : null
   const logo = decoded._tag === "Right" ? decoded.right.schoolLogo ?? null : null
   return {
-    name: school?.trim() || examSchoolName?.trim() || BLANK_SCHOOL_NAME,
+    name: resolveExamSchoolName(exam, school) || BLANK_SCHOOL_NAME,
     address: address?.trim() ?? "",
     logoDataUrl: logo
   }
@@ -116,20 +119,21 @@ export const ExportsLive = HttpApiBuilder.group(
         const userRows = yield* runDb(
           db.select().from(user).where(eq(user.id, userId)).limit(1)
         )
-        const examWithKop = { ...exam, kop: kopFromUserRow(userRows[0], exam.schoolName) }
+        const examWithKop = { ...exam, kop: kopFromUserRow(userRows[0], exam) }
 
         const bytes = yield* (format === "pdf"
           ? exportService.exportExamPdf(examWithKop, { variant })
           : exportService.exportExamDocx(examWithKop, { variant })).pipe(
             Effect.catchTags({
               ExportError: (e) =>
-                Effect.fail(
-                  new ApiDatabaseError({ error: `Export failed: ${e.reason}`, code: "DATABASE_ERROR" })
+                Effect.zipRight(
+                  Effect.logWarning("export_failed", { reason: e.reason }),
+                  Effect.fail(new ApiExportFailed({ error: EXPORT_FAILED_MESSAGE, code: "EXPORT_FAILED" }))
                 )
             })
           )
 
-        return HttpServerResponse.fromWeb(buildBinaryResponse(bytes, format, exam.title, variant))
+        return HttpServerResponse.fromWeb(buildBinaryResponse(bytes, format, displayExamTitle(exam.title), variant))
       }))
 )
 
@@ -155,8 +159,9 @@ export const PublicExportsLive = HttpApiBuilder.group(
           : exportService.exportExamDocx(exam, { variant })).pipe(
             Effect.catchTags({
               ExportError: (e) =>
-                Effect.fail(
-                  new ApiDatabaseError({ error: `Export failed: ${e.reason}`, code: "DATABASE_ERROR" })
+                Effect.zipRight(
+                  Effect.logWarning("export_failed", { reason: e.reason }),
+                  Effect.fail(new ApiExportFailed({ error: EXPORT_FAILED_MESSAGE, code: "EXPORT_FAILED" }))
                 )
             })
           )

@@ -283,6 +283,12 @@ async function clickGenerateAndFlush() {
 }
 
 describe("First screen choices", () => {
+  it("leaves the summary subject empty until a class is chosen", () => {
+    renderGeneratePage()
+
+    expect(screen.queryByText("BI")).not.toBeInTheDocument()
+  })
+
   it("shows kelas, mapel, materi, sumber materi, and kurikulum without Pengaturan lanjutan", () => {
     renderGeneratePage()
 

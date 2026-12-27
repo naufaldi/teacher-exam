@@ -1,11 +1,12 @@
-import { SqlClient } from "@effect/sql/SqlClient"
-import { exams, questions } from "@teacher-exam/db"
+import type { SqlClient } from "@effect/sql/SqlClient"
+import { exams, generationJobs, questions } from "@teacher-exam/db"
 import { formatExamTitle, normalizeExamType, validateGenerateExamInput } from "@teacher-exam/shared"
 import type { GeneratedQuestion, GenerateExamInput, Question } from "@teacher-exam/shared"
 import { recordFunnelStage } from "@teacher-exam/shared/funnel"
 import { Data, Effect, Either } from "effect"
 import type { ApiDatabaseError } from "../api/errors/http"
 import { runDb } from "../api/lib/db-effect"
+import { batches, writeBatch } from "../api/lib/write-batch"
 import { CurriculumReadError, CurriculumService } from "../api/services/curriculum-service"
 import { DbClient } from "../api/services/db"
 import type { ObjectStorage } from "../api/services/object-storage"
@@ -27,7 +28,7 @@ import { attachTopicDiagram } from "./attach-topic-diagram"
 import { EXAM_SUBJECT_ENUM_MIGRATE_MESSAGE, isExamSubjectEnumMismatch } from "./db-errors"
 import { EXAM_TYPE_PROFILE, resolveComposition } from "./exam-type-profile"
 import { fetchExamWithQuestions } from "./exams-query"
-import { completeGenerationJob, createGenerationJob, updateGenerationJobProgress } from "./generation-job-service"
+import { createGenerationJob, type GenerationLease, ownsGenerationJob } from "./generation-job-service"
 import { type LatexValidationResult, validateGeneratedQuestionLatex } from "./latex-validator"
 import { normalizeGeneratedQuestionLatexFields } from "./normalize-matematika-latex.js"
 import { type ParsedItemFailure, parseGeneratedQuestions } from "./parse-generated-questions"
@@ -284,7 +285,7 @@ export function executeGenerateExam(
   userId: string,
   input: GenerateExamInput,
   aiService: AiService,
-  opts?: { examId?: string; jobId?: string }
+  opts?: { examId: string; lease: GenerationLease }
 ): Effect.Effect<
   GenerateExamResult,
   AiGenerationError | ApiDatabaseError | CurriculumReadError,
@@ -364,64 +365,67 @@ export function executeGenerateExam(
     const failedQuestionNumbers = [...generated.right.failedQuestionNumbers]
 
     const db = yield* DbClient
-    const sql = yield* SqlClient
+    const writes = []
+    if (opts?.examId === undefined) {
+      const subjectFields = examSubjectInsertFields(sourceMode, input)
+      writes.push(
+        db.insert(exams).values({
+          id: resolvedExamId,
+          userId,
+          title,
+          ...subjectFields,
+          grade: input.grade,
+          difficulty: input.difficulty,
+          topics: [...promptTopics],
+          reviewMode: input.reviewMode,
+          status: "draft",
+          examType,
+          classContext: input.classContext ?? null,
+          sourceMode,
+          pdfUploadId: effectivePdfUploadId ?? null,
+          freeTopic: input.freeTopic?.trim() ?? null,
+          createdAt: now,
+          updatedAt: now
+        })
+      )
+    }
 
-    const insertTransaction = sql.withTransaction(
-      Effect.gen(function*() {
-        if (opts?.examId === undefined) {
-          const subjectFields = examSubjectInsertFields(sourceMode, input)
-          yield* runDb(
-            db.insert(exams).values({
-              id: resolvedExamId,
-              userId,
-              title,
-              ...subjectFields,
-              grade: input.grade,
-              difficulty: input.difficulty,
-              topics: [...promptTopics],
-              reviewMode: input.reviewMode,
-              status: "draft",
-              examType,
-              classContext: input.classContext ?? null,
-              sourceMode,
-              pdfUploadId: effectivePdfUploadId ?? null,
-              freeTopic: input.freeTopic?.trim() ?? null,
-              createdAt: now,
-              updatedAt: now
-            })
-          )
-        }
-
-        yield* runDb(
-          db.insert(questions).values(
-            insertedQuestions.map((dbQuestion) => {
-              const rowFields = questionToRow(dbQuestion)
-              return {
-                id: dbQuestion.id,
-                examId: dbQuestion.examId,
-                number: dbQuestion.number,
-                text: dbQuestion.text,
-                topic: dbQuestion.topic,
-                difficulty: dbQuestion.difficulty,
-                status: dbQuestion.status,
-                validationStatus: dbQuestion.validationStatus,
-                validationReason: dbQuestion.validationReason,
-                createdAt: now,
-                type: rowFields.type,
-                optionA: rowFields.optionA,
-                optionB: rowFields.optionB,
-                optionC: rowFields.optionC,
-                optionD: rowFields.optionD,
-                correctAnswer: rowFields.correctAnswer,
-                payload: rowFields.payload
-              }
-            })
-          )
-        )
-      })
-    )
-
-    const insertResult = yield* Effect.either(insertTransaction)
+    const questionRows = insertedQuestions.map((dbQuestion) => {
+      const rowFields = questionToRow(dbQuestion)
+      return {
+        id: dbQuestion.id,
+        examId: dbQuestion.examId,
+        number: dbQuestion.number,
+        text: dbQuestion.text,
+        topic: dbQuestion.topic,
+        difficulty: dbQuestion.difficulty,
+        status: dbQuestion.status,
+        validationStatus: dbQuestion.validationStatus,
+        validationReason: dbQuestion.validationReason,
+        createdAt: now,
+        type: rowFields.type,
+        optionA: rowFields.optionA,
+        optionB: rowFields.optionB,
+        optionC: rowFields.optionC,
+        optionD: rowFields.optionD,
+        correctAnswer: rowFields.correctAnswer,
+        payload: rowFields.payload
+      }
+    })
+    for (const batch of batches(db, questionRows, 17)) writes.push(db.insert(questions).values(batch))
+    if (opts) {
+      writes.push(
+        db.update(generationJobs).set({
+          status: "completed",
+          questionsDone: insertedQuestions.length,
+          finishedAt: new Date()
+        }).where(ownsGenerationJob(opts.lease))
+      )
+    }
+    const lease = opts
+      ? db.select({ id: generationJobs.id }).from(generationJobs).where(ownsGenerationJob(opts.lease))
+      : undefined
+    const insertResult = yield* Effect.either(writeBatch(writes, lease))
     if (insertResult._tag === "Left") {
       const err = insertResult.left
       if (isExamSubjectEnumMismatch(err)) {
@@ -431,11 +435,6 @@ export function executeGenerateExam(
         _tag: "database_error",
         message: err instanceof Error ? err.message : "Database error"
       }
-    }
-
-    if (opts?.jobId !== undefined) {
-      yield* updateGenerationJobProgress(opts.jobId, insertedQuestions.length)
-      yield* completeGenerationJob(opts.jobId, insertedQuestions.length)
     }
 
     const result = yield* fetchExamWithQuestions(resolvedExamId)

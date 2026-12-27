@@ -153,6 +153,14 @@ describe("share/$slug route", () => {
     )
   })
 
+  it("shows students the exam type in Indonesian for sheets titled with its code", () => {
+    mockLoaderData = makePublicExam({ title: "Bahasa Indonesia / Kelas 5 / formatif" })
+    renderPage()
+
+    expect(screen.getByRole("heading", { name: "Bahasa Indonesia / Kelas 5 / Ulangan Harian" })).toBeInTheDocument()
+    expect(document.title).toBe("Bahasa Indonesia / Kelas 5 / Ulangan Harian")
+  })
+
   it("renders exam sheet sections without auth context", () => {
     renderPage()
 

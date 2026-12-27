@@ -399,7 +399,7 @@ function KelasPageImpl() {
               <div className="space-y-1.5">
                 <Label htmlFor="class-semester">Semester</Label>
                 <Select
-                  {...(createForm.semester !== "" ? { value: createForm.semester } : {})}
+                  value={createForm.semester}
                   onValueChange={(value) =>
                     setCreateForm((prev) => ({
                       ...prev,
@@ -671,7 +671,7 @@ function KelasPageImpl() {
                     <div className="space-y-1.5">
                       <Label htmlFor="edit-semester">Semester template</Label>
                       <Select
-                        {...(editForm.semester !== "" ? { value: editForm.semester } : {})}
+                        value={editForm.semester}
                         onValueChange={(value) =>
                           setEditForm((prev) => ({
                             ...prev,

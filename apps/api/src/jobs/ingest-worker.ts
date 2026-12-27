@@ -1,12 +1,14 @@
-import { SqlClient } from "@effect/sql/SqlClient"
+import type { SqlClient } from "@effect/sql/SqlClient"
 import { documentChunks, ingestJobs, pdfUploads } from "@teacher-exam/db"
-import { and, eq, inArray } from "drizzle-orm"
+import { and, eq, exists, isNull, lt, or } from "drizzle-orm"
 import { Data, Effect, Match } from "effect"
 import type { ApiDatabaseError } from "../api/errors/http"
 import { runDb } from "../api/lib/db-effect"
+import { batches, writeBatch } from "../api/lib/write-batch"
 import { DbClient } from "../api/services/db"
 import type { ObjectStorageError } from "../api/services/object-storage"
 import { ObjectStorage } from "../api/services/object-storage"
+import { DEFAULT_STALE_RUNNING_JOB_MS } from "../lib/generation-job-service"
 import { PDF_PAGE_CAP_MESSAGE, SCANNED_PDF_MESSAGE } from "../lib/pdf-limits"
 import { extractPdfText } from "../lib/pdf-text-extract"
 import { chunkPdfPages } from "../lib/retrieval/chunk-text"
@@ -33,138 +35,95 @@ export function enqueueIngestJob(
   })
 }
 
-function markIngestFailed(
-  pdfUploadId: string,
-  jobId: string | undefined,
-  message: string
-): Effect.Effect<void, ApiDatabaseError, DbClient> {
-  return Effect.gen(function*() {
-    const db = yield* DbClient
-    const finishedAt = new Date()
-    yield* runDb(
-      db
-        .update(pdfUploads)
-        .set({ status: "failed", errorMessage: message })
-        .where(eq(pdfUploads.id, pdfUploadId))
+function availableForIngest(now: Date) {
+  return or(
+    eq(ingestJobs.status, "queued"),
+    and(
+      eq(ingestJobs.status, "running"),
+      lt(ingestJobs.startedAt, new Date(now.getTime() - DEFAULT_STALE_RUNNING_JOB_MS))
     )
-    if (jobId !== undefined) {
-      yield* runDb(
-        db
-          .update(ingestJobs)
-          .set({ status: "failed", error: message, finishedAt })
-          .where(eq(ingestJobs.id, jobId))
-      )
-    }
-  })
+  )
 }
 
 export function runIngestJob(
-  pdfUploadId: string
+  pdfUploadId: string,
+  jobId: string
 ): Effect.Effect<
-  void,
+  boolean,
   IngestJobError | ApiDatabaseError | ObjectStorageError,
   DbClient | ObjectStorage | SqlClient
 > {
   return Effect.gen(function*() {
     const db = yield* DbClient
-    const sql = yield* SqlClient
     const storage = yield* ObjectStorage
-
-    const rows = yield* runDb(
-      db.select().from(pdfUploads).where(eq(pdfUploads.id, pdfUploadId)).limit(1)
+    const startedAt = new Date()
+    const claim = yield* runDb(
+      db.update(ingestJobs).set({ status: "running", startedAt })
+        .where(and(eq(ingestJobs.id, jobId), eq(ingestJobs.pdfUploadId, pdfUploadId), availableForIngest(startedAt)))
+        .returning({ id: ingestJobs.id })
     )
-    const row = rows[0]
-    if (!row || row.deletedAt !== null) {
-      return yield* Effect.fail(new IngestJobError({ message: "PDF upload not found" }))
-    }
+    if (!claim.length) return false
 
-    const jobRows = yield* runDb(
-      db
-        .select()
-        .from(ingestJobs)
-        .where(and(eq(ingestJobs.pdfUploadId, pdfUploadId), inArray(ingestJobs.status, ["queued", "running"])))
-        .orderBy(ingestJobs.createdAt)
-        .limit(1)
-    )
-    const job = jobRows[0]
-    const jobId = job?.id
-    const now = new Date()
-
-    yield* runDb(
-      db.update(pdfUploads).set({ status: "processing", errorMessage: null }).where(eq(pdfUploads.id, pdfUploadId))
-    )
-    if (jobId !== undefined) {
-      yield* runDb(
-        db.update(ingestJobs).set({ status: "running", startedAt: now }).where(eq(ingestJobs.id, jobId))
+    const lease = db.select({ id: ingestJobs.id }).from(ingestJobs).where(and(
+      eq(ingestJobs.id, jobId),
+      eq(ingestJobs.status, "running"),
+      eq(ingestJobs.startedAt, startedAt)
+    ))
+    const activeUpload = and(eq(pdfUploads.id, pdfUploadId), isNull(pdfUploads.deletedAt))
+    const ingest = Effect.gen(function*() {
+      const rows = yield* runDb(
+        db.update(pdfUploads).set({ status: "processing", errorMessage: null })
+          .where(and(activeUpload, exists(lease))).returning({ storageKey: pdfUploads.storageKey })
       )
-    }
-
-    const bytes = yield* storage.getObject(row.storageKey)
-    const extractResult = yield* Effect.tryPromise({
-      try: () => extractPdfText(bytes),
-      catch: (cause) => new IngestJobError({ message: cause instanceof Error ? cause.message : String(cause) })
-    })
-
-    if (extractResult._tag !== "ok") {
-      const extractFailure = Match.value(extractResult).pipe(
-        Match.tag("too_many_pages", () => PDF_PAGE_CAP_MESSAGE),
-        Match.tag("scanned", () => SCANNED_PDF_MESSAGE),
-        Match.exhaustive
-      )
-      yield* markIngestFailed(pdfUploadId, jobId, extractFailure)
-      return yield* Effect.fail(new IngestJobError({ message: extractFailure }))
-    }
-
-    const chunks = chunkPdfPages(extractResult.pages)
-    const readyAt = new Date()
-
-    yield* sql.withTransaction(
-      Effect.gen(function*() {
-        yield* runDb(db.delete(documentChunks).where(eq(documentChunks.docId, pdfUploadId)))
-
-        if (chunks.length > 0) {
-          yield* runDb(
-            db.insert(documentChunks).values(
-              chunks.map((chunk) => ({
-                docId: pdfUploadId,
-                source: "teacher_pdf" as const,
-                content: chunk.content,
-                metadata: chunk.metadata,
-                embedding: [...embedText(chunk.content)]
-              }))
-            )
-          )
-        }
-
-        yield* runDb(
-          db
-            .update(pdfUploads)
-            .set({
-              status: "ready",
-              readyAt,
-              pageCount: extractResult.pageCount,
-              extractedText: extractResult.text.slice(0, 100_000),
-              errorMessage: null
-            })
-            .where(eq(pdfUploads.id, pdfUploadId))
-        )
-
-        if (jobId !== undefined) {
-          yield* runDb(
-            db
-              .update(ingestJobs)
-              .set({ status: "completed", finishedAt: readyAt })
-              .where(eq(ingestJobs.id, jobId))
-          )
-        }
+      const row = rows[0]
+      if (!row) return yield* Effect.fail(new IngestJobError({ message: "PDF upload not found" }))
+      const bytes = yield* storage.getObject(row.storageKey)
+      const extractResult = yield* Effect.tryPromise({
+        try: () => extractPdfText(bytes),
+        catch: (cause) => new IngestJobError({ message: cause instanceof Error ? cause.message : String(cause) })
       })
-    ).pipe(
-      Effect.mapError((cause) =>
-        new IngestJobError({
-          message: cause instanceof Error ? cause.message : "Gagal menyimpan hasil ingest."
-        })
-      )
-    )
+      if (extractResult._tag !== "ok") {
+        const message = Match.value(extractResult).pipe(
+          Match.tag("too_many_pages", () => PDF_PAGE_CAP_MESSAGE),
+          Match.tag("scanned", () => SCANNED_PDF_MESSAGE),
+          Match.exhaustive
+        )
+        return yield* Effect.fail(new IngestJobError({ message }))
+      }
+      const chunks = chunkPdfPages(extractResult.pages)
+      const readyAt = new Date()
+      const activeLease = db.select({ id: pdfUploads.id }).from(pdfUploads).where(and(activeUpload, exists(lease)))
+      yield* writeBatch([
+        db.delete(documentChunks).where(eq(documentChunks.docId, pdfUploadId)),
+        ...batches(db, chunks, 6).map((batch) =>
+          db.insert(documentChunks).values(batch.map((chunk) => ({
+            docId: pdfUploadId,
+            source: "teacher_pdf" as const,
+            content: chunk.content,
+            metadata: chunk.metadata,
+            embedding: [...embedText(chunk.content)]
+          })))
+        ),
+        db.update(pdfUploads).set({
+          status: "ready",
+          readyAt,
+          pageCount: extractResult.pageCount,
+          extractedText: extractResult.text.slice(0, 100_000),
+          errorMessage: null
+        }).where(activeUpload),
+        db.update(ingestJobs).set({ status: "completed", finishedAt: readyAt }).where(eq(ingestJobs.id, jobId))
+      ], activeLease)
+    })
+    yield* ingest.pipe(Effect.tapError((error) => {
+      const message = error instanceof IngestJobError ? error.message : "Ingest failed"
+      return writeBatch([
+        db.update(pdfUploads).set({ status: "failed", errorMessage: message }).where(activeUpload),
+        db.update(ingestJobs).set({ status: "failed", error: message, finishedAt: new Date() }).where(
+          eq(ingestJobs.id, jobId)
+        )
+      ], lease)
+    }))
+    return true
   })
 }
 
@@ -181,19 +140,15 @@ export function processQueuedIngestJobs(
       db
         .select()
         .from(ingestJobs)
-        .where(eq(ingestJobs.status, "queued"))
+        .where(availableForIngest(new Date()))
         .orderBy(ingestJobs.createdAt)
         .limit(limit)
     )
 
     let processed = 0
     for (const job of queued) {
-      const result = yield* Effect.either(runIngestJob(job.pdfUploadId))
-      if (result._tag === "Left") {
-        const message = result.left instanceof IngestJobError ? result.left.message : "Ingest failed"
-        yield* markIngestFailed(job.pdfUploadId, job.id, message)
-      }
-      processed += 1
+      const result = yield* Effect.either(runIngestJob(job.pdfUploadId, job.id))
+      if (result._tag === "Left" || result.right) processed += 1
     }
     return processed
   })

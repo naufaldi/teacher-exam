@@ -1,11 +1,12 @@
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router"
 import type { ExamDetailResponse, ExamType } from "@teacher-exam/shared"
-import { resolveExamSubjectLabel } from "@teacher-exam/shared"
+import { resolveExamSchoolName, resolveExamSubjectLabel } from "@teacher-exam/shared"
 import { Badge, Button, PageHeader, Tabs, TabsList, TabsTrigger } from "@teacher-exam/ui"
 import { BookOpen, ClipboardList, FileText, Key, Layers, Printer } from "lucide-react"
 import { useState } from "react"
 import { PaperFrame } from "../components/exam-sheet/exam-sheet-sections.js"
 import { ExamSheetBody, ExamSheetPrintStyles, kopLabelFor, triggerPrint } from "../components/exam-sheet/index.js"
+import { ExportActionButton } from "../components/export-action-button.js"
 import { ExportMenu } from "../components/export-menu.js"
 import { MarkdownMath } from "../components/markdown-math.js"
 import { api, unwrapApiEither } from "../lib/api.js"
@@ -39,7 +40,7 @@ export const Route = createFileRoute("/_auth/preview")({
     let schoolLogo: string | null
     try {
       const profile = unwrapApiEither(await api.me.get())
-      if (profile.school?.trim()) schoolName = profile.school.trim()
+      schoolName = resolveExamSchoolName(exam, profile.school)
       schoolAddress = profile.schoolAddress?.trim() ?? ""
       schoolLogo = profile.schoolLogo ?? null
     } catch {
@@ -88,8 +89,12 @@ function PreviewPage() {
         data-no-print
         className="flex flex-col md:flex-row md:items-center md:justify-between gap-4"
       >
-        <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
-          <TabsList>
+        <Tabs
+          value={tab}
+          onValueChange={(v) => setTab(v as typeof tab)}
+          className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"
+        >
+          <TabsList className="w-max">
             <TabsTrigger value="semua">
               <Layers className="h-3.5 w-3.5 mr-1.5" /> Semua
             </TabsTrigger>
@@ -120,12 +125,8 @@ function PreviewPage() {
           <Button variant="ghost" size="sm" onClick={() => triggerPrint("pembahasan")}>
             <Printer className="h-3.5 w-3.5 mr-1.5" /> Cetak Pembahasan
           </Button>
-          <Button variant="secondary" size="sm" onClick={() => void api.exams.export(exam.id, "docx", "kisi_kisi")}>
-            Kisi-kisi
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => void api.exams.export(exam.id, "docx", "kartu_soal")}>
-            Kartu soal
-          </Button>
+          <ExportActionButton label="Kisi-kisi" onExport={() => api.exams.export(exam.id, "docx", "kisi_kisi")} />
+          <ExportActionButton label="Kartu soal" onExport={() => api.exams.export(exam.id, "docx", "kartu_soal")} />
           <ExportMenu
             onExport={(format) => api.exams.export(exam.id, format, "soal")}
             onPrint={() => triggerPrint("all")}

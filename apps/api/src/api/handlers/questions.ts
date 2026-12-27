@@ -31,6 +31,8 @@ import { CurriculumService } from "../services/curriculum-service"
 import { DbClient } from "../services/db"
 import { removeQuestionImageEffect, setQuestionImageEffect, uploadQuestionImageEffect } from "./question-image-effects"
 
+const REGENERATE_FAILED_MESSAGE = "Soal pengganti gagal dibuat. Coba lagi sebentar lagi."
+
 export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (handlers) =>
   handlers
     .handle("patchQuestion", ({ path, payload }) =>
@@ -149,7 +151,12 @@ export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (
           Match.exhaustive
         )
 
-        const typeCols = questionToRow(mergedQuestion)
+        const contentEdited = input.text !== undefined ||
+          ("options" in input && input.options !== undefined) ||
+          ("correct" in input && input.correct !== undefined) ||
+          ("statements" in input && input.statements !== undefined)
+        const { generationFailed: _generationFailed, ...withoutFailedMark } = mergedQuestion
+        const typeCols = questionToRow(contentEdited ? withoutFailedMark : mergedQuestion)
         const diagramReason = diagramValidationReason(mergedQuestion, "edit")
         const updateData: Record<string, unknown> = {
           type: typeCols.type,
@@ -259,21 +266,21 @@ export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (
         const aiResult = yield* Effect.either(aiService.generate({ system, user, expectedCount: 1 }))
         if (Either.isLeft(aiResult)) {
           return yield* Effect.fail(
-            new ApiAiError({ error: "AI generation failed", code: "AI_ERROR" })
+            new ApiAiError({ error: REGENERATE_FAILED_MESSAGE, code: "AI_ERROR" })
           )
         }
         const result = aiResult.right
 
         if (result.length === 0 || !result[0]) {
           return yield* Effect.fail(
-            new ApiAiError({ error: "AI generation failed", code: "AI_ERROR" })
+            new ApiAiError({ error: REGENERATE_FAILED_MESSAGE, code: "AI_ERROR" })
           )
         }
 
         let generated = result[0]
         if (generated._tag !== "mcq_single") {
           return yield* Effect.fail(
-            new ApiAiError({ error: "AI generation failed", code: "AI_ERROR" })
+            new ApiAiError({ error: REGENERATE_FAILED_MESSAGE, code: "AI_ERROR" })
           )
         }
 

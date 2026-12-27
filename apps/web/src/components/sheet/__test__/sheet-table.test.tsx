@@ -38,4 +38,16 @@ describe("SheetTable", () => {
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Pratinjau|Preview/i })).not.toBeInTheDocument()
   })
+
+  it("shows the exam type in Indonesian for sheets saved with its code", () => {
+    const row = examToSheetRow(
+      makeExam({ title: "IPAS / Kelas 5 / formatif", examType: "formatif", topics: ["Bab 1"] })
+    )
+
+    render(<SheetTable variant="history" rows={[row]} handlers={handlers} />)
+
+    expect(screen.getAllByText("IPAS / Kelas 5 / Ulangan Harian").length).toBeGreaterThan(0)
+    expect(screen.getByText("Ulangan Harian · Bab 1")).toBeInTheDocument()
+    expect(screen.queryByText(/formatif/)).not.toBeInTheDocument()
+  })
 })

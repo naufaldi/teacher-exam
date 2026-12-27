@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router"
 import type { Grade } from "@teacher-exam/shared"
+import { displayExamTitle } from "@teacher-exam/shared"
 import { Badge, Button, useToast } from "@teacher-exam/ui"
 import {
   ArrowRight,
@@ -402,7 +403,7 @@ function DashboardPage() {
 
                 <div className="flex flex-col min-w-0">
                   <h4 className="text-h3 font-bold text-text-primary m-0 mb-2 leading-snug">
-                    {lastExam.title}
+                    {displayExamTitle(lastExam.title)}
                   </h4>
 
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-body-sm text-text-secondary mb-3">

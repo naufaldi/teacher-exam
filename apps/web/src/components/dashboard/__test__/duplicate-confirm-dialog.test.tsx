@@ -14,7 +14,7 @@ describe("DuplicateConfirmDialog", () => {
         isPending={false}
       />
     )
-    expect(screen.getByText(/Bahasa Indonesia \/ Kelas 5 \/ formatif/)).toBeInTheDocument()
+    expect(screen.getByText(/Bahasa Indonesia \/ Kelas 5 \/ Ulangan Harian/)).toBeInTheDocument()
     expect(screen.queryByText("Old Verbatim Title")).not.toBeInTheDocument()
   })
 

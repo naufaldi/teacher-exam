@@ -2,7 +2,7 @@ import type * as TanStackRouter from "@tanstack/react-router"
 import { ToastProvider } from "@teacher-exam/ui"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { mockApiFailOnce, mockApiResolvedValueOnce } from "../../lib/api-test-utils.js"
 import type * as ApiModule from "../../lib/api.js"
 import { api, ApiError } from "../../lib/api.js"
@@ -365,5 +365,56 @@ describe("HistoryPage", () => {
       expect(mockApi.exams.unshare).toHaveBeenCalledWith("exam-share")
     })
     expect(await screen.findByText("Link publik dinonaktifkan")).toBeInTheDocument()
+  })
+})
+
+describe("HistoryPage — school calendar", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date(2026, 11, 27, 9, 0, 0))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("labels the header with the current month and Tahun Pelajaran", async () => {
+    mockApiResolvedValueOnce(mockApi.exams.list, [makeExam({ id: "exam-dec", createdAt: "2026-12-20T03:00:00.000Z" })])
+
+    renderHistoryPage()
+
+    expect(await screen.findByText("Desember 2026")).toBeInTheDocument()
+    expect(screen.getByText(/Tahun Pelajaran 2026\/2027/)).toBeInTheDocument()
+    expect(screen.queryByText("April 2026")).not.toBeInTheDocument()
+  })
+
+  it("Semester ini keeps only sheets made since semester ganjil began in July", async () => {
+    const user = userEvent.setup()
+    mockApiResolvedValueOnce(mockApi.exams.list, [
+      makeExam({ id: "exam-aug", title: "Ujian Agustus", createdAt: "2026-08-10T03:00:00.000Z" }),
+      makeExam({ id: "exam-mar", title: "Ujian Maret", createdAt: "2026-03-02T03:00:00.000Z" })
+    ])
+
+    renderHistoryPage()
+    await screen.findByText("Ujian Maret")
+    await user.selectOptions(screen.getByLabelText("Filter periode"), "this_semester")
+
+    expect(screen.getByText("Ujian Agustus")).toBeInTheDocument()
+    expect(screen.queryByText("Ujian Maret")).not.toBeInTheDocument()
+  })
+
+  it("filters by every elementary grade a teacher can generate", async () => {
+    const user = userEvent.setup()
+    mockApiResolvedValueOnce(mockApi.exams.list, [
+      makeExam({ id: "exam-k4", title: "Ujian Kelas Empat", grade: 4 }),
+      makeExam({ id: "exam-k5", title: "Ujian Kelas Lima", grade: 5 })
+    ])
+
+    renderHistoryPage()
+    await screen.findByText("Ujian Kelas Empat")
+    await user.selectOptions(screen.getByLabelText("Filter kelas"), "4")
+
+    expect(screen.getByText("Ujian Kelas Empat")).toBeInTheDocument()
+    expect(screen.queryByText("Ujian Kelas Lima")).not.toBeInTheDocument()
   })
 })

@@ -1,6 +1,12 @@
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
 import type { ClassEntity, CreateClassInput, ExamType, Question, Semester, UpdateExamInput } from "@teacher-exam/shared"
-import { CreateClassInputSchema, isCompleteClassTemplate, resolveExamSubjectLabel } from "@teacher-exam/shared"
+import {
+  academicYearFor,
+  CreateClassInputSchema,
+  isCompleteClassTemplate,
+  resolveExamSchoolName,
+  resolveExamSubjectLabel
+} from "@teacher-exam/shared"
 import {
   Badge,
   Button,
@@ -42,6 +48,7 @@ import { SwitchModeDialog } from "../components/review/switch-mode-dialog.js"
 import { TolakRegenerateDialog } from "../components/review/tolak-regenerate-dialog.js"
 import { SoalImageControls } from "../components/soal-image-controls.js"
 import { SoalImageView } from "../components/soal-image-view.js"
+import { ApiClientError } from "../lib/api-errors.js"
 import { api, unwrapApiEither } from "../lib/api.js"
 import { examDraftStore, useExamDraft } from "../lib/exam-draft-store.js"
 import { previewMetadataBlockReason } from "../lib/preview-block-reason.js"
@@ -113,6 +120,21 @@ function buildClassTemplatePayload(
   return Either.right(decoded.right)
 }
 
+const FinalizeFailedDetailsSchema = Schema.Struct({
+  failedQuestionNumbers: Schema.NonEmptyArray(Schema.Number)
+})
+
+function hasFailedQuestions(details: unknown): boolean {
+  return Either.isRight(Schema.decodeUnknownEither(FinalizeFailedDetailsSchema)(details))
+}
+
+async function reviewSchoolName(exam: { status: string; schoolName: string | null }): Promise<string> {
+  const saved = resolveExamSchoolName(exam, null)
+  if (saved !== "" || exam.status === "final") return saved
+  const profile = await api.me.get()
+  return Either.isRight(profile) ? resolveExamSchoolName(exam, profile.right.school) : ""
+}
+
 export const Route = createFileRoute("/_auth/review")({
   component: ReviewPage,
   pendingComponent: ReviewSkeleton,
@@ -143,8 +165,8 @@ export const Route = createFileRoute("/_auth/review")({
       classContext: exam.classContext ?? ""
     })
     examDraftStore.setMetadata({
-      schoolName: exam.schoolName ?? "",
-      academicYear: exam.academicYear ?? "",
+      schoolName: await reviewSchoolName(exam),
+      academicYear: exam.academicYear?.trim() || academicYearFor(new Date()),
       semester: exam.semester ?? "",
       examDate: exam.examDate ?? "",
       durationMinutes: exam.durationMinutes ?? 60,
@@ -856,6 +878,13 @@ function ReviewPage() {
     }
     setFinalizing(true)
     try {
+      const prefilled: Partial<UpdateExamInput> = {
+        ...(schoolName !== (exam?.schoolName ?? "") ? { schoolName } : {}),
+        ...(academicYear !== (exam?.academicYear ?? "") ? { academicYear } : {})
+      }
+      if (Object.keys(prefilled).length > 0) {
+        unwrapApiEither(await api.exams.patch(examId, prefilled))
+      }
       if (mode === "fast") {
         const toSync = draft.questions.filter((q) => (q.status as string) !== "accepted")
         if (toSync.length > 0) {
@@ -872,7 +901,9 @@ function ReviewPage() {
         : undefined
       let description = "Coba lagi."
       if (err instanceof Error) description = err.message
-      if (code === "FINALIZE_NOT_ALLOWED") description = "Semua soal harus diterima sebelum finalisasi."
+      if (code === "FINALIZE_NOT_ALLOWED" && !(err instanceof ApiClientError && hasFailedQuestions(err.details))) {
+        description = "Semua soal harus diterima sebelum finalisasi."
+      }
       toast({ variant: "error", title: "Gagal finalisasi", description })
     } finally {
       setFinalizing(false)
@@ -993,7 +1024,7 @@ function ReviewPage() {
                 <div
                   key={q.id}
                   data-testid={q.generationFailed === true ? `fast-failed-row-${q.number}` : undefined}
-                  className={`flex items-center gap-3 px-4 py-3 transition-colors ${
+                  className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 transition-colors ${
                     q.generationFailed === true
                       ? "bg-danger-bg/40 border-l-4 border-l-danger-solid"
                       : "hover:bg-kertas-50"
@@ -1012,11 +1043,11 @@ function ReviewPage() {
                       </span>
                     ) :
                     null}
-                  <div className="flex-1 min-w-0 space-y-1">
+                  <div className="flex-1 min-w-0 basis-[calc(100%-2.25rem)] sm:basis-0 space-y-1">
                     {q.generationFailed === true ?
                       <span className="text-caption font-medium text-danger-fg">Gagal dibuat</span> :
                       null}
-                    <p className="text-body-sm text-text-primary truncate min-w-0">
+                    <p className="text-body-sm text-text-primary min-w-0 break-words line-clamp-2 sm:line-clamp-1">
                       <MathText text={q.text.split("\n")[0] ?? ""} />
                     </p>
                     {q.figure ? <FigureSvg figure={q.figure} /> : null}
@@ -1047,7 +1078,7 @@ function ReviewPage() {
                       </div>
                     ) :
                     (
-                      <>
+                      <div className="flex shrink-0 items-center gap-3 ml-9 sm:ml-0">
                         <FastModeAnswerKeyBadge question={q} />
                         {q.topic ? <FastModeTopicBadge topic={q.topic} /> : null}
                         <button
@@ -1058,7 +1089,7 @@ function ReviewPage() {
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
-                      </>
+                      </div>
                     )}
                 </div>
               ))}
@@ -1491,7 +1522,7 @@ function ReviewPage() {
             <div className="space-y-1.5">
               <Label htmlFor="semester">Semester</Label>
               <Select
-                {...(semester !== "" ? { value: semester } : {})}
+                value={semester}
                 onValueChange={(v) => {
                   const next = v as Semester
                   examDraftStore.setMetadata({ semester: next })

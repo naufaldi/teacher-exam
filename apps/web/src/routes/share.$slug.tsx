@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router"
-import { resolveExamSubjectLabel } from "@teacher-exam/shared"
+import { displayExamTitle, resolveExamSubjectLabel } from "@teacher-exam/shared"
 import type { ExportFormat, ExportVariant, PublicExamDetailResponse } from "@teacher-exam/shared"
 import { Badge, Button, EmptyState, PageHeader, Tabs, TabsList, TabsTrigger } from "@teacher-exam/ui"
 import { Either, Match } from "effect"
@@ -12,6 +12,7 @@ import {
   toExamSheetMetadata,
   triggerPrint
 } from "../components/exam-sheet/index.js"
+import { ExportActionButton } from "../components/export-action-button.js"
 import { ExportMenu } from "../components/export-menu.js"
 import { api, unwrapApiEither } from "../lib/api.js"
 import { applyDocumentPreview, sharePreviewFromExam } from "../lib/share-preview.js"
@@ -80,6 +81,7 @@ function PublicSharePage() {
   const [tab, setTab] = useState<"semua" | "soal" | "lj" | "kunci" | "pembahasan">("semua")
 
   const subjectLabel = resolveExamSubjectLabel(exam)
+  const title = displayExamTitle(exam.title)
   const publishedDate = new Date(exam.publishedAt).toLocaleDateString("id-ID", {
     day: "numeric",
     month: "long",
@@ -92,13 +94,13 @@ function PublicSharePage() {
 
   useEffect(() => {
     applyDocumentPreview(sharePreviewFromExam({
-      title: exam.title,
+      title,
       subjectLabel,
       grade: exam.grade,
       origin: window.location.origin,
       slug
     }))
-  }, [exam.grade, exam.title, slug, subjectLabel])
+  }, [exam.grade, title, slug, subjectLabel])
 
   const handleExport = async (format: ExportFormat, variant: ExportVariant) => {
     await api.publicExams.export(slug, format, variant)
@@ -110,7 +112,7 @@ function PublicSharePage() {
         <PageHeader
           data-screen-only
           data-no-print
-          title={exam.title}
+          title={title}
           subtitle={`${subjectLabel} · Kelas ${exam.grade} SD`}
         >
           <Badge variant="secondary">Publik</Badge>
@@ -131,8 +133,12 @@ function PublicSharePage() {
           </div>
 
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-            <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
-              <TabsList>
+            <Tabs
+              value={tab}
+              onValueChange={(v) => setTab(v as typeof tab)}
+              className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"
+            >
+              <TabsList className="w-max">
                 <TabsTrigger value="semua">
                   <Layers className="h-3.5 w-3.5 mr-1.5" /> Semua
                 </TabsTrigger>
@@ -177,21 +183,11 @@ function PublicSharePage() {
                 onPrint={() => triggerPrint("all")}
                 triggerLabel="Unduh Soal"
               />
-              <Button variant="secondary" size="sm" onClick={() => void handleExport("docx", "kisi_kisi")}>
-                Kisi-kisi
-              </Button>
-              <Button variant="secondary" size="sm" onClick={() => void handleExport("docx", "kartu_soal")}>
-                Kartu soal
-              </Button>
-              <Button variant="secondary" size="sm" onClick={() => void handleExport("pdf", "kunci")}>
-                PDF Kunci
-              </Button>
+              <ExportActionButton label="Kisi-kisi" onExport={() => handleExport("docx", "kisi_kisi")} />
+              <ExportActionButton label="Kartu soal" onExport={() => handleExport("docx", "kartu_soal")} />
+              <ExportActionButton label="PDF Kunci" onExport={() => handleExport("pdf", "kunci")} />
               {hasPembahasan ?
-                (
-                  <Button variant="secondary" size="sm" onClick={() => void handleExport("pdf", "pembahasan")}>
-                    PDF Pembahasan
-                  </Button>
-                ) :
+                <ExportActionButton label="PDF Pembahasan" onExport={() => handleExport("pdf", "pembahasan")} /> :
                 null}
             </div>
           </div>

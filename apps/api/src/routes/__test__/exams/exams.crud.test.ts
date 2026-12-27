@@ -413,6 +413,6 @@ describe("POST /api/exams/:id/duplicate", () => {
     // The first insert is the exam row — its title must NOT be the source verbatim title
     const examInsert = insertedValues[0] as Record<string, unknown>
     expect(examInsert["title"]).not.toBe("Test Exam")
-    expect(examInsert["title"]).toBe("Bahasa Indonesia / Kelas 5 / formatif")
+    expect(examInsert["title"]).toBe("Bahasa Indonesia / Kelas 5 / Ulangan Harian")
   })
 })

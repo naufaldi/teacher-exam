@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { formatExamTitle } from "../exam-title.js"
+import { displayExamTitle, formatExamTitle } from "../exam-title.js"
 
 describe("formatExamTitle", () => {
   it("joins multiple topics with comma in title", () => {
@@ -10,9 +10,20 @@ describe("formatExamTitle", () => {
       examDate: null,
       topics: ["Teks Narasi", "Puisi"]
     })
-    expect(result).toContain("sas")
+    expect(result).toContain("UAS")
     expect(result).toContain("Bahasa Indonesia")
     expect(result).toContain("Kelas 6")
+  })
+
+  it("names the exam type in Indonesian instead of its stored code", () => {
+    const result = formatExamTitle({
+      subjectLabel: "Bahasa Indonesia",
+      grade: 5,
+      examType: "formatif",
+      examDate: null,
+      topics: ["Bab 1"]
+    })
+    expect(result).toBe("Bahasa Indonesia / Kelas 5 / Ulangan Harian")
   })
 
   it("uses single topic directly when only one provided", () => {
@@ -70,5 +81,21 @@ describe("formatExamTitle", () => {
     })
     expect(result).not.toMatch(/\/ $/)
     expect(result).not.toContain("/ /")
+  })
+})
+
+describe("displayExamTitle", () => {
+  it("rewrites a stored exam type code in an older title", () => {
+    expect(displayExamTitle("Bahasa Indonesia / Kelas 5 / formatif")).toBe(
+      "Bahasa Indonesia / Kelas 5 / Ulangan Harian"
+    )
+    expect(displayExamTitle("Matematika / Kelas 6 / sas / 1 Jun 2026")).toBe("Matematika / Kelas 6 / UAS / 1 Jun 2026")
+  })
+
+  it("leaves titles a teacher wrote untouched", () => {
+    expect(displayExamTitle("Latihan pecahan formatif kelas 5")).toBe("Latihan pecahan formatif kelas 5")
+    expect(displayExamTitle("Bahasa Indonesia / Kelas 5 / Ulangan Harian")).toBe(
+      "Bahasa Indonesia / Kelas 5 / Ulangan Harian"
+    )
   })
 })
