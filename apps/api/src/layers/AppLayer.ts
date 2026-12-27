@@ -26,6 +26,7 @@ import { AuthorizationLive } from "../api/middleware/auth"
 import { PublicBankIpRateLimitLive } from "../api/middleware/ip-rate-limit"
 import { AiGenerateRateLimitLive, GlobalRateLimitLive } from "../api/middleware/rate-limit"
 import { SuperAdminAuthorizationLive } from "../api/middleware/super-admin"
+import { AdminManageServiceLive } from "../api/services/admin-manage-service"
 import { AdminServiceLive } from "../api/services/admin-service"
 import { AiLayer } from "../api/services/ai"
 import { AnalyticsServiceLive } from "../api/services/analytics-service"
@@ -50,6 +51,7 @@ const SessionServiceWithDbLive = SessionServiceLive.pipe(Layer.provide(getShared
 const GradingServiceWithDbLive = GradingServiceLive.pipe(Layer.provide(getSharedDatabaseLayer()))
 const AnalyticsServiceWithDbLive = AnalyticsServiceLive.pipe(Layer.provide(getSharedDatabaseLayer()))
 const AdminServiceWithDbLive = AdminServiceLive.pipe(Layer.provide(getSharedDatabaseLayer()))
+const AdminManageServiceWithDbLive = AdminManageServiceLive.pipe(Layer.provide(getSharedDatabaseLayer()))
 
 const CoreLive = Layer.mergeAll(
   AppConfigLive,
@@ -63,6 +65,7 @@ const CoreLive = Layer.mergeAll(
   GradingServiceWithDbLive,
   AnalyticsServiceWithDbLive,
   AdminServiceWithDbLive,
+  AdminManageServiceWithDbLive,
   ExportServiceLive
 )
 

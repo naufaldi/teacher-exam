@@ -4,6 +4,12 @@ import { TeacherExamApi } from "../definition"
 import { ApiConflict, ApiNotFound, ApiValidationError422NoDetails } from "../errors/http"
 import { CurrentSuperAdmin } from "../middleware/super-admin"
 import {
+  type AdminEditLocked,
+  type AdminInvalidInput,
+  AdminManageService,
+  type AdminStaleEdit
+} from "../services/admin-manage-service"
+import {
   type AdminConfirmationMismatch,
   type AdminSelfProtection,
   AdminService,
@@ -22,6 +28,28 @@ const mismatch = (e: AdminConfirmationMismatch) =>
   )
 
 const selfProtection = (e: AdminSelfProtection) => Effect.fail(new ApiConflict({ error: e.reason }))
+
+const stale = (_: AdminStaleEdit) =>
+  Effect.fail(new ApiConflict({ error: "Data sudah berubah sejak dibuka. Muat ulang lalu coba lagi." }))
+
+const locked = (e: AdminEditLocked) =>
+  Effect.fail(
+    new ApiConflict({
+      error: e.lock === "attempts" ?
+        "Sudah ada jawaban siswa, jadi perubahan ini ditolak agar nilai tetap sah." :
+        "Sesi ujian sedang aktif atau terjadwal, jadi perubahan ini ditolak."
+    })
+  )
+
+const invalid = (e: AdminInvalidInput) =>
+  Effect.fail(new ApiValidationError422NoDetails({ error: e.message, code: "VALIDATION_ERROR" }))
+
+const manage = <A, E, R>(f: (svc: AdminManageService["Type"], actorId: string) => Effect.Effect<A, E, R>) =>
+  Effect.gen(function*() {
+    const { userId } = yield* CurrentSuperAdmin
+    const svc = yield* AdminManageService
+    return yield* f(svc, userId)
+  })
 
 export const AdminLive = HttpApiBuilder.group(TeacherExamApi, "admin", (handlers) =>
   handlers
@@ -92,4 +120,155 @@ export const AdminLive = HttpApiBuilder.group(TeacherExamApi, "admin", (handlers
     .handle("adminListMaterials", ({ urlParams }) =>
       Effect.flatMap(AdminService, (svc) =>
         svc.listMaterials(urlParams)))
-    .handle("adminListAudit", () => Effect.flatMap(AdminService, (svc) => svc.listAudit())))
+    .handle(
+      "adminListTemplates",
+      ({ urlParams }) => Effect.flatMap(AdminService, (svc) => svc.listTemplates(urlParams))
+    )
+    .handle("adminListAudit", ({ urlParams }) => Effect.flatMap(AdminService, (svc) => svc.listAudit(urlParams)))
+    .handle("adminUpdateUser", ({ path, payload }) =>
+      manage((svc, actorId) =>
+        svc.updateTeacher(actorId, path.id, payload).pipe(
+          Effect.catchTags({
+            AdminTargetNotFound: (e) =>
+              notFound(e),
+            AdminStaleEdit: (e) =>
+              stale(e)
+          })
+        )
+      ))
+    .handle("adminUpdateExam", ({ path, payload }) =>
+      manage((svc, actorId) =>
+        svc.updateExam(actorId, path.id, payload).pipe(
+          Effect.catchTags({
+            AdminTargetNotFound: (e) =>
+              notFound(e),
+            AdminStaleEdit: (e) =>
+              stale(e),
+            AdminEditLocked: (e) =>
+              locked(e)
+          })
+        )
+      ))
+    .handle("adminUpdateQuestion", ({ path, payload }) =>
+      manage((svc, actorId) =>
+        svc.updateQuestion(actorId, path.id, payload).pipe(
+          Effect.catchTags({
+            AdminTargetNotFound: (e) =>
+              notFound(e),
+            AdminStaleEdit: (e) =>
+              stale(e),
+            AdminEditLocked: (e) =>
+              locked(e),
+            AdminInvalidInput: (e) => invalid(e)
+          })
+        )
+      ))
+    .handle("adminUpdateClass", ({ path, payload }) =>
+      manage((svc, actorId) =>
+        svc.updateClass(actorId, path.id, payload).pipe(
+          Effect.catchTags({
+            AdminTargetNotFound: (e) =>
+              notFound(e),
+            AdminStaleEdit: (e) =>
+              stale(e)
+          })
+        )
+      ))
+    .handle("adminAddStudent", ({ path, payload }) =>
+      manage((svc, actorId) =>
+        svc.addStudent(actorId, path.id, payload).pipe(
+          Effect.catchTags({
+            AdminTargetNotFound: (e) =>
+              notFound(e),
+            AdminStaleEdit: (e) =>
+              stale(e)
+          })
+        )
+      ))
+    .handle("adminUpdateStudent", ({ path, payload }) =>
+      manage((svc, actorId) =>
+        svc.updateStudent(actorId, path.id, path.studentId, payload).pipe(
+          Effect.catchTags({
+            AdminTargetNotFound: (e) =>
+              notFound(e),
+            AdminStaleEdit: (e) =>
+              stale(e)
+          })
+        )
+      ))
+    .handle("adminRemoveStudent", ({ path, payload }) =>
+      manage((svc, actorId) =>
+        svc.removeStudent(actorId, path.id, path.studentId, payload).pipe(
+          Effect.catchTags({
+            AdminTargetNotFound: (e) =>
+              notFound(e),
+            AdminStaleEdit: (e) =>
+              stale(e),
+            AdminEditLocked: (e) =>
+              locked(e),
+            AdminConfirmationMismatch: (e) =>
+              mismatch(e)
+          })
+        )
+      ))
+    .handle("adminUpdateTemplate", ({ path, payload }) =>
+      manage((svc, actorId) =>
+        svc.updateTemplate(actorId, path.id, payload).pipe(
+          Effect.catchTags({
+            AdminTargetNotFound: (e) =>
+              notFound(e),
+            AdminStaleEdit: (e) =>
+              stale(e)
+          })
+        )
+      ))
+    .handle("adminDeleteTemplate", ({ path, payload }) =>
+      manage((svc, actorId) =>
+        svc.deleteTemplate(actorId, path.id, payload).pipe(
+          Effect.catchTags({
+            AdminTargetNotFound: (e) =>
+              notFound(e),
+            AdminStaleEdit: (e) =>
+              stale(e),
+            AdminConfirmationMismatch: (e) =>
+              mismatch(e)
+          })
+        )
+      ))
+    .handle("adminDeleteMaterial", ({ path, payload }) =>
+      manage((svc, actorId) =>
+        svc.deleteMaterial(actorId, path.id, payload.confirm).pipe(
+          Effect.catchTags({
+            AdminTargetNotFound: (e) =>
+              notFound(e),
+            AdminConfirmationMismatch: (e) =>
+              mismatch(e)
+          })
+        )
+      ))
+    .handle("adminRescheduleSession", ({ path, payload }) =>
+      manage((svc, actorId) =>
+        svc.rescheduleSession(actorId, path.id, payload).pipe(
+          Effect.catchTags({
+            AdminTargetNotFound: (e) =>
+              notFound(e),
+            AdminStaleEdit: (e) =>
+              stale(e),
+            AdminEditLocked: (e) =>
+              locked(e),
+            AdminInvalidInput: (e) =>
+              invalid(e)
+          })
+        )
+      ))
+    .handle("adminCorrectGrade", ({ path, payload }) =>
+      manage((svc, actorId) =>
+        svc.correctGrade(actorId, path.id, payload).pipe(
+          Effect.catchTags({
+            AdminTargetNotFound: (e) =>
+              notFound(e),
+            AdminStaleEdit: (e) =>
+              stale(e)
+          })
+        )
+      )))

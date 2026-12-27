@@ -1,21 +1,14 @@
 import * as HttpApiBuilder from "@effect/platform/HttpApiBuilder"
 import { exams, questions } from "@teacher-exam/db"
-import {
-  type McqMultiQuestion,
-  type McqSingleQuestion,
-  RegenerateQuestionInputSchema,
-  resolveExamSubjectLabel,
-  type TrueFalseQuestion,
-  UpdateQuestionInputSchema
-} from "@teacher-exam/shared"
+import { RegenerateQuestionInputSchema, resolveExamSubjectLabel, UpdateQuestionInputSchema } from "@teacher-exam/shared"
 import { and, eq, ne } from "drizzle-orm"
-import { Effect, Either, Match, Schema } from "effect"
+import { Effect, Either, Schema } from "effect"
 import { selectChosenBabText } from "../../curriculum/bab-index.js"
-import { diagramValidationReason } from "../../lib/ai-generate-mappers.js"
 import { validateGeneratedQuestionLatex } from "../../lib/latex-validator.js"
 import { normalizeMatematikaLatexField } from "../../lib/normalize-matematika-latex.js"
 import { buildRegeneratePrompt } from "../../lib/prompt"
-import { questionToRow, rowToQuestion } from "../../lib/question-mapper"
+import { rowToQuestion } from "../../lib/question-mapper"
+import { buildQuestionUpdate, hasQuestionChanges } from "../../lib/question-update"
 import { TeacherExamApi } from "../definition"
 import {
   ApiAiError,
@@ -54,11 +47,7 @@ export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (
         }
         const input = parsed.right
 
-        const hasChanges = input.text !== undefined ||
-          input.status !== undefined ||
-          ("options" in input && input.options !== undefined) ||
-          ("correct" in input && input.correct !== undefined) ||
-          ("statements" in input && input.statements !== undefined)
+        const hasChanges = hasQuestionChanges(input)
 
         if (!hasChanges) {
           return yield* Effect.fail(
@@ -94,85 +83,7 @@ export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (
           )
         }
 
-        const existingQuestion = rowToQuestion(existingRows[0])
-        const inputTag = "_tag" in input ? input._tag : undefined
-        const effectiveTag = inputTag ?? existingQuestion._tag
-
-        const mergedQuestion = Match.value(effectiveTag).pipe(
-          Match.when("mcq_single", () => {
-            const base = existingQuestion._tag === "mcq_single"
-              ? existingQuestion
-              : { options: { a: "", b: "", c: "", d: "" }, correct: "a" as const }
-            const inputOptions = "options" in input ? input.options : undefined
-            const inputCorrect = "correct" in input ? input.correct : undefined
-            const merged: McqSingleQuestion = {
-              ...existingQuestion,
-              _tag: "mcq_single",
-              options: inputOptions ?? (base as McqSingleQuestion).options,
-              correct: (inputCorrect as McqSingleQuestion["correct"]) ??
-                (base as McqSingleQuestion).correct,
-              text: input.text ?? existingQuestion.text,
-              status: input.status ?? existingQuestion.status
-            }
-            return merged
-          }),
-          Match.when("mcq_multi", () => {
-            const base = existingQuestion._tag === "mcq_multi"
-              ? existingQuestion
-              : { options: { a: "", b: "", c: "", d: "" }, correct: [] as McqMultiQuestion["correct"] }
-            const inputOptions = "options" in input ? input.options : undefined
-            const inputCorrect = "correct" in input ? input.correct : undefined
-            const merged: McqMultiQuestion = {
-              ...existingQuestion,
-              _tag: "mcq_multi",
-              options: inputOptions ?? (base as McqMultiQuestion).options,
-              correct: (inputCorrect as McqMultiQuestion["correct"]) ??
-                (base as McqMultiQuestion).correct,
-              text: input.text ?? existingQuestion.text,
-              status: input.status ?? existingQuestion.status
-            }
-            return merged
-          }),
-          Match.when("true_false", () => {
-            const base = existingQuestion._tag === "true_false"
-              ? existingQuestion
-              : { statements: [] as TrueFalseQuestion["statements"] }
-            const inputStatements = "statements" in input ? input.statements : undefined
-            const merged: TrueFalseQuestion = {
-              ...existingQuestion,
-              _tag: "true_false",
-              statements: (inputStatements as TrueFalseQuestion["statements"]) ??
-                (base as TrueFalseQuestion).statements,
-              text: input.text ?? existingQuestion.text,
-              status: input.status ?? existingQuestion.status
-            }
-            return merged
-          }),
-          Match.exhaustive
-        )
-
-        const contentEdited = input.text !== undefined ||
-          ("options" in input && input.options !== undefined) ||
-          ("correct" in input && input.correct !== undefined) ||
-          ("statements" in input && input.statements !== undefined)
-        const { generationFailed: _generationFailed, ...withoutFailedMark } = mergedQuestion
-        const typeCols = questionToRow(contentEdited ? withoutFailedMark : mergedQuestion)
-        const diagramReason = diagramValidationReason(mergedQuestion, "edit")
-        const updateData: Record<string, unknown> = {
-          type: typeCols.type,
-          optionA: typeCols.optionA,
-          optionB: typeCols.optionB,
-          optionC: typeCols.optionC,
-          optionD: typeCols.optionD,
-          correctAnswer: typeCols.correctAnswer,
-          payload: typeCols.payload
-        }
-        if (input.text !== undefined) updateData["text"] = input.text
-        if (input.status !== undefined) updateData["status"] = input.status
-        if (diagramReason !== null) {
-          updateData["validationStatus"] = "needs_review"
-          updateData["validationReason"] = diagramReason
-        }
+        const updateData = buildQuestionUpdate(existingRows[0], input)
 
         const updatedRows = yield* runDb(
           db.update(questions).set(updateData).where(eq(questions.id, id)).returning()

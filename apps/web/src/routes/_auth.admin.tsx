@@ -7,6 +7,7 @@ import {
   MaterialsPanel,
   OverviewPanel,
   SessionsPanel,
+  TemplatesPanel,
   UsersPanel
 } from "../components/admin/admin-panels"
 
@@ -21,6 +22,7 @@ const TABS = [
   ["kelas", "Kelas"],
   ["sesi", "Sesi"],
   ["materi", "Materi"],
+  ["template", "Template"],
   ["audit", "Audit"]
 ] as const
 
@@ -45,7 +47,7 @@ function AdminPage() {
     <main className="mx-auto max-w-[var(--container-app)] px-4 py-8 sm:px-6">
       <PageHeader
         title="Panel Super Admin"
-        subtitle="Kelola data semua guru. Penghapusan butuh konfirmasi dan tercatat di audit."
+        subtitle="Kelola data semua guru. Setiap perubahan tercatat di audit, dan penghapusan butuh konfirmasi."
       />
       <Tabs defaultValue="ringkasan">
         <div className="-mx-4 mb-6 overflow-x-auto px-4 sm:mx-0 sm:px-0">
@@ -70,6 +72,9 @@ function AdminPage() {
         </TabsContent>
         <TabsContent value="materi">
           <MaterialsPanel />
+        </TabsContent>
+        <TabsContent value="template">
+          <TemplatesPanel />
         </TabsContent>
         <TabsContent value="audit">
           <AuditPanel />

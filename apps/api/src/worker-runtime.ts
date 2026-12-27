@@ -29,6 +29,7 @@ import { AuthorizationLive } from "./api/middleware/auth"
 import { PublicBankIpRateLimitLive } from "./api/middleware/ip-rate-limit"
 import { AiGenerateRateLimitLive, GlobalRateLimitLive } from "./api/middleware/rate-limit"
 import { SuperAdminAuthorizationLive } from "./api/middleware/super-admin"
+import { AdminManageServiceLive } from "./api/services/admin-manage-service"
 import { AdminServiceLive } from "./api/services/admin-service"
 import { AiLayer } from "./api/services/ai"
 import { AnalyticsServiceLive } from "./api/services/analytics-service"
@@ -71,6 +72,7 @@ function workerLayer(db: D1Like) {
   const GradingServiceWithDbLive = GradingServiceLive.pipe(Layer.provide(dbLayer))
   const AnalyticsServiceWithDbLive = AnalyticsServiceLive.pipe(Layer.provide(dbLayer))
   const AdminServiceWithDbLive = AdminServiceLive.pipe(Layer.provide(dbLayer))
+  const AdminManageServiceWithDbLive = AdminManageServiceLive.pipe(Layer.provide(dbLayer))
 
   const CoreLive = Layer.mergeAll(
     AppConfigLive,
@@ -83,6 +85,7 @@ function workerLayer(db: D1Like) {
     GradingServiceWithDbLive,
     AnalyticsServiceWithDbLive,
     AdminServiceWithDbLive,
+    AdminManageServiceWithDbLive,
     ExportServiceLive
   )
 

@@ -2,6 +2,7 @@ import { db } from "@teacher-exam/db"
 import { Effect, Effectable, Layer } from "effect"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { buildTestHandler } from "../../api/__test__/test-harness"
+import { AdminManageService, type AdminManageServiceApi } from "../../api/services/admin-manage-service"
 import { AdminAccessDenied, AdminService, type AdminServiceApi } from "../../api/services/admin-service"
 import { TestAuthServiceLayer } from "../../api/services/auth-service"
 import { makeChain } from "./helpers"
@@ -45,13 +46,52 @@ const fakeAdmin = Layer.succeed(
     closeSession: unused,
     listSubmissions: unused,
     listMaterials: unused,
+    listTemplates: unused,
     listAudit: unused
   } satisfies AdminServiceApi
 )
 
+const teacherEdits: Array<unknown> = []
+
+const fakeManage = Layer.succeed(
+  AdminManageService,
+  {
+    updateTeacher: (_actor, id, input) => Effect.sync(() => void teacherEdits.push({ id, input })),
+    updateExam: unused,
+    updateQuestion: unused,
+    updateClass: unused,
+    addStudent: unused,
+    updateStudent: unused,
+    removeStudent: unused,
+    updateTemplate: unused,
+    deleteTemplate: unused,
+    deleteMaterial: unused,
+    rescheduleSession: unused,
+    correctGrade: unused
+  } satisfies AdminManageServiceApi
+)
+
+const MANAGE_ENDPOINTS: Array<[string, string]> = [
+  ["GET", "/api/admin/templates?offset=200"],
+  ["GET", "/api/admin/audit?offset=200"],
+  ["POST", "/api/admin/users/guru-2/update"],
+  ["POST", "/api/admin/exams/exam-1/update"],
+  ["POST", "/api/admin/questions/q-1/update"],
+  ["POST", "/api/admin/classes/cls-1/update"],
+  ["POST", "/api/admin/classes/cls-1/students"],
+  ["POST", "/api/admin/classes/cls-1/students/stu-1/update"],
+  ["POST", "/api/admin/classes/cls-1/students/stu-1/delete"],
+  ["POST", "/api/admin/templates/tpl-1/update"],
+  ["POST", "/api/admin/templates/tpl-1/delete"],
+  ["POST", "/api/admin/materials/pdf-1/delete"],
+  ["POST", "/api/admin/sessions/ses-1/reschedule"],
+  ["POST", "/api/admin/results/res-1/correct"]
+]
+
 function buildApp() {
   return buildTestHandler({
     adminLayer: fakeAdmin,
+    adminManageLayer: fakeManage,
     authLayer: TestAuthServiceLayer({
       getSession: (headers) => {
         const userId = SESSIONS[headers.get("cookie") ?? ""]
@@ -85,6 +125,44 @@ describe("/api/admin access", () => {
     })
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual(overview)
+  })
+})
+
+describe("/api/admin management actions", () => {
+  const send = (method: string, path: string, cookie?: string, body: unknown = {}) =>
+    buildApp().request(path, {
+      method,
+      headers: { "content-type": "application/json", ...(cookie === undefined ? {} : { cookie }) },
+      ...(method === "POST" ? { body: JSON.stringify(body) } : {})
+    })
+
+  it.each(MANAGE_ENDPOINTS)("asks anonymous visitors to sign in for %s %s", async (method, path) => {
+    expect((await send(method, path)).status).toBe(401)
+  })
+
+  it.each(MANAGE_ENDPOINTS)("refuses an ordinary teacher for %s %s", async (method, path) => {
+    expect((await send(method, path, "better-auth.session_token=guru")).status).toBe(403)
+  })
+
+  it("lets the super admin edit a teacher profile but never their email or role", async () => {
+    teacherEdits.length = 0
+    const profile = {
+      expectedUpdatedAt: "2026-12-01T00:00:00.000Z",
+      name: "Guru Dua",
+      school: "SD Baru",
+      schoolAddress: null
+    }
+
+    const sneaky = await send("POST", "/api/admin/users/guru-2/update", "better-auth.session_token=owner", {
+      ...profile,
+      email: "attacker@synthetic.test",
+      role: "super_admin"
+    })
+    const ok = await send("POST", "/api/admin/users/guru-2/update", "better-auth.session_token=owner", profile)
+
+    expect(sneaky.status).toBe(400)
+    expect(ok.status).toBe(204)
+    expect(teacherEdits).toEqual([{ id: "guru-2", input: profile }])
   })
 })
 

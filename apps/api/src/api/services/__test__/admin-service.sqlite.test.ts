@@ -205,11 +205,11 @@ describe("super admin management against SQLite", () => {
     const exams = await run((svc) => svc.listExams({}))
     const overview = await run((svc) => svc.overview())
 
-    expect(Either.getOrThrow(users).map((u) => [u.email, u.role])).toContainEqual([
+    expect(Either.getOrThrow(users).items.map((u) => [u.email, u.role])).toContainEqual([
       "owner@synthetic.test",
       "super_admin"
     ])
-    expect(Either.getOrThrow(exams).map((e) => [e.id, e.ownerEmail, e.questionCount])).toEqual([
+    expect(Either.getOrThrow(exams).items.map((e) => [e.id, e.ownerEmail, e.questionCount])).toEqual([
       ["exam-1", "guru1@synthetic.test", 1]
     ])
     expect(Either.getOrThrow(overview)).toMatchObject({ teachers: 4, exams: 1, classes: 1, students: 1, sessions: 1 })
@@ -234,14 +234,16 @@ describe("super admin management against SQLite", () => {
     const queries: Array<ReadonlyArray<unknown>> = []
     const { run } = await loadAdmin(file, queries)
 
-    const users = Either.getOrThrow(await run((svc) => svc.listUsers({})))
-    const classes = Either.getOrThrow(await run((svc) => svc.listClasses({})))
+    const users = Either.getOrThrow(await run((svc) => svc.listUsers({}))).items
+    const classes = Either.getOrThrow(await run((svc) => svc.listClasses({}))).items
 
     expect(users).toHaveLength(155)
     expect(users.find((u) => u.id === "bulk-7")).toMatchObject({ providers: ["google"], classCount: 1, examCount: 0 })
     expect(users.find((u) => u.id === "guru-1")).toMatchObject({ classCount: 1, examCount: 1 })
     expect(classes).toHaveLength(151)
-    expect(classes.find((c) => c.id === "bulk-cls-7")?.students).toEqual([{ id: "bulk-stu-7", name: "Siswa 7" }])
+    expect(classes.find((c) => c.id === "bulk-cls-7")?.students).toEqual([
+      { id: "bulk-stu-7", name: "Siswa 7", identifier: null, hasSubmissions: false }
+    ])
     expect(Math.max(...queries.map((params) => params.length))).toBeLessThanOrEqual(100)
   })
 
@@ -300,11 +302,42 @@ describe("super admin management against SQLite", () => {
     const { run } = await withAdmin()
     await run((svc) => svc.closeSession("owner", "ses-1"))
 
-    const audit = Either.getOrThrow(await run((svc) => svc.listAudit()))
+    const audit = Either.getOrThrow(await run((svc) => svc.listAudit({}))).items
 
     expect(audit.map((e) => [e.action, e.actorEmail, e.targetLabel])).toEqual([
       ["session.close", "owner@synthetic.test", "ABC123"],
       ["super_admin.bootstrap", "owner@synthetic.test", "owner@synthetic.test"]
     ])
+  })
+
+  it("reaches every exam and audit entry past the first page of 200", async () => {
+    const { file, run } = await withAdmin()
+    const sqlite = new Database(file)
+    const addExam = sqlite.prepare(
+      "INSERT INTO exams (id, user_id, title, grade, difficulty, created_at) VALUES (?, 'guru-2', ?, 4, 'mudah', ?)"
+    )
+    const addAudit = sqlite.prepare(
+      "INSERT INTO admin_audit_log (id, actor_user_id, action, target_type, target_id, target_label, created_at) VALUES (?, 'owner', 'exam.publish', 'exam', ?, ?, ?)"
+    )
+    for (let i = 0; i < 205; i++) {
+      addExam.run(`page-exam-${i}`, `Latihan ${i}`, NOW - 1_000_000 - i * 1000)
+      addAudit.run(`page-audit-${i}`, `page-exam-${i}`, `Latihan ${i}`, NOW - 1_000_000 - i * 1000)
+    }
+    sqlite.close()
+
+    const first = Either.getOrThrow(await run((svc) => svc.listExams({})))
+    const second = Either.getOrThrow(await run((svc) => svc.listExams({ offset: 200 })))
+    const auditFirst = Either.getOrThrow(await run((svc) => svc.listAudit({})))
+    const auditSecond = Either.getOrThrow(await run((svc) => svc.listAudit({ offset: 200 })))
+
+    expect(first.items).toHaveLength(200)
+    expect(first.nextOffset).toBe(200)
+    expect(second.items).toHaveLength(6)
+    expect(second.nextOffset).toBeNull()
+    const ids = new Set([...first.items, ...second.items].map((e) => e.id))
+    expect(ids.size).toBe(206)
+    expect(ids.has("page-exam-204")).toBe(true)
+    expect(auditFirst.nextOffset).toBe(200)
+    expect(auditSecond.items.map((e) => e.targetId)).toContain("page-exam-204")
   })
 })
