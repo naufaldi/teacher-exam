@@ -34,6 +34,14 @@ test("a push to main never starts a deploy", () => {
 test("a manual deploy needs a typed confirmation and runs one at a time", () => {
   assert.match(deploy, /confirm:/)
   assert.match(deploy, /inputs\.confirm == 'deploy'/)
+  const jobs = topLevelBlock(deploy, "jobs")
+  for (const job of ["quality", "commit-hash"]) {
+    const start = jobs.indexOf(`\n  ${job}:\n`)
+    assert.notEqual(start, -1, `${job} job exists`)
+    const next = jobs.slice(start + 1).search(/\n {2}\S/)
+    const block = jobs.slice(start, next === -1 ? undefined : start + 1 + next)
+    assert.match(block, /needs: \[guard\]/, `${job} waits for the confirmed guard`)
+  }
   assert.match(topLevelBlock(deploy, "concurrency"), /cancel-in-progress: false/)
 })
 

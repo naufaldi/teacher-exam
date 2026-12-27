@@ -43,6 +43,7 @@ done
 umask 077
 partial="$out.partial"
 rm -f "$partial"
+trap 'rm -f "$partial"' EXIT
 {
   printf '%s\n' "SET TIME ZONE 'UTC';"
   printf '%s\n' "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;"
@@ -60,4 +61,5 @@ if ! tail -n 1 "$partial" | grep -q '"kind" : "counts"'; then
   exit 1
 fi
 mv "$partial" "$out"
+trap - EXIT
 echo "legacy export ok -> $out ($(wc -l < "$out") lines)"

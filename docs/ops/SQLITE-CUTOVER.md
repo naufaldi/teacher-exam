@@ -38,7 +38,8 @@ mkdir -p "$LEGACY_EXPORT_DIR" && chmod 700 "$LEGACY_EXPORT_DIR"
 
 1. **Record the current state.** Write down `grep IMAGE_TAG .env.production` (this is the Postgres image you'd roll back to) and take a full dump:
    ```bash
-   $COMPOSE --profile legacy exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > ~/backups/teacher-exam_pre-sqlite_$(date +%Y%m%d%H%M).sql
+   mkdir -p ~/backups && chmod 700 ~/backups
+   (umask 077; $COMPOSE --profile legacy exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > ~/backups/teacher-exam_pre-sqlite_$(date +%Y%m%d%H%M).sql)
    ```
 2. **Stop writes.** `docker stop teacher-exam-api-1`. Postgres keeps running.
 3. **Export.** `sh scripts/legacy-postgres-export.sh "$LEGACY_EXPORT_DIR/legacy-export.jsonl"`. It ends with `legacy export ok`, refuses to overwrite an existing file, and creates the file with mode 600.
@@ -49,7 +50,7 @@ mkdir -p "$LEGACY_EXPORT_DIR" && chmod 700 "$LEGACY_EXPORT_DIR"
    The export goes in on stdin, so the file can stay mode 600 and owned by you.
    It prints a row count for each table, then `legacy import ok -> /data/teacher-exam.sqlite`. Check those counts against the `counts` line at the end of the export file. If anything fails, no database file is left behind.
 5. **Check the schema.** `IMAGE_TAG=<sha> $COMPOSE --profile migrate run --rm migrate` prints `sqlite migrate ok`.
-6. **Start the new version.** Persist `IMAGE_TAG=<sha>` in `.env.production`, write the old tag to `.deploy-previous-tag`, then run `$COMPOSE up -d api web`. Check `/api/health`, sign in, open one existing exam and one share link.
+6. **Start the new version.** Persist `IMAGE_TAG=<sha>` in `.env.production`, then run `$COMPOSE up -d api web`. Do **not** write the Postgres-era tag to `.deploy-previous-tag`: `scripts/vps-rollback.sh` would start that image under the SQLite compose file. Rolling back across the cutover is the manual row below. Check `/api/health`, sign in, open one existing exam and one share link.
 7. Keep Postgres, `db_data`, the dump and the export until the cutover is accepted. After that, delete the export, because it contains personal data.
 
 From then on, deploy with **Actions → Build and Deploy → Run workflow** on `main` and type `deploy`.
@@ -58,10 +59,25 @@ From then on, deploy with **Actions → Build and Deploy → Run workflow** on `
 
 | Situation | Action |
 |---|---|
-| Import or migrate failed (steps 3–5) | Nothing changed. `docker start teacher-exam-api-1` brings back the Postgres API. Fix the cause and repeat from step 3, removing the stale export first. |
-| New SQLite version misbehaves right after cutover | Stop it with `$COMPOSE stop api web`. Then `git checkout <previous main sha>` (the compose file that still points at Postgres), set `IMAGE_TAG=<old tag>` and run `$COMPOSE up -d`. Postgres has the data as it was at step 2. Anything written to SQLite after the cutover is **not** copied back. |
+| Import or migrate failed (steps 3–5) | Postgres is unchanged. Run **Set the SQLite file aside** below; if the import failed it finds no file and does nothing. Then `docker start teacher-exam-api-1` brings back the Postgres API. Remove the stale export and repeat from step 3. |
+| New SQLite version misbehaves right after cutover | Stop it with `$COMPOSE stop api web`, then run **Set the SQLite file aside**. Then `git checkout <previous main sha>` (the compose file that still points at Postgres), set `IMAGE_TAG=<old tag>` and run `$COMPOSE up -d`. Postgres has the data as it was at step 2. Anything written to SQLite after the cutover is **not** copied back; it stays in the aside file. |
 | A later SQLite deploy fails smoke | The workflow runs `scripts/vps-rollback.sh`, which restores the previous image tag on the same SQLite file. |
 | A later migration damaged data | Stop `api`, copy the newest `/data/teacher-exam.sqlite.pre-migrate-*.bak` over `/data/teacher-exam.sqlite` inside a one-off container on `sqlite_data`, then start the previous image tag. |
+
+### Set the SQLite file aside (required on every rollback to Postgres)
+
+`SQLITE_REQUIRE_EXISTING` only checks that the file exists. If a stale `/data/teacher-exam.sqlite` stays on the volume after you go back to Postgres, a later **Build and Deploy** passes migrate and serves that old snapshot. Every Postgres write made after the rollback would then be missing from the app. Renaming the file keeps it and restores the guard, and a fresh cutover can import again.
+
+```bash
+docker run --rm -v teacher-exam_sqlite_data:/data alpine sh -c '
+  stamp=$(date +%Y%m%d%H%M%S)
+  for f in /data/teacher-exam.sqlite /data/teacher-exam.sqlite-journal /data/teacher-exam.sqlite-wal /data/teacher-exam.sqlite-shm; do
+    [ -e "$f" ] && mv "$f" "$f.aborted-$stamp"
+  done
+  ls -l /data'
+```
+
+The listing must not show `teacher-exam.sqlite` itself any more.
 
 Never run `docker compose down -v`, `docker volume rm`, or `--remove-orphans` on this project. They delete `sqlite_data` or `db_data`.
 
