@@ -12,7 +12,9 @@ describe("resolveExamSchoolName", () => {
   })
 
   it("suggests the profile school while the exam is still a draft", () => {
-    expect(resolveExamSchoolName({ status: "draft", schoolName: null }, "SD Negeri 1 Melati")).toBe("SD Negeri 1 Melati")
+    expect(resolveExamSchoolName({ status: "draft", schoolName: null }, "SD Negeri 1 Melati")).toBe(
+      "SD Negeri 1 Melati"
+    )
     expect(resolveExamSchoolName({ status: "draft", schoolName: "   " }, " SD Negeri 1 Melati ")).toBe(
       "SD Negeri 1 Melati"
     )
