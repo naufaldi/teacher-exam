@@ -158,6 +158,30 @@ it.each(["queued", "running"])("extracts a %s PDF once, including recovery after
   expect(Math.max(...binds)).toBeLessThanOrEqual(100)
 })
 
+it.each(["Node SQLite", "D1"])("keeps one copy during concurrent corpus imports on %s", async (adapter) => {
+  const directory = mkdtempSync(join(tmpdir(), "corpus-"))
+  const filename = adapter === "D1" ? ":memory:" : join(directory, "test.sqlite")
+  vi.stubEnv("DATABASE_URL", filename)
+  try {
+    const { layer, store } = fixture(filename)
+    const index = (text: string) => indexCorpusSubjectGrade("matematika", 5, text)
+    const twice = (text: string) =>
+      Effect.runPromise(Effect.all([index(text), index(text)], { concurrency: 2 }).pipe(Effect.provide(layer)))
+    const chunks = store.prepare("SELECT content FROM document_chunks WHERE doc_id = 'corpus:matematika:5'")
+    await Effect.runPromise(indexCorpusSubjectGrade("matematika", 4, "other").pipe(Effect.provide(layer)))
+    await twice("x".repeat(14_000))
+    expect(chunks.all()).toHaveLength(11)
+    await twice("replacement")
+    expect(chunks.all()).toEqual([{ content: "replacement" }])
+    expect(store.prepare("SELECT content FROM document_chunks WHERE doc_id = 'corpus:matematika:4'").all()).toEqual([
+      { content: "other" }
+    ])
+  } finally {
+    vi.unstubAllEnvs()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 it("retains the previous curriculum when a later batch fails", async () => {
   const { layer, store } = fixture()
   const index = (text: string) =>

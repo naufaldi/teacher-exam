@@ -1,7 +1,7 @@
 import type { SqlClient } from "@effect/sql/SqlClient"
 import { documentChunks } from "@teacher-exam/db"
 import type { CurriculumSourceManifestItem, ExamSubject } from "@teacher-exam/shared"
-import { and, eq, inArray } from "drizzle-orm"
+import { and, eq, sql } from "drizzle-orm"
 import { Effect } from "effect"
 import type { ApiDatabaseError } from "../../api/errors/http.js"
 import { runDb } from "../../api/lib/db-effect.js"
@@ -28,12 +28,6 @@ export interface CorpusIndexTarget {
 export interface CorpusIndexResult {
   readonly indexed: boolean
   readonly chunkCount: number
-}
-
-interface StoredChunk {
-  readonly id: string
-  readonly babNumber: string
-  readonly contentHash: string
 }
 
 export function corpusDocId(subject: string, grade: number): string {
@@ -89,15 +83,12 @@ export function listReadyCorpusTargets(
     }))
 }
 
-function storedChunks(
-  rows: ReadonlyArray<{ id: string; metadata: Record<string, unknown> | null }>
-): ReadonlyArray<StoredChunk> {
+function storedChunks(rows: ReadonlyArray<{ metadata: Record<string, unknown> | null }>) {
   return rows.map((row) => {
     const metadata = row.metadata ?? {}
     const babNumber = metadata["babNumber"]
     const contentHash = metadata["contentHash"]
     return {
-      id: row.id,
       babNumber: typeof babNumber === "string" || typeof babNumber === "number" ? String(babNumber) : "",
       contentHash: typeof contentHash === "string" ? contentHash : ""
     }
@@ -112,11 +103,9 @@ export function indexCorpusSubjectGrade(
   return Effect.gen(function*() {
     const db = yield* DbClient
     const docId = corpusDocId(subject, grade)
+    const document = and(eq(documentChunks.docId, docId), eq(documentChunks.source, "corpus"))
     const existing = yield* runDb(
-      db
-        .select({ id: documentChunks.id, metadata: documentChunks.metadata })
-        .from(documentChunks)
-        .where(and(eq(documentChunks.docId, docId), eq(documentChunks.source, "corpus")))
+      db.select({ metadata: documentChunks.metadata }).from(documentChunks).where(document)
     )
     const stored = storedChunks(existing)
     const legacy = stored.length > 0 && stored.some((row) => row.contentHash === "")
@@ -126,16 +115,15 @@ export function indexCorpusSubjectGrade(
       return { indexed: false, chunkCount: 0 }
     }
 
-    const staleBabNumbers = new Set<string>([
+    const staleBabNumbers = [
       ...rewrite.map((bab) => String(bab.bab)),
       ...removed.map((bab) => String(bab))
-    ])
-    const ids = legacy
-      ? stored.map((row) => row.id)
-      : stored.filter((row) => staleBabNumbers.has(row.babNumber)).map((row) => row.id)
+    ]
+    const staleChapter = sql`cast(json_extract(${documentChunks.metadata}, '$.babNumber') as text)
+      in (select value from json_each(${JSON.stringify(staleBabNumbers)}))`
     const rows = rewrite.flatMap((bab) => buildBabChunkRows(subject, grade, bab))
     yield* writeBatch([
-      ...batches(db, ids, 1).map((batch) => db.delete(documentChunks).where(inArray(documentChunks.id, batch))),
+      db.delete(documentChunks).where(legacy ? document : and(document, staleChapter)),
       ...batches(db, rows, 6).map((batch) =>
         db.insert(documentChunks).values(batch.map((row) => ({ ...row, embedding: [...row.embedding] })))
       )
