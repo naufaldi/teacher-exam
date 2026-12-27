@@ -19,6 +19,7 @@ export const examSessionStatuses = ["scheduled", "open", "closed"] as const
 export const gradedStatuses = ["auto", "manual", "pending"] as const
 export const jobStatuses = ["queued", "running", "completed", "failed"] as const
 export const chunkSources = ["corpus", "teacher_pdf"] as const
+export const userRoles = ["teacher", "super_admin"] as const
 
 export const examSubjectEnum = (name: string) => text(name, { enum: examSubjects })
 export const examDifficultyEnum = (name: string) => text(name, { enum: examDifficulties })

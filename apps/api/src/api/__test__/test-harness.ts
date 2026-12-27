@@ -6,6 +6,7 @@ import { Effect, Layer, Stream } from "effect"
 import { createCorsLayer } from "../cors"
 import { TeacherExamApi } from "../definition"
 import { AccountLive } from "../handlers/account"
+import { AdminLive } from "../handlers/admin"
 import { AiLive } from "../handlers/ai"
 import { AnalyticsLive } from "../handlers/analytics"
 import { BankLive } from "../handlers/bank"
@@ -37,6 +38,8 @@ import {
   createTestGlobalRateLimitLive,
   GlobalRateLimitLive
 } from "../middleware/rate-limit"
+import { SuperAdminAuthorizationLive } from "../middleware/super-admin"
+import { type AdminService, AdminServiceLive } from "../services/admin-service"
 import { type AiClient, TestAiLayer } from "../services/ai"
 import { AnalyticsServiceLive } from "../services/analytics-service"
 import type { AuthService } from "../services/auth-service"
@@ -89,7 +92,8 @@ const HandlerLayers = Layer.mergeAll(
   SessionsLive,
   PublicSessionsLive,
   ResultsLive,
-  AnalyticsLive
+  AnalyticsLive,
+  AdminLive
 )
 
 function createMiddlewareLayer(opts: {
@@ -104,7 +108,12 @@ function createMiddlewareLayer(opts: {
     now?: () => number
   }
   authLayer?: Layer.Layer<AuthService>
+  adminLayer: Layer.Layer<AdminService>
 }) {
+  const superAdminLayer = SuperAdminAuthorizationLive.pipe(
+    Layer.provide(opts.authLayer ?? AuthServiceLive),
+    Layer.provide(opts.adminLayer)
+  )
   const authMiddlewareLayer = opts.userId
     ? TestAuthorizationLive(opts.userId)
     : AuthorizationLive.pipe(Layer.provide(opts.authLayer ?? AuthServiceLive))
@@ -118,7 +127,7 @@ function createMiddlewareLayer(opts: {
     ? createTestAiGenerateRateLimitLive(opts.aiRateLimit)
     : AiGenerateRateLimitLive
 
-  return Layer.mergeAll(authMiddlewareLayer, rateLayer, aiRateLayer, publicBankRateLayer)
+  return Layer.mergeAll(authMiddlewareLayer, superAdminLayer, rateLayer, aiRateLayer, publicBankRateLayer)
 }
 
 const TestDbLayer = createTestDbLayer(db as unknown as AppDb)
@@ -137,9 +146,11 @@ export function createHttpApiTestLayer(opts: {
     now?: () => number
   }
   authLayer?: Layer.Layer<AuthService>
+  adminLayer?: Layer.Layer<AdminService>
   curriculumLayer?: Layer.Layer<CurriculumService>
   exportServiceLayer?: Layer.Layer<ExportService>
 } = {}) {
+  const adminLayer = opts.adminLayer ?? AdminServiceLive.pipe(Layer.provide(Layer.merge(TestDbLayer, TestSqlLayer)))
   const apiLayer = HttpApiBuilder.api(TeacherExamApi).pipe(
     Layer.provide(HandlerLayers),
     Layer.provide(
@@ -150,7 +161,8 @@ export function createHttpApiTestLayer(opts: {
           ? { publicBankRateLimit: opts.publicBankRateLimit }
           : {}),
         ...(opts.aiRateLimit !== undefined ? { aiRateLimit: opts.aiRateLimit } : {}),
-        ...(opts.authLayer !== undefined ? { authLayer: opts.authLayer } : {})
+        ...(opts.authLayer !== undefined ? { authLayer: opts.authLayer } : {}),
+        adminLayer
       })
     )
   )
@@ -168,6 +180,7 @@ export function createHttpApiTestLayer(opts: {
     SessionServiceLive.pipe(Layer.provide(TestDbLayer)),
     GradingServiceLive.pipe(Layer.provide(TestDbLayer)),
     AnalyticsServiceLive.pipe(Layer.provide(TestDbLayer)),
+    adminLayer,
     FilesystemObjectStorageLive.pipe(Layer.provide(NodeContext.layer)),
     opts.exportServiceLayer ?? ExportServiceLive,
     opts.curriculumLayer ?? TestCurriculumLayer(),

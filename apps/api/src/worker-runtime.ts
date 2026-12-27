@@ -6,6 +6,7 @@ import { makePdfUploadHandlers, type PdfUploadHandlers } from "./api/bridge/pdf-
 import { createCorsLayer } from "./api/cors"
 import { TeacherExamApi } from "./api/definition"
 import { AccountLive } from "./api/handlers/account"
+import { AdminLive } from "./api/handlers/admin"
 import { AiLive } from "./api/handlers/ai"
 import { AnalyticsLive } from "./api/handlers/analytics"
 import { BankLive } from "./api/handlers/bank"
@@ -29,6 +30,8 @@ import { attachRateLimitHeaders } from "./api/lib/rate-limit-response"
 import { AuthorizationLive } from "./api/middleware/auth"
 import { PublicBankIpRateLimitLive } from "./api/middleware/ip-rate-limit"
 import { AiGenerateRateLimitLive, GlobalRateLimitLive } from "./api/middleware/rate-limit"
+import { SuperAdminAuthorizationLive } from "./api/middleware/super-admin"
+import { AdminServiceLive } from "./api/services/admin-service"
 import { AiLayer } from "./api/services/ai"
 import { AnalyticsServiceLive } from "./api/services/analytics-service"
 import { AppConfigLive } from "./api/services/app-config"
@@ -71,6 +74,7 @@ function workerLayer(db: D1Like, files: R2BucketBinding | undefined) {
   const SessionServiceWithDbLive = SessionServiceLive.pipe(Layer.provide(dbLayer))
   const GradingServiceWithDbLive = GradingServiceLive.pipe(Layer.provide(dbLayer))
   const AnalyticsServiceWithDbLive = AnalyticsServiceLive.pipe(Layer.provide(dbLayer))
+  const AdminServiceWithDbLive = AdminServiceLive.pipe(Layer.provide(dbLayer))
 
   const CoreLive = Layer.mergeAll(
     AppConfigLive,
@@ -82,11 +86,13 @@ function workerLayer(db: D1Like, files: R2BucketBinding | undefined) {
     SessionServiceWithDbLive,
     GradingServiceWithDbLive,
     AnalyticsServiceWithDbLive,
+    AdminServiceWithDbLive,
     ExportServiceLive
   )
 
   const MiddlewareLive = Layer.mergeAll(
     AuthorizationLive,
+    SuperAdminAuthorizationLive,
     GlobalRateLimitLive,
     AiGenerateRateLimitLive,
     PublicBankIpRateLimitLive
@@ -116,7 +122,8 @@ function workerLayer(db: D1Like, files: R2BucketBinding | undefined) {
     SessionsLive,
     PublicSessionsLive,
     ResultsLive,
-    AnalyticsLive
+    AnalyticsLive,
+    AdminLive
   )
 
   return HttpApiBuilder.api(TeacherExamApi).pipe(

@@ -1,6 +1,7 @@
 import * as HttpApi from "@effect/platform/HttpApi"
 import { ApiDatabaseError } from "./errors/http"
 import { AccountGroup } from "./groups/account"
+import { AdminGroup } from "./groups/admin"
 import { AiGroup } from "./groups/ai"
 import { AnalyticsGroup } from "./groups/analytics"
 import { BankGroup } from "./groups/bank"
@@ -38,5 +39,6 @@ export const TeacherExamApi = HttpApi.make("TeacherExamApi")
   .add(PublicSessionsGroup)
   .add(ResultsGroup)
   .add(AnalyticsGroup)
+  .add(AdminGroup)
   .addError(ApiDatabaseError, { status: 500 })
   .prefix("/api")

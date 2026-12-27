@@ -1,6 +1,7 @@
-import { index, sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { sql } from "drizzle-orm"
+import { index, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core"
 import { boolInt, createdAtMs, jsonText, timestampMs, updatedAtMs } from "./columns"
-import type { examSubjects } from "./enums"
+import { type examSubjects, userRoles } from "./enums"
 
 export const user = sqliteTable("user", {
   id: text("id").primaryKey(),
@@ -20,10 +21,11 @@ export const user = sqliteTable("user", {
   locale: text("locale").default("id-ID").notNull(),
   timezone: text("timezone").default("Asia/Jakarta").notNull(),
   lastLoginAt: timestampMs("last_login_at"),
+  role: text("role", { enum: userRoles }).notNull().default("teacher"),
 
   createdAt: createdAtMs(),
   updatedAt: updatedAtMs()
-})
+}, (t) => [uniqueIndex("user_single_super_admin").on(t.role).where(sql`role = 'super_admin'`)])
 
 export const session = sqliteTable("session", {
   id: text("id").primaryKey(),
