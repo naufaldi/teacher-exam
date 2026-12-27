@@ -2,6 +2,7 @@ import { recordFunnelStage } from "@teacher-exam/shared/funnel"
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@teacher-exam/ui"
 import { ChevronDown, FileText, FileType, Printer } from "lucide-react"
 import { type ReactNode, useState } from "react"
+import { exportFailureMessage } from "../lib/export-failure"
 import { activeFunnelSink } from "../lib/sentry-client"
 
 type ExportFormat = "pdf" | "docx"
@@ -40,8 +41,7 @@ export function ExportMenu({
     try {
       await onExport(format)
     } catch (err) {
-      const reason = err instanceof Error && err.message.trim() !== "" ? err.message : "Coba lagi sebentar lagi."
-      setErrorMessage(`Gagal mengunduh ${format.toUpperCase()}. ${reason}`)
+      setErrorMessage(exportFailureMessage(format.toUpperCase(), err))
     } finally {
       setBusy(false)
     }

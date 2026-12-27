@@ -12,6 +12,7 @@ import {
   toExamSheetMetadata,
   triggerPrint
 } from "../components/exam-sheet/index.js"
+import { ExportActionButton } from "../components/export-action-button.js"
 import { ExportMenu } from "../components/export-menu.js"
 import { api, unwrapApiEither } from "../lib/api.js"
 import { applyDocumentPreview, sharePreviewFromExam } from "../lib/share-preview.js"
@@ -182,21 +183,11 @@ function PublicSharePage() {
                 onPrint={() => triggerPrint("all")}
                 triggerLabel="Unduh Soal"
               />
-              <Button variant="secondary" size="sm" onClick={() => void handleExport("docx", "kisi_kisi")}>
-                Kisi-kisi
-              </Button>
-              <Button variant="secondary" size="sm" onClick={() => void handleExport("docx", "kartu_soal")}>
-                Kartu soal
-              </Button>
-              <Button variant="secondary" size="sm" onClick={() => void handleExport("pdf", "kunci")}>
-                PDF Kunci
-              </Button>
+              <ExportActionButton label="Kisi-kisi" onExport={() => handleExport("docx", "kisi_kisi")} />
+              <ExportActionButton label="Kartu soal" onExport={() => handleExport("docx", "kartu_soal")} />
+              <ExportActionButton label="PDF Kunci" onExport={() => handleExport("pdf", "kunci")} />
               {hasPembahasan ?
-                (
-                  <Button variant="secondary" size="sm" onClick={() => void handleExport("pdf", "pembahasan")}>
-                    PDF Pembahasan
-                  </Button>
-                ) :
+                <ExportActionButton label="PDF Pembahasan" onExport={() => handleExport("pdf", "pembahasan")} /> :
                 null}
             </div>
           </div>

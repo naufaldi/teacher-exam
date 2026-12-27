@@ -6,6 +6,7 @@ import { BookOpen, ClipboardList, FileText, Key, Layers, Printer } from "lucide-
 import { useState } from "react"
 import { PaperFrame } from "../components/exam-sheet/exam-sheet-sections.js"
 import { ExamSheetBody, ExamSheetPrintStyles, kopLabelFor, triggerPrint } from "../components/exam-sheet/index.js"
+import { ExportActionButton } from "../components/export-action-button.js"
 import { ExportMenu } from "../components/export-menu.js"
 import { MarkdownMath } from "../components/markdown-math.js"
 import { api, unwrapApiEither } from "../lib/api.js"
@@ -124,12 +125,8 @@ function PreviewPage() {
           <Button variant="ghost" size="sm" onClick={() => triggerPrint("pembahasan")}>
             <Printer className="h-3.5 w-3.5 mr-1.5" /> Cetak Pembahasan
           </Button>
-          <Button variant="secondary" size="sm" onClick={() => void api.exams.export(exam.id, "docx", "kisi_kisi")}>
-            Kisi-kisi
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => void api.exams.export(exam.id, "docx", "kartu_soal")}>
-            Kartu soal
-          </Button>
+          <ExportActionButton label="Kisi-kisi" onExport={() => api.exams.export(exam.id, "docx", "kisi_kisi")} />
+          <ExportActionButton label="Kartu soal" onExport={() => api.exams.export(exam.id, "docx", "kartu_soal")} />
           <ExportMenu
             onExport={(format) => api.exams.export(exam.id, format, "soal")}
             onPrint={() => triggerPrint("all")}
