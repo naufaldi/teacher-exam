@@ -128,14 +128,16 @@ async function loadManage(file: string, beforeBatch?: (sqlite: Database.Database
       }
     })
   }
-  const [manage, { DbClient }, SqliteDrizzle, { SqliteClient }, schema, { ObjectStorage }] = await Promise.all([
-    import("../admin-manage-service"),
-    import("../db"),
-    import("@effect/sql-drizzle/Sqlite"),
-    import("@effect/sql-sqlite-node"),
-    import("@teacher-exam/db/schema"),
-    import("../object-storage")
-  ])
+  const [manage, { DbClient }, SqliteDrizzle, { SqliteClient }, schema, { ObjectStorage }, classService] = await Promise
+    .all([
+      import("../admin-manage-service"),
+      import("../db"),
+      import("@effect/sql-drizzle/Sqlite"),
+      import("@effect/sql-sqlite-node"),
+      import("@teacher-exam/db/schema"),
+      import("../object-storage"),
+      import("../class-service")
+    ])
   const deletedKeys: Array<string> = []
   const storage = Layer.succeed(ObjectStorage, {
     putObject: () => Effect.void,
@@ -153,7 +155,11 @@ async function loadManage(file: string, beforeBatch?: (sqlite: Database.Database
       (db) => db as never
     )
   ).pipe(Layer.provideMerge(SqliteClient.layer({ filename: file })))
-  const layer = Layer.mergeAll(manage.AdminManageServiceLive.pipe(Layer.provideMerge(dbLayer)), storage)
+  const layer = Layer.mergeAll(
+    manage.AdminManageServiceLive.pipe(Layer.provideMerge(dbLayer)),
+    classService.ClassServiceLive.pipe(Layer.provide(dbLayer)),
+    storage
+  )
   const run = <A, E>(f: (svc: typeof manage.AdminManageService.Service) => Effect.Effect<A, E, never>) =>
     Effect.runPromise(
       Effect.scoped(
@@ -163,10 +169,19 @@ async function loadManage(file: string, beforeBatch?: (sqlite: Database.Database
         }).pipe(Effect.provide(layer))
       )
     )
+  const teacher = <A, E>(f: (svc: typeof classService.ClassService.Service) => Effect.Effect<A, E, never>) =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function*() {
+          const svc = yield* classService.ClassService
+          return yield* Effect.either(f(svc))
+        }).pipe(Effect.provide(layer))
+      )
+    )
   const runWithStorage = <A, E>(
     f: (svc: typeof manage.AdminManageService.Service) => Effect.Effect<A, E, typeof ObjectStorage.Service | never>
   ) => run((svc) => f(svc) as Effect.Effect<A, E, never>)
-  return { run, runWithStorage, deletedKeys }
+  return { run, runWithStorage, teacher, deletedKeys }
 }
 
 type Audit = { action: string; actor: string; target: string; detail: string | null }
@@ -625,5 +640,63 @@ describe("a write that races another change between the read and the batch", () 
     expect(tag(result)).toBe("AdminStaleEdit")
     expect(query(file, "SELECT score FROM session_results WHERE id = 'res-1'")).toEqual([{ score: 55 }])
     expect(audit(file)).toEqual([])
+  })
+})
+
+describe("a teacher changes the roster the admin has open", () => {
+  it("rejects the admin's stale student edit after the teacher added students, and keeps the teacher's students", async () => {
+    const file = await freshDb()
+    const { run, teacher } = await loadManage(file)
+
+    const added = await teacher((svc) =>
+      svc.bulkCreateStudents("guru-1", "cls-1", { students: [{ name: "Tono", identifier: "NIS-9" }] })
+    )
+    const result = await run((svc) =>
+      svc.updateStudent("owner", "cls-1", "stu-new", { expectedUpdatedAt: V1_ISO, name: "Sari Baru", identifier: null })
+    )
+
+    expect(tag(added)).toBe("ok")
+    expect(Either.isRight(added) ? added.right.map((s) => s.name) : []).toEqual(["Tono"])
+    expect(tag(result)).toBe("AdminStaleEdit")
+    expect(query(file, "SELECT name FROM students WHERE class_id = 'cls-1' ORDER BY name")).toEqual([
+      { name: "Budi" },
+      { name: "Sari" },
+      { name: "Tono" }
+    ])
+    expect(audit(file)).toEqual([])
+  })
+
+  it("rejects the admin's stale add after the teacher removed a student, and the removal stands", async () => {
+    const file = await freshDb()
+    const { run, teacher } = await loadManage(file)
+
+    const removed = await teacher((svc) => svc.removeStudent("guru-1", "cls-1", "stu-new"))
+    const result = await run((svc) =>
+      svc.addStudent("owner", "cls-1", { expectedUpdatedAt: V1_ISO, name: "Sari", identifier: null })
+    )
+
+    expect(tag(removed)).toBe("ok")
+    expect(tag(result)).toBe("AdminStaleEdit")
+    expect(query(file, "SELECT name FROM students WHERE class_id = 'cls-1' ORDER BY name")).toEqual([{ name: "Budi" }])
+    expect(audit(file)).toEqual([])
+  })
+
+  it("lets the admin edit again from the version that includes the teacher's change", async () => {
+    const file = await freshDb()
+    const { run, teacher } = await loadManage(file)
+
+    await teacher((svc) => svc.bulkCreateStudents("guru-1", "cls-1", { students: [{ name: "Tono" }] }))
+    const [fresh] = query<{ updated_at: number }>(file, "SELECT updated_at FROM classes WHERE id = 'cls-1'")
+    const result = await run((svc) =>
+      svc.updateStudent("owner", "cls-1", "stu-new", {
+        expectedUpdatedAt: new Date(fresh!.updated_at).toISOString(),
+        name: "Sari Baru",
+        identifier: null
+      })
+    )
+
+    expect(fresh!.updated_at).toBeGreaterThan(V1)
+    expect(tag(result)).toBe("ok")
+    expect(audit(file).map((r) => r.action)).toEqual(["student.update"])
   })
 })

@@ -178,7 +178,7 @@ export function createHttpApiTestLayer(opts: {
     TestSoalImageModelLive,
     BankServiceLive.pipe(Layer.provide(TestDbLayer)),
     TemplateServiceLive.pipe(Layer.provide(TestDbLayer)),
-    ClassServiceLive.pipe(Layer.provide(TestDbLayer)),
+    ClassServiceLive.pipe(Layer.provide(Layer.merge(TestDbLayer, TestSqlLayer))),
     SessionServiceLive.pipe(Layer.provide(TestDbLayer)),
     GradingServiceLive.pipe(Layer.provide(TestDbLayer)),
     AnalyticsServiceLive.pipe(Layer.provide(TestDbLayer)),
