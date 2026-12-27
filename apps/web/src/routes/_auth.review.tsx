@@ -1510,7 +1510,7 @@ function ReviewPage() {
             <div className="space-y-1.5">
               <Label htmlFor="semester">Semester</Label>
               <Select
-                {...(semester !== "" ? { value: semester } : {})}
+                value={semester}
                 onValueChange={(v) => {
                   const next = v as Semester
                   examDraftStore.setMetadata({ semester: next })
