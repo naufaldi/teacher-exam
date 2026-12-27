@@ -21,7 +21,8 @@ const {
     name: "Budi Santoso",
     email: "budi@example.com",
     image: null as string | null,
-    profileCompleted: true as boolean
+    profileCompleted: true as boolean,
+    role: "teacher" as string
   }
 }))
 
@@ -78,6 +79,7 @@ beforeEach(() => {
   mockSignOut.mockResolvedValue(undefined)
   mockNavigate.mockResolvedValue(undefined)
   mockUser.profileCompleted = true
+  mockUser.role = "teacher"
   mockUser.image = null
   locationReplaceSpy.mockReset()
   Object.defineProperty(window, "location", {
@@ -173,6 +175,16 @@ describe("AuthLayout", () => {
     )
     expect(screen.getByRole("link", { name: "Kelas" })).toHaveAttribute("href", "/kelas")
     expect(screen.getByRole("link", { name: "Analitik" })).toHaveAttribute("href", "/analytics")
+  })
+
+  it("shows the Admin link only to the super admin", () => {
+    const { unmount } = render(<AuthLayout />)
+    expect(screen.queryByRole("link", { name: "Admin" })).not.toBeInTheDocument()
+    unmount()
+
+    mockUser.role = "super_admin"
+    render(<AuthLayout />)
+    expect(screen.getByRole("link", { name: "Admin" })).toHaveAttribute("href", "/admin")
   })
 
   it("links the privacy page from the footer", () => {

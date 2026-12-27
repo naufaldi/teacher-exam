@@ -28,6 +28,7 @@ import { Route as AuthDashboardRouteImport } from './routes/_auth.dashboard'
 import { Route as AuthBankSoalRouteImport } from './routes/_auth.bank-soal'
 import { Route as AuthAnalyticsRouteImport } from './routes/_auth.analytics'
 import { Route as AuthAkunRouteImport } from './routes/_auth.akun'
+import { Route as AuthAdminRouteImport } from './routes/_auth.admin'
 import { Route as AuthUjianOnlineExamIdRouteImport } from './routes/_auth.ujian-online.$examId'
 import { Route as AuthHelpNotasiMatematikaRouteImport } from './routes/_auth.help.notasi-matematika'
 import { Route as AuthCorrectionExamIdRouteImport } from './routes/_auth.correction.$examId'
@@ -126,6 +127,11 @@ const AuthAkunRoute = AuthAkunRouteImport.update({
   path: '/akun',
   getParentRoute: () => AuthRoute,
 } as any)
+const AuthAdminRoute = AuthAdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => AuthRoute,
+} as any)
 const AuthUjianOnlineExamIdRoute = AuthUjianOnlineExamIdRouteImport.update({
   id: '/ujian-online/$examId',
   path: '/ujian-online/$examId',
@@ -148,6 +154,7 @@ export interface FileRoutesByFullPath {
   '/bank-soal-publik': typeof BankSoalPublikRoute
   '/kebijakan-privasi': typeof KebijakanPrivasiRoute
   '/privacy': typeof PrivacyRoute
+  '/admin': typeof AuthAdminRoute
   '/akun': typeof AuthAkunRoute
   '/analytics': typeof AuthAnalyticsRoute
   '/bank-soal': typeof AuthBankSoalRoute
@@ -171,6 +178,7 @@ export interface FileRoutesByTo {
   '/bank-soal-publik': typeof BankSoalPublikRoute
   '/kebijakan-privasi': typeof KebijakanPrivasiRoute
   '/privacy': typeof PrivacyRoute
+  '/admin': typeof AuthAdminRoute
   '/akun': typeof AuthAkunRoute
   '/analytics': typeof AuthAnalyticsRoute
   '/bank-soal': typeof AuthBankSoalRoute
@@ -196,6 +204,7 @@ export interface FileRoutesById {
   '/bank-soal-publik': typeof BankSoalPublikRoute
   '/kebijakan-privasi': typeof KebijakanPrivasiRoute
   '/privacy': typeof PrivacyRoute
+  '/_auth/admin': typeof AuthAdminRoute
   '/_auth/akun': typeof AuthAkunRoute
   '/_auth/analytics': typeof AuthAnalyticsRoute
   '/_auth/bank-soal': typeof AuthBankSoalRoute
@@ -221,6 +230,7 @@ export interface FileRouteTypes {
     | '/bank-soal-publik'
     | '/kebijakan-privasi'
     | '/privacy'
+    | '/admin'
     | '/akun'
     | '/analytics'
     | '/bank-soal'
@@ -244,6 +254,7 @@ export interface FileRouteTypes {
     | '/bank-soal-publik'
     | '/kebijakan-privasi'
     | '/privacy'
+    | '/admin'
     | '/akun'
     | '/analytics'
     | '/bank-soal'
@@ -268,6 +279,7 @@ export interface FileRouteTypes {
     | '/bank-soal-publik'
     | '/kebijakan-privasi'
     | '/privacy'
+    | '/_auth/admin'
     | '/_auth/akun'
     | '/_auth/analytics'
     | '/_auth/bank-soal'
@@ -432,6 +444,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthAkunRouteImport
       parentRoute: typeof AuthRoute
     }
+    '/_auth/admin': {
+      id: '/_auth/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AuthAdminRouteImport
+      parentRoute: typeof AuthRoute
+    }
     '/_auth/ujian-online/$examId': {
       id: '/_auth/ujian-online/$examId'
       path: '/ujian-online/$examId'
@@ -457,6 +476,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthRouteChildren {
+  AuthAdminRoute: typeof AuthAdminRoute
   AuthAkunRoute: typeof AuthAkunRoute
   AuthAnalyticsRoute: typeof AuthAnalyticsRoute
   AuthBankSoalRoute: typeof AuthBankSoalRoute
@@ -475,6 +495,7 @@ interface AuthRouteChildren {
 }
 
 const AuthRouteChildren: AuthRouteChildren = {
+  AuthAdminRoute: AuthAdminRoute,
   AuthAkunRoute: AuthAkunRoute,
   AuthAnalyticsRoute: AuthAnalyticsRoute,
   AuthBankSoalRoute: AuthBankSoalRoute,

@@ -25,10 +25,10 @@ const profileRow = {
 let signedIn = true
 
 function userDeleteQuery(table: unknown) {
-  class Query extends Effectable.Class<undefined, never, never> {
+  class Query extends Effectable.Class<Array<{ id: string }>, never, never> {
     commit() {
       if (table === user) signedIn = false
-      return Effect.succeed(undefined)
+      return Effect.succeed(table === user ? [{ id: USER_ID }] : [])
     }
   }
   const query = new Query() as Query & {

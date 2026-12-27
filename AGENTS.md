@@ -49,6 +49,8 @@ AI (choose branch via `AI_PROVIDER`, default **`openai`**):
 
 Optional with defaults: `API_PORT` (3000), `WEB_PORT` (5173)
 
+**Super admin:** `SUPER_ADMIN_EMAIL` is read only by `pnpm --filter @teacher-exam/api admin:bootstrap` (add `--d1-sql`, with `pnpm --silent`, to print the guarded SQL for Cloudflare D1). It binds one existing, Google-verified account as the single super admin. See `docs/ops/SUPER-ADMIN.md`.
+
 **Observability:** optional `OTEL_EXPORTER_OTLP_ENDPOINT` enables OpenTelemetry trace export (AI, DB spans via `@effect/opentelemetry` in `AppLayer`).
 
 **API service layers** (`apps/api/src/layers/AppLayer.ts`): `AppConfig` (Effect Config for env), `AuthService` (better-auth boundary), `CurriculumService` (`@effect/platform` FileSystem), `DbClient`, AI layers, telemetry.

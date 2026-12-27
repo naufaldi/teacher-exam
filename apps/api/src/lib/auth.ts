@@ -56,7 +56,8 @@ export function initAuth(db: AppDb): AuthInstance {
         profileCompleted: { type: "boolean", required: false, defaultValue: false, input: false },
         locale: { type: "string", required: false, defaultValue: "id-ID" },
         timezone: { type: "string", required: false, defaultValue: "Asia/Jakarta" },
-        lastLoginAt: { type: "date", required: false, input: false }
+        lastLoginAt: { type: "date", required: false, input: false },
+        role: { type: "string", required: false, defaultValue: "teacher", input: false }
       }
     },
     databaseHooks: {
