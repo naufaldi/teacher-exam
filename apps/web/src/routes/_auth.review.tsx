@@ -1012,7 +1012,7 @@ function ReviewPage() {
                 <div
                   key={q.id}
                   data-testid={q.generationFailed === true ? `fast-failed-row-${q.number}` : undefined}
-                  className={`flex items-center gap-3 px-4 py-3 transition-colors ${
+                  className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 transition-colors ${
                     q.generationFailed === true
                       ? "bg-danger-bg/40 border-l-4 border-l-danger-solid"
                       : "hover:bg-kertas-50"
@@ -1031,11 +1031,11 @@ function ReviewPage() {
                       </span>
                     ) :
                     null}
-                  <div className="flex-1 min-w-0 space-y-1">
+                  <div className="flex-1 min-w-0 basis-[calc(100%-2.25rem)] sm:basis-0 space-y-1">
                     {q.generationFailed === true ?
                       <span className="text-caption font-medium text-danger-fg">Gagal dibuat</span> :
                       null}
-                    <p className="text-body-sm text-text-primary truncate min-w-0">
+                    <p className="text-body-sm text-text-primary min-w-0 break-words line-clamp-2 sm:line-clamp-1">
                       <MathText text={q.text.split("\n")[0] ?? ""} />
                     </p>
                     {q.figure ? <FigureSvg figure={q.figure} /> : null}
@@ -1066,7 +1066,7 @@ function ReviewPage() {
                       </div>
                     ) :
                     (
-                      <>
+                      <div className="flex shrink-0 items-center gap-3 ml-9 sm:ml-0">
                         <FastModeAnswerKeyBadge question={q} />
                         {q.topic ? <FastModeTopicBadge topic={q.topic} /> : null}
                         <button
@@ -1077,7 +1077,7 @@ function ReviewPage() {
                         >
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
-                      </>
+                      </div>
                     )}
                 </div>
               ))}
