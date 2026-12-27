@@ -19,6 +19,7 @@ export type SuperAdminBootstrapRefusal =
   | "another_super_admin"
   | "legacy_google_holder"
   | "not_super_admin"
+  | "incomplete_admin"
 
 export class SuperAdminBootstrapRefused extends Data.TaggedError("SuperAdminBootstrapRefused")<{
   readonly reason: SuperAdminBootstrapRefusal
@@ -43,8 +44,9 @@ type AccountRow = {
   readonly otherProviders: number
 }
 
-const isPasswordOnlyAdmin = (row: AccountRow) =>
-  row.role === "super_admin" && Number(row.credentials) === 1 && Number(row.otherProviders) === 0
+const isPasswordAdminRecord = (row: AccountRow) => row.role === "super_admin" && Number(row.otherProviders) === 0
+
+const isPasswordOnlyAdmin = (row: AccountRow) => isPasswordAdminRecord(row) && Number(row.credentials) === 1
 
 export function isAcceptableSuperAdminPassword(password: string): boolean {
   return password.length >= SUPER_ADMIN_PASSWORD_MIN && password.length <= SUPER_ADMIN_PASSWORD_MAX
@@ -91,7 +93,7 @@ export function runSuperAdminBootstrap(
       const current = (yield* holders())[0]
 
       if (input.mode === "reset") {
-        if (target === undefined || !isPasswordOnlyAdmin(target)) {
+        if (target === undefined || !isPasswordAdminRecord(target)) {
           return yield* Effect.fail(new SuperAdminBootstrapRefused({ reason: "not_super_admin" }))
         }
         for (const statement of resetSuperAdminPasswordStatements(credential)) yield* sql.unsafe(statement)
@@ -101,7 +103,10 @@ export function runSuperAdminBootstrap(
       if (target !== undefined && isPasswordOnlyAdmin(target)) {
         return { outcome: "already_exists" as const, userId: target.id }
       }
-      if (current !== undefined && !isPasswordOnlyAdmin(current)) {
+      if (target !== undefined && isPasswordAdminRecord(target)) {
+        return yield* Effect.fail(new SuperAdminBootstrapRefused({ reason: "incomplete_admin" }))
+      }
+      if (current !== undefined && !isPasswordAdminRecord(current)) {
         return yield* Effect.fail(new SuperAdminBootstrapRefused({ reason: "legacy_google_holder" }))
       }
       if (target !== undefined) {

@@ -59,7 +59,7 @@ npx wrangler d1 execute <database> --remote --file "$sql"
 rm -f "$sql"
 ```
 
-Every statement repeats the rules in its `WHERE` clause: no existing user with that email, no existing super admin. The unique index still blocks a second admin. The file ends with `SELECT id, email, role, credentials, otherProviders FROM user WHERE role = 'super_admin'`. A healthy result is one row with `credentials = 1` and `otherProviders = 0`. D1 cannot report a refusal, so if that row is missing or shows a different email, nothing was created; read the reasons above. The local rehearsal (`scripts/d1-rehearsal/admin-bootstrap.mjs`) runs exactly this flow against local D1.
+Every statement repeats the rules in its `WHERE` clause: no existing user with that email, no existing super admin. The unique index still blocks a second admin. The file ends with `SELECT id, email, role, credentials, otherProviders FROM user WHERE role = 'super_admin'`. A healthy result is one row with `credentials = 1` and `otherProviders = 0`. D1 cannot report a refusal, so if that row is missing or shows a different email, nothing was created; read the reasons above. If the row shows `credentials = 0`, the run stopped after creating the user: run the same command with `--reset-password` to set its password. The local rehearsal (`scripts/d1-rehearsal/admin-bootstrap.mjs`) runs exactly this flow against local D1.
 
 ## Signing in
 

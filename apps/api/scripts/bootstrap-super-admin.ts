@@ -19,7 +19,8 @@ const REFUSALS: Record<SuperAdminBootstrapRefusal, string> = {
   another_super_admin: "Another account is already the super admin. Nothing changed.",
   legacy_google_holder:
     "A super admin from the old Google bootstrap still exists. Demote it first (docs/ops/SUPER-ADMIN.md), then rerun.",
-  not_super_admin: "No password super admin uses this email, so there is no password to reset."
+  not_super_admin: "No password super admin uses this email, so there is no password to reset.",
+  incomplete_admin: "This super admin has no password yet (an interrupted bootstrap). Rerun with --reset-password."
 }
 
 async function readPassword(): Promise<string> {

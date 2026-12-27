@@ -127,6 +127,19 @@ describe("super admin bootstrap", () => {
     expect(audits(file)).toEqual(["super_admin.bootstrap", "super_admin.password_reset"])
   })
 
+  it("repairs a half-finished bootstrap that created the admin without a password", async () => {
+    const file = await fixture()
+    await run(file, { email: "admin@synthetic.test", password: PASSWORD, mode: "create" })
+    const db = new Database(file)
+    db.exec("DELETE FROM account WHERE provider_id = 'credential'")
+    db.close()
+
+    const result = await run(file, { email: "admin@synthetic.test", password: OTHER_PASSWORD, mode: "reset" })
+
+    expect(result).toEqual(Either.right(expect.objectContaining({ outcome: "password_reset" })))
+    expect(await verifyPassword({ hash: adminHash(file), password: OTHER_PASSWORD })).toBe(true)
+  })
+
   it("refuses a reset for anyone who is not the password-only admin", async () => {
     const file = await fixture()
 
