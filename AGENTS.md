@@ -26,6 +26,9 @@ pnpm 10.34.10 + Turborepo monorepo. Node >= 22.19 required.
 | DB studio | `cd packages/db && pnpm drizzle-kit studio` |
 | Dev API only | `cd apps/api && node --env-file-if-exists=../../.env --watch --import tsx/esm src/index.ts` |
 | Dev web only | `cd apps/web && pnpm vite --port 5173` |
+| Worker dry-run | `pnpm exec wrangler deploy --dry-run --env <staging\|production>` (after the web build) |
+| Load verified SQLite into D1 | `pnpm --filter @teacher-exam/db db:d1-load <verified.sqlite> --database <name> [--env <env>] (--local\|--remote)` |
+| Workers + D1 rehearsal | `bash scripts/d1-rehearsal/run.sh` (Docker, invented data, local only) |
 
 ## TypeScript Conventions
 
@@ -48,6 +51,8 @@ AI (choose branch via `AI_PROVIDER`, default **`openai`**):
 - **`AI_PROVIDER=openai`** (native OpenAI API via `openai` SDK): `OPENAI_API_KEY`, optional `OPENAI_BASE_URL` (direct OpenAI or Astra Flow), `AI_MODEL`, `AI_DISCUSSION_MODEL` (defaults `gpt-6-luna`). PDF materi uses OpenAI Responses API; no Claude fallback required for runtime flows.
 
 Optional with defaults: `API_PORT` (3000), `WEB_PORT` (5173)
+
+**Cloudflare Worker:** bindings `DB` (D1), `FILES` (R2), `BROWSER` (Browser Run) per env in `wrangler.jsonc`; secrets via `wrangler secret put`. The Worker ignores `DATABASE_URL` and `OBJECT_STORAGE_BACKEND` and never accepts `DEV_AUTH_*` or `SENTRY_DSN`. Release steps and what is verified: **`docs/ops/CLOUDFLARE.md`**.
 
 **Observability:** optional `OTEL_EXPORTER_OTLP_ENDPOINT` enables OpenTelemetry trace export (AI, DB spans via `@effect/opentelemetry` in `AppLayer`).
 

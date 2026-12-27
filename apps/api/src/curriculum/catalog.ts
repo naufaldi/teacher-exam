@@ -1,6 +1,6 @@
 import { type ExamSubject, type Grade, SUBJECT_LABEL, type SubjectCatalogItem } from "@teacher-exam/shared"
-import { existsSync } from "node:fs"
-import { curriculumMdPath } from "../lib/curriculum.js"
+import { curriculumMdFilename } from "../lib/curriculum.js"
+import { CURRICULUM_CORPUS } from "./corpus.js"
 import { CURRICULUM_MANIFEST } from "./manifest.js"
 import { getManifestEntry, phaseForGrade } from "./readiness.js"
 
@@ -40,9 +40,13 @@ export function listGenerateCurriculumCatalog(): ReadonlyArray<SubjectCatalogIte
   }))
 }
 
+function hasBundledCorpus(subject: ExamSubject, grade: number): boolean {
+  return Object.hasOwn(CURRICULUM_CORPUS, curriculumMdFilename(subject, grade))
+}
+
 export function isReadySibiPdfForGenerate(subject: ExamSubject, grade: number): boolean {
   const entry = getManifestEntry(subject, grade)
-  return entry?.status === "ready" && entry.sourceType === "sibi_pdf" && existsSync(curriculumMdPath(subject, grade))
+  return entry?.status === "ready" && entry.sourceType === "sibi_pdf" && hasBundledCorpus(subject, grade)
 }
 
 function availabilityForGenerate(
@@ -52,5 +56,5 @@ function availabilityForGenerate(
   const entry = getManifestEntry(subject, grade)
   if (entry === undefined) return "missing"
   if (entry.status !== "ready") return entry.status
-  return existsSync(curriculumMdPath(subject, grade)) ? "ready" : "missing"
+  return hasBundledCorpus(subject, grade) ? "ready" : "missing"
 }

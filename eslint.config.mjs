@@ -142,8 +142,14 @@ export default [
     files: ["scripts/**/*.mjs"],
     languageOptions: {
       globals: {
+        Buffer: "readonly",
         console: "readonly",
+        fetch: "readonly",
+        File: "readonly",
+        FormData: "readonly",
         process: "readonly",
+        Response: "readonly",
+        setTimeout: "readonly",
         URL: "readonly"
       }
     }

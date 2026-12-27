@@ -17,8 +17,8 @@ import {
   DEFAULT_OPENAI_MODEL,
   DEFAULT_VALIDATION_MAX_TOKENS
 } from "./constants"
-import { completeOpenAiParts, streamOpenAiParts } from "./openai-effect4"
-import type { OpenAiCompletionRequest, OpenAiFilePart } from "./openai-effect4"
+import { completeOpenAiParts, streamOpenAiParts } from "./openai-responses"
+import type { OpenAiCompletionRequest, OpenAiFilePart } from "./openai-responses"
 import { getPromptSystemContent, getPromptUserFileParts, getPromptUserText } from "./prompt"
 
 export type AiProvider = "anthropic" | "minimax" | "openai"

@@ -1,6 +1,8 @@
 import * as HttpApiBuilder from "@effect/platform/HttpApiBuilder"
 import * as HttpServer from "@effect/platform/HttpServer"
 import { Effect, Layer, ManagedRuntime } from "effect"
+import { applyCors, corsPreflightResponse } from "./api/auth-cors"
+import { makePdfUploadHandlers, type PdfUploadHandlers } from "./api/bridge/pdf-upload-handlers"
 import { createCorsLayer } from "./api/cors"
 import { TeacherExamApi } from "./api/definition"
 import { AccountLive } from "./api/handlers/account"
@@ -30,7 +32,7 @@ import { AiGenerateRateLimitLive, GlobalRateLimitLive } from "./api/middleware/r
 import { AiLayer } from "./api/services/ai"
 import { AnalyticsServiceLive } from "./api/services/analytics-service"
 import { AppConfigLive } from "./api/services/app-config"
-import { AuthServiceLive } from "./api/services/auth-service"
+import { AuthServiceLive, setAuthEffectRunner } from "./api/services/auth-service"
 import { BankServiceLive } from "./api/services/bank-service"
 import { ClassServiceLive } from "./api/services/class-service"
 import { CurriculumServiceLive } from "./api/services/curriculum-service"
@@ -40,26 +42,28 @@ import { type AppDb, DbClient } from "./api/services/db"
 import { setWorkerBrowserRun } from "./api/services/export-browser-run"
 import { ExportServiceLive } from "./api/services/export-service"
 import { GradingServiceLive } from "./api/services/grading-service"
-import { MemoryObjectStorageLive } from "./api/services/object-storage-memory"
+import { R2BindingObjectStorageLive, type R2BucketBinding } from "./api/services/object-storage-r2-binding"
 import { SessionServiceLive } from "./api/services/session-service"
 import { SoalImageModelLive } from "./api/services/soal-image-model"
 import { TemplateServiceLive } from "./api/services/template-service"
 import { withHttpSpan } from "./api/telemetry"
 import { processQueuedGenerationJobs } from "./jobs/generation-worker"
 import { processQueuedIngestJobs } from "./jobs/ingest-worker"
-import { initAuth } from "./lib/auth"
+import { getAuth, initAuth } from "./lib/auth"
+import { assertDevAuthNotEnabledInProduction } from "./lib/dev-auth"
 import { createDefaultAiService } from "./services/AiService"
-import { applyWorkerEnv, type WorkerBindings } from "./worker-env"
+import { applyWorkerEnv, type WorkerBindingsWithDb } from "./worker-env"
 
 type WorkerRuntime = {
   readonly db: AppDb
   readonly handle: (request: Request) => Promise<Response>
+  readonly pdfUploads: PdfUploadHandlers
   readonly runJobs: () => Promise<void>
 }
 
 let runtimePromise: Promise<WorkerRuntime> | undefined
 
-function workerLayer(db: D1Like) {
+function workerLayer(db: D1Like, files: R2BucketBinding | undefined) {
   const dbLayer = D1DbLayer(db)
   const BankServiceWithDbLive = BankServiceLive.pipe(Layer.provide(dbLayer))
   const TemplateServiceWithDbLive = TemplateServiceLive.pipe(Layer.provide(dbLayer))
@@ -90,7 +94,7 @@ function workerLayer(db: D1Like) {
 
   const SupportingLive = Layer.mergeAll(
     CurriculumServiceLive,
-    MemoryObjectStorageLive
+    R2BindingObjectStorageLive(files)
   )
 
   const HandlersLive = Layer.mergeAll(
@@ -127,21 +131,26 @@ function workerLayer(db: D1Like) {
   )
 }
 
-async function bootWorker(env: WorkerBindings): Promise<WorkerRuntime> {
+async function bootWorker(env: WorkerBindingsWithDb): Promise<WorkerRuntime> {
   applyWorkerEnv(env)
+  assertDevAuthNotEnabledInProduction()
   setRateLimitD1(env.DB)
   if (env.BROWSER !== undefined) {
     setWorkerBrowserRun(env.BROWSER)
   }
 
-  const layer = workerLayer(env.DB)
-  const managed = ManagedRuntime.make(layer)
-  const db = await managed.runPromise(DbClient)
+  const dbRuntime = ManagedRuntime.make(D1DbLayer(env.DB))
+  const db = await dbRuntime.runPromise(DbClient)
+  setAuthEffectRunner((effect) => dbRuntime.runPromise(effect))
   initAuth(db)
+
+  const layer = workerLayer(env.DB, env.FILES)
+  const managed = ManagedRuntime.make(layer)
   const { handler } = HttpApiBuilder.toWebHandler(layer)
 
   return {
     db,
+    pdfUploads: makePdfUploadHandlers((effect) => managed.runPromise(effect)),
     handle: async (request) => {
       const url = new URL(request.url)
       const response = await managed.runPromise(
@@ -159,7 +168,7 @@ async function bootWorker(env: WorkerBindings): Promise<WorkerRuntime> {
       const jobLayer = Layer.mergeAll(
         D1DbLayer(env.DB),
         CurriculumServiceLive,
-        MemoryObjectStorageLive
+        R2BindingObjectStorageLive(env.FILES)
       )
       await Effect.runPromise(
         processQueuedIngestJobs(3).pipe(Effect.provide(jobLayer), Effect.ignore)
@@ -171,24 +180,49 @@ async function bootWorker(env: WorkerBindings): Promise<WorkerRuntime> {
   }
 }
 
-export function getWorkerRuntime(env: WorkerBindings): Promise<WorkerRuntime> {
+export function getWorkerRuntime(env: WorkerBindingsWithDb): Promise<WorkerRuntime> {
   if (runtimePromise === undefined) {
-    runtimePromise = bootWorker(env)
+    const booting = bootWorker(env)
+    runtimePromise = booting
+    booting.catch(() => {
+      if (runtimePromise === booting) {
+        runtimePromise = undefined
+      }
+    })
   }
   return runtimePromise
 }
 
-export async function handleWorkerRequest(request: Request, env: WorkerBindings): Promise<Response> {
+function routePdfUpload(request: Request, pathname: string, handlers: PdfUploadHandlers): Promise<Response> | null {
+  const detail = /^\/api\/pdf-uploads\/([^/]+)$/.exec(pathname)
+  if (pathname !== "/api/pdf-uploads" && detail === null) return null
+  if (request.method === "OPTIONS") return Promise.resolve(corsPreflightResponse(request))
+  if (detail === null) {
+    if (request.method === "GET") return handlers.getList(request)
+    if (request.method === "POST") return handlers.post(request)
+    return null
+  }
+  const pdfUploadId = detail[1] ?? ""
+  if (request.method === "GET") return handlers.getDetail(request, pdfUploadId)
+  if (request.method === "DELETE") return handlers.remove(request, pdfUploadId)
+  return null
+}
+
+export async function handleWorkerRequest(request: Request, env: WorkerBindingsWithDb): Promise<Response> {
   const runtime = await getWorkerRuntime(env)
   const url = new URL(request.url)
   if (url.pathname.startsWith("/api/auth/")) {
-    const { getAuth } = await import("./lib/auth.js")
-    return getAuth().handler(request)
+    if (request.method === "OPTIONS") return corsPreflightResponse(request)
+    return applyCors(request, await getAuth().handler(request))
+  }
+  const pdfUpload = routePdfUpload(request, url.pathname, runtime.pdfUploads)
+  if (pdfUpload !== null) {
+    return applyCors(request, await pdfUpload)
   }
   return runtime.handle(request)
 }
 
-export async function runWorkerJobs(env: WorkerBindings): Promise<void> {
+export async function runWorkerJobs(env: WorkerBindingsWithDb): Promise<void> {
   const runtime = await getWorkerRuntime(env)
   await runtime.runJobs()
 }

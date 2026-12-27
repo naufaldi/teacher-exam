@@ -164,4 +164,22 @@ describe("buildOpenAiModelLayers", () => {
     expect(calls[0]?.["stream"]).toBe(true)
     expect(calls[0]?.["max_output_tokens"]).toBe(50)
   })
+
+  it("fails with the HTTP status when the Responses API rejects the request", async () => {
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ error: { message: "bad key" } }), {
+        status: 401,
+        headers: { "content-type": "application/json" }
+      })) as typeof fetch
+
+    const layers = buildOpenAiModelLayers(openAiConfig)
+    const exit = await Effect.runPromiseExit(
+      LanguageModel.generateText({
+        prompt: buildPrompt({ system: "sys", user: "user text" })
+      }).pipe(Effect.provide(layers.text))
+    )
+
+    expect(exit._tag).toBe("Failure")
+    expect(JSON.stringify(exit)).toContain("401")
+  })
 })
