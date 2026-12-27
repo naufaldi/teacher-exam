@@ -166,9 +166,9 @@ function ScoreDistributionChart({ bands }: { bands: ReadonlyArray<ScoreBand> }) 
         {bands.map((band) => {
           const heightPct = Math.max((band.count / max) * 100, 4)
           return (
-            <div key={band.range} className="flex-1 flex flex-col items-center gap-1.5">
+            <div key={band.range} className="flex-1 h-full flex flex-col items-center gap-1.5">
               <span className="text-caption text-text-tertiary tabular-nums">{band.count}</span>
-              <div className="relative w-full h-full rounded-xs bg-kertas-100">
+              <div className="relative w-full flex-1 min-h-0 rounded-xs bg-kertas-100">
                 <div
                   className="absolute inset-x-0 bottom-0 rounded-xs bg-primary-600 transition-all duration-[180ms]"
                   style={{ height: `${heightPct}%` }}

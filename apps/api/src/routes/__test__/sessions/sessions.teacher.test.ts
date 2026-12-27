@@ -305,3 +305,24 @@ describe("students get a short message for a malformed request", () => {
     expect(await res.json()).toEqual({ error: "Data jawaban tidak valid", code: "BAD_REQUEST" })
   })
 })
+
+describe("Koreksi skips a newer session that has no grades yet", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it("returns the latest session that already has graded results", async () => {
+    const graded = makeSession({ id: "ses-graded", createdAt: new Date(Date.now() - 24 * 60 * MINUTE) })
+    const upcoming = makeSession({ id: "ses-upcoming", createdAt: new Date() })
+    mockTables([
+      [exams, [finalExam]],
+      [examSessions, [graded, upcoming]],
+      [sessionResults, [makeResult({ sessionId: "ses-graded" })]]
+    ])
+    const res = await teacherApp().request("/api/exams/exam-1/results")
+    expect(res.status).toBe(200)
+    const body = await json(res)
+    expect(body["sessionId"]).toBe("ses-graded")
+    expect((body["results"] as Array<unknown>).length).toBe(1)
+  })
+})

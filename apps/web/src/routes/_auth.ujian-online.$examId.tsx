@@ -538,7 +538,9 @@ function MonitorPanel({
   }
 
   const students = data?.students ?? []
-  const gradable = students.some((s) => s.state !== "in_progress" && s.score === null)
+  const gradable = students.some((s) =>
+    s.score === null && (s.state === "submitted" || (s.state === "expired" && s.answeredCount > 0))
+  )
 
   return (
     <section className="space-y-4" aria-labelledby="monitor-heading">
@@ -606,32 +608,32 @@ function MonitorPanel({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="text-xs">Nama</TableHead>
-                  <TableHead className="text-xs">Status</TableHead>
-                  <TableHead className="text-xs text-right">Dijawab</TableHead>
+                  <TableHead className="px-3 text-xs sm:px-4">Nama</TableHead>
+                  <TableHead className="px-2 text-xs sm:px-4">Status</TableHead>
+                  <TableHead className="px-2 text-xs text-right sm:px-4">Dijawab</TableHead>
                   <TableHead className="text-xs hidden sm:table-cell">Mulai</TableHead>
-                  <TableHead className="text-xs text-right">Nilai</TableHead>
+                  <TableHead className="px-3 text-xs text-right sm:px-4">Nilai</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {students.map((student) => (
                   <TableRow key={student.id}>
-                    <TableCell className="py-2 text-body-sm font-medium text-text-primary max-w-[10rem] truncate">
+                    <TableCell className="px-3 py-2 text-body-sm font-medium text-text-primary max-w-[8rem] truncate sm:max-w-[14rem] sm:px-4">
                       {student.studentName}
                       {student.identifier ?
                         <span className="block text-caption text-text-tertiary">{student.identifier}</span> :
                         null}
                     </TableCell>
-                    <TableCell className="py-2 text-body-sm">
+                    <TableCell className="px-2 py-2 text-body-sm sm:px-4">
                       <StudentStateLabel state={student.state} />
                     </TableCell>
-                    <TableCell className="py-2 text-body-sm text-right tabular-nums text-text-secondary">
+                    <TableCell className="px-2 py-2 text-body-sm text-right tabular-nums text-text-secondary sm:px-4">
                       {student.answeredCount}/{data.totalQuestions}
                     </TableCell>
                     <TableCell className="py-2 text-body-sm tabular-nums text-text-secondary hidden sm:table-cell">
                       {formatClock(student.joinedAt)}
                     </TableCell>
-                    <TableCell className="py-2 text-body-sm text-right font-semibold tabular-nums text-text-primary">
+                    <TableCell className="px-3 py-2 text-body-sm text-right font-semibold tabular-nums text-text-primary sm:px-4">
                       {student.score ?? "–"}
                     </TableCell>
                   </TableRow>
