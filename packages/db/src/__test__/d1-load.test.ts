@@ -90,6 +90,18 @@ describe("D1 load from the verified SQLite file", () => {
     )
   })
 
+  test("refuses a target with an extra table that holds rows", () => {
+    expect(() => assertEmptyTarget({ user: 0 }, { user: 0, admin_audit_log: 1 })).toThrow(
+      "target D1 has tables the source lacks: admin_audit_log"
+    )
+  })
+
+  test("refuses a target with an extra empty table", () => {
+    expect(() => assertEmptyTarget({ user: 0 }, { user: 0, admin_audit_log: 0 })).toThrow(
+      "target D1 has tables the source lacks: admin_audit_log"
+    )
+  })
+
   test("refuses a target that is missing a table", () => {
     expect(() => assertEmptyTarget({ user: 0, exams: 0 }, { user: 0 })).toThrow(
       "target D1 lacks tables: exams; apply the D1 migrations first"

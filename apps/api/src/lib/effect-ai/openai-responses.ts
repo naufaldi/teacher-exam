@@ -169,8 +169,8 @@ async function postResponses(request: OpenAiCompletionRequest, payload: Record<s
     body: JSON.stringify(payload)
   })
   if (!response.ok) {
-    const detail = (await response.text()).slice(0, 500)
-    throw new Error(`OpenAI Responses API returned ${response.status}: ${detail}`)
+    await response.body?.cancel()
+    throw new Error(`OpenAI Responses API returned HTTP ${response.status}`)
   }
   return response
 }
@@ -234,6 +234,13 @@ export async function* streamOpenAiParts(
 ): AsyncGenerator<OpenAiStreamPart | OpenAiFinishPart> {
   const response = await postResponses(request, { ...requestPayload(request), stream: true })
   const events = parseSseEvents(await response.text())
+  const failure = events.find((event) => event.type === "error" || event.type === "response.failed")
+  if (failure !== undefined) {
+    throw new Error(`OpenAI Responses stream reported ${failure.type}`)
+  }
+  if (!events.some((event) => event.type === "response.completed" || event.type === "response.incomplete")) {
+    throw new Error("OpenAI Responses stream ended before the response completed")
+  }
   const id = "openai-text"
   let usage: OpenAiFinishPart["usage"] = { inputTokens: 0, outputTokens: 0, totalTokens: 0 }
   let reason: OpenAiFinishPart["reason"] = "stop"
@@ -242,17 +249,9 @@ export async function* streamOpenAiParts(
     if (event.type === "response.output_text.delta" && event.delta !== undefined) {
       yield { type: "text-delta", id, delta: event.delta }
     }
-    if (
-      (event.type === "response.completed" || event.type === "response.incomplete" ||
-        event.type === "response.failed") &&
-      event.response !== undefined
-    ) {
+    if ((event.type === "response.completed" || event.type === "response.incomplete") && event.response !== undefined) {
       usage = readUsage(event.response)
-      reason = event.type === "response.incomplete"
-        ? "length"
-        : event.type === "response.failed"
-        ? "unknown"
-        : "stop"
+      reason = event.type === "response.incomplete" ? "length" : "stop"
     }
   }
   yield { type: "text-end", id }

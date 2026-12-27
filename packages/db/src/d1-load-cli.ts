@@ -4,7 +4,14 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
-import { assertEmptyTarget, assertSameCounts, buildD1LoadPlan, countQuery, renderD1LoadSql } from "./d1-load"
+import {
+  assertEmptyTarget,
+  assertSameCounts,
+  buildD1LoadPlan,
+  countQuery,
+  isAppTable,
+  renderD1LoadSql
+} from "./d1-load"
 
 const usage =
   "usage: db:d1-load <verified.sqlite> --database <name> [--env <staging|production>] (--local [--persist-to <dir>] | --remote)"
@@ -48,13 +55,12 @@ function query<T>(sql: string): Array<T> {
   return parsed.flatMap((result) => result.results ?? [])
 }
 
-function targetCounts(tables: ReadonlyArray<string>): Record<string, number> {
-  const existing = new Set(
-    query<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'").map((row) => row.name)
-  )
-  const present = tables.filter((table) => existing.has(table))
-  if (present.length === 0) return {}
-  return Object.fromEntries(query<{ name: string; n: number }>(countQuery(present)).map((row) => [row.name, row.n]))
+function targetCounts(): Record<string, number> {
+  const tables = query<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
+    .map((row) => row.name)
+    .filter((name) => isAppTable(name))
+  if (tables.length === 0) return {}
+  return Object.fromEntries(query<{ name: string; n: number }>(countQuery(tables)).map((row) => [row.name, row.n]))
 }
 
 const plan = buildD1LoadPlan(resolve(sqlitePath))
@@ -63,7 +69,7 @@ const where = `${database}${values.env === undefined ? "" : ` (env ${values.env}
 }`
 console.log(`source ${sqlitePath}: ${plan.statements.length} rows in ${plan.tables.length} tables`)
 
-assertEmptyTarget(plan.counts, targetCounts(plan.tables))
+assertEmptyTarget(plan.counts, targetCounts())
 
 const work = mkdtempSync(join(tmpdir(), "teacher-exam-d1-load-"))
 const sqlFile = join(work, "load.sql")
@@ -80,7 +86,7 @@ try {
   rmSync(work, { recursive: true, force: true })
 }
 
-const loaded = targetCounts(plan.tables)
+const loaded = targetCounts()
 assertSameCounts(plan.counts, loaded)
 const violations = query<Record<string, unknown>>("PRAGMA foreign_key_check")
 if (violations.length > 0) {

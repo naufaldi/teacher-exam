@@ -31,11 +31,16 @@ function literal(value: unknown, where: string): string {
   return fail(`${where} holds an unsupported value of type ${typeof value}`)
 }
 
+/** Application tables: everything except SQLite, D1 and migration bookkeeping. */
+export function isAppTable(name: string): boolean {
+  return !name.startsWith("sqlite_") && !name.startsWith("_cf_") && !skippedTables.has(name)
+}
+
 function appTables(sqlite: Database.Database): Array<string> {
-  const names = sqlite.prepare(
-    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name"
-  ).all() as Array<{ name: string }>
-  return names.map((row) => row.name).filter((name) => !skippedTables.has(name))
+  const names = sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as Array<
+    { name: string }
+  >
+  return names.map((row) => row.name).filter((name) => isAppTable(name))
 }
 
 function parentsFirst(sqlite: Database.Database, tables: Array<string>): Array<string> {
@@ -121,10 +126,22 @@ export function countQuery(tables: ReadonlyArray<string>): string {
     .join("; ")
 }
 
+/**
+ * The target must have exactly the source's application tables, every one empty. `target` counts every
+ * application table that exists in the target database.
+ */
 export function assertEmptyTarget(expected: Record<string, number>, target: Record<string, number>): void {
   const missing = Object.keys(expected).filter((table) => target[table] === undefined)
   if (missing.length > 0) fail(`target D1 lacks tables: ${missing.join(", ")}; apply the D1 migrations first`)
-  const filled = Object.keys(expected).filter((table) => (target[table] ?? 0) > 0)
+  const extra = Object.keys(target).filter((table) => expected[table] === undefined)
+  if (extra.length > 0) {
+    fail(
+      `target D1 has tables the source lacks: ${
+        extra.join(", ")
+      }; build the source and the target from the same migrations`
+    )
+  }
+  const filled = Object.keys(target).filter((table) => (target[table] ?? 0) > 0)
   if (filled.length > 0) {
     fail(
       `refusing to load into a D1 database that already holds data: ${

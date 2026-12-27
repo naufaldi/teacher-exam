@@ -15,6 +15,15 @@ const env = { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "true" }
 let persist: string
 let source: string
 
+function migrateLocal(): void {
+  const migrate = spawnSync(
+    wranglerBin,
+    ["d1", "migrations", "apply", "teacher-exam", "--local", "--persist-to", persist],
+    { cwd: repoRoot, encoding: "utf8", env }
+  )
+  expect(migrate.status, migrate.stderr).toBe(0)
+}
+
 function runLoad(): { status: number | null; output: string } {
   const result = spawnSync(
     process.execPath,
@@ -57,12 +66,7 @@ beforeAll(async () => {
     "INSERT INTO exams (id, user_id, title, grade, difficulty, topics, is_public, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
   ).run("e-1", "u-1", "Ulangan Pecahan", 5, "sedang", "[\"Pecahan\"]", 1, 1772500923004, 1772500923004)
   db.close()
-  const migrate = spawnSync(
-    wranglerBin,
-    ["d1", "migrations", "apply", "teacher-exam", "--local", "--persist-to", persist],
-    { cwd: repoRoot, encoding: "utf8", env }
-  )
-  expect(migrate.status, migrate.stderr).toBe(0)
+  migrateLocal()
 }, 120_000)
 
 describe("db:d1-load against a local D1 database", () => {
@@ -79,7 +83,22 @@ describe("db:d1-load against a local D1 database", () => {
 
     const second = runLoad()
     expect(second.status).not.toBe(0)
-    expect(second.output).toContain("refusing to load into a D1 database that already holds data: user has 1 row(s)")
+    expect(second.output).toContain("refusing to load into a D1 database that already holds data")
+    expect(second.output).toContain("user has 1 row(s)")
+    expect(second.output).toContain("exams has 1 row(s)")
     expect(localRows("SELECT count(*) AS n FROM exams")).toEqual([{ n: 1 }])
+  }, 120_000)
+
+  test("refuses a target that holds a table the source lacks, even one the source never mentions", () => {
+    persist = join(mkdtempSync(join(tmpdir(), "teacher-exam-d1-cli-extra-")), "state")
+    migrateLocal()
+    localRows("CREATE TABLE admin_audit_log (id text PRIMARY KEY, action text NOT NULL)")
+    localRows("INSERT INTO admin_audit_log (id, action) VALUES ('a-1', 'existing')")
+
+    const load = runLoad()
+
+    expect(load.status).not.toBe(0)
+    expect(load.output).toContain("target D1 has tables the source lacks: admin_audit_log")
+    expect(localRows("SELECT count(*) AS n FROM user")).toEqual([{ n: 0 }])
   }, 120_000)
 })

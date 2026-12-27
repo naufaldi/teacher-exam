@@ -8,11 +8,11 @@ Nothing in this repository provisions Cloudflare resources, deploys, changes DNS
 
 | Area | Result | Evidence | Real or substitute |
 |---|---|---|---|
-| Build | `wrangler deploy --dry-run` passes for the default, `staging` and `production` envs and lists `DB`, `FILES`, `BROWSER`, `ASSETS` | `apps/api/src/__test__/cloudflare-wrangler-config.test.ts`, CI `worker` job | Real Wrangler bundle |
+| Build | `wrangler deploy --dry-run` passes for the default, `staging` and `production` envs and lists `DB`, `FILES`, `BROWSER`, `ASSETS` | `apps/api/src/__test__/cloudflare-wrangler-config.test.ts`, CI `web` job (Worker dry-run step) | Real Wrangler bundle |
 | Worker boot | The deploy bundle starts in workerd; health pings D1; auth, API and PDF upload routes answer | `apps/api/src/__test__/worker-workerd.test.ts` (Miniflare, local D1 + R2) | Real workerd, local D1/R2 |
 | Missing bindings | No `DB` → every `/api/*` request returns 503 `Missing D1 binding DB…`; no `FILES` → uploads return 503 `Missing R2 binding FILES…`. Nothing falls back to a file or memory | same suite | Real workerd |
 | Dev login | Compiled off in deploy bundles (`wrangler deploy` bakes `NODE_ENV=production`); setting `DEV_AUTH_ENABLED` there fails closed | same suite | Real workerd |
-| D1 load | `db:d1-load` copies every row of the verified SQLite file into an empty D1, checks per-table counts and `PRAGMA foreign_key_check`, refuses a non-empty target, stops on a row over D1's 100,000-byte statement limit | `packages/db/src/__test__/d1-load*.test.ts` | Real local D1 via Wrangler |
+| D1 load | `db:d1-load` copies every row of the verified SQLite file into an empty D1, checks per-table counts and `PRAGMA foreign_key_check`, refuses a target with any populated table or with tables the source lacks, stops on a row over D1's 100,000-byte statement limit | `packages/db/src/__test__/d1-load*.test.ts` | Real local D1 via Wrangler |
 | Rehearsal | Synthetic Postgres 16 at `ed5bf63` → export → import → local D1 → `wrangler dev` → 13-step journey → Postgres `pg_dump` unchanged | `bash scripts/d1-rehearsal/run.sh`, CI `d1-rehearsal` job | Real Postgres, Wrangler, D1, R2; invented data |
 | Teacher authoring | Imported exams, share page and results visible; duplicate, edit question, finalize | rehearsal | Real |
 | Student delivery and grading | Schedule session, student joins, saves, submits; auto-grade gives the expected score (2 of 5 → 40) | rehearsal | Real |
@@ -78,15 +78,15 @@ Never set on the Worker: `DEV_AUTH_*` (fails closed), `SENTRY_DSN` (Node SDK onl
 1. **Resources:** `wrangler d1 create teacher-exam-<env>`, `wrangler r2 bucket create teacher-exam-<env>-files`. Put the D1 `database_id` in `wrangler.jsonc` and merge that change.
 2. **Secrets:** `wrangler secret put …` for the table above.
 3. **Schema:** `pnpm exec wrangler d1 migrations apply teacher-exam-<env> --env <env> --remote`.
-4. **Staging first:** run the data steps below against `staging` with the same export, deploy `--env staging`, and check on the `workers.dev` URL: sign in with Google, open one existing exam and one share link, export a PDF, run one small generation (paid, needs approval).
+4. **Staging first, with invented data only.** Never load a production export into staging: it holds sessions, OAuth tokens, student records and queued jobs, and the staging cron would run those jobs. Give staging its own secrets (a new `SESSION_SECRET`, a separate Google OAuth client or redirect URI, its own AI key or none), load the rehearsal's synthetic `verified.sqlite` (`bash scripts/d1-rehearsal/run.sh <dir>` leaves it in `<dir>`) with `db:d1-load … --env staging --remote`, deploy `--env staging`, and check on the `workers.dev` URL: Google sign-in, an exam, a share link, a PDF export, and one small generation (paid, needs approval).
 5. **Freeze writes on the VPS:** `docker stop teacher-exam-api-1`. Postgres keeps running untouched.
 6. **Duplicate preflight:** step 3 of `docs/ops/SQLITE-CUTOVER.md`. Any output stops the cutover; restart the VPS API.
-7. **Export and import:** `scripts/legacy-postgres-export.sh` and `db:import-legacy` as in `SQLITE-CUTOVER.md` steps 4–5. This makes the verified SQLite file; it does not touch the running VPS database.
+7. **Export and import:** `scripts/legacy-postgres-export.sh` and `db:import-legacy` as in `SQLITE-CUTOVER.md` steps 4–5, run after the write freeze so the snapshot is fresh. This makes the verified SQLite file; it does not touch the running VPS database. Check `ingest_jobs` and `generation_jobs` for `queued`/`running` rows first: the production cron resumes them after deploy, and generation jobs make paid AI calls.
 8. **Load D1:**
    ```bash
    pnpm --filter @teacher-exam/db db:d1-load /path/verified.sqlite --database teacher-exam-production --env production --remote
    ```
-   It refuses a database that already holds rows, writes from a private temp file, then compares counts and foreign keys. Compare its per-table counts with the `counts` line at the end of the export.
+   It refuses a database that already holds rows or whose tables differ from the source, writes from a private temp file, then compares counts and foreign keys. Compare its per-table counts with the `counts` line at the end of the export.
    Once the super-admin change (teacher-exam#312) is merged, its migration ships with the others and the bootstrap SQL from `docs/ops/SUPER-ADMIN.md` runs after this load with `wrangler d1 execute teacher-exam-<env> --env <env> --remote --file …`.
 9. **Files:** copy every `documents/<user>/<doc>/original.pdf` object the VPS holds into `teacher-exam-production-files` (or bind `FILES` to the bucket the VPS already uses when `OBJECT_STORAGE_BACKEND=r2`). Not rehearsed with real objects.
 10. **Deploy:** `pnpm exec wrangler deploy --env production` after `VITE_API_URL=/api pnpm --filter @teacher-exam/web build`.
