@@ -1,6 +1,6 @@
-import { db } from "@teacher-exam/db"
+import { db, exams, examSessions, questions } from "@teacher-exam/db"
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest"
-import { makeChain, makeExamRow, makeQuestionRow } from "./helpers"
+import { makeExamRow, makeQuestionRow, selectByTable } from "./helpers"
 import { buildHttpApiTestApp } from "./http-api-setup"
 
 vi.mock("drizzle-orm", () => ({
@@ -15,12 +15,15 @@ function publishedExamMocks() {
     publishedAt: new Date("2026-05-08T09:00:00.000Z"),
     status: "final"
   })
-  let callCount = 0
-  ;(db.select as Mock).mockImplementation(() => {
-    callCount++
-    if (callCount % 2 === 1) return makeChain([examRow])
-    return makeChain([makeQuestionRow({ examId: "exam-1", status: "accepted", number: 1 })])
-  })
+  ;(db.select as Mock).mockImplementation(
+    selectByTable(
+      new Map<unknown, ReadonlyArray<unknown>>([
+        [exams, [examRow]],
+        [questions, [makeQuestionRow({ examId: "exam-1", status: "accepted", number: 1 })]],
+        [examSessions, []]
+      ])
+    )
+  )
 }
 
 describe("public exam and export IP rate limits", () => {

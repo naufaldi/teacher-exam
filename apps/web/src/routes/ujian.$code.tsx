@@ -1,9 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router"
-import type { SessionDetailResponse, SessionQuestion, SessionStudent, SubmitSessionInput } from "@teacher-exam/shared"
+import type { SessionAttempt, SessionDetailResponse, SessionQuestion, SubmitSessionInput } from "@teacher-exam/shared"
 import { Button, Card } from "@teacher-exam/ui"
 import { Either, Match } from "effect"
-import { useEffect, useMemo, useState } from "react"
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { MathText } from "../components/math-text.js"
+import type { ApiClientFailure } from "../lib/api-errors.js"
 import { api } from "../lib/api.js"
 
 export const Route = createFileRoute("/ujian/$code")({
@@ -17,17 +18,90 @@ type AnswerByQuestion = Record<
   | { _tag: "true_false"; answers: Array<boolean> }
 >
 
+type SaveState = "idle" | "saving" | "saved" | "error"
+
+const AUTOSAVE_DELAY_MS = 800
+const SAVE_RETRY_MS = 3000
+
+function tokenKey(code: string): string {
+  return `ujian:${code}`
+}
+
+function readStoredToken(code: string): string | null {
+  try {
+    return window.localStorage.getItem(tokenKey(code))
+  } catch {
+    return null
+  }
+}
+
+function storeToken(code: string, token: string): void {
+  try {
+    window.localStorage.setItem(tokenKey(code), token)
+  } catch {
+    return
+  }
+}
+
+function forgetToken(code: string): void {
+  try {
+    window.localStorage.removeItem(tokenKey(code))
+  } catch {
+    return
+  }
+}
+
+function failureCode(failure: ApiClientFailure): string | null {
+  return failure._tag === "ApiClientError" ? failure.code : null
+}
+
+function failureStatus(failure: ApiClientFailure): number | null {
+  return failure._tag === "ApiClientError" ? failure.status : null
+}
+
+function formatClock(iso: string): string {
+  return new Date(iso).toLocaleString("id-ID", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    hour: "2-digit",
+    minute: "2-digit"
+  })
+}
+
+function NoticeCard({ children, title }: { title: string; children: ReactNode }) {
+  return (
+    <div className="min-h-screen bg-bg-app flex items-center justify-center px-6">
+      <Card className="max-w-md w-full p-6 text-center space-y-2">
+        <h1 className="text-h2 font-semibold text-text-primary">{title}</h1>
+        {children}
+      </Card>
+    </div>
+  )
+}
+
 function UjianTakeExamPage() {
   const { code } = Route.useParams()
   const [detail, setDetail] = useState<SessionDetailResponse | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [student, setStudent] = useState<SessionStudent | null>(null)
+  const [attempt, setAttempt] = useState<SessionAttempt | null>(null)
+  const [resuming, setResuming] = useState(() => readStoredToken(code) !== null)
   const [name, setName] = useState("")
   const [answers, setAnswers] = useState<AnswerByQuestion>({})
   const [current, setCurrent] = useState(0)
   const [submitted, setSubmitted] = useState(false)
+  const [timeUp, setTimeUp] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null)
+  const [saveState, setSaveState] = useState<SaveState>("idle")
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  const [resumeFailed, setResumeFailed] = useState(false)
+  const [resumeTick, setResumeTick] = useState(0)
+  const [saveRetryTick, setSaveRetryTick] = useState(0)
+  const dirtyRef = useRef(false)
+  const submittingRef = useRef(false)
+  const answersRef = useRef<AnswerByQuestion>({})
+  answersRef.current = answers
 
   useEffect(() => {
     let cancelled = false
@@ -44,32 +118,109 @@ function UjianTakeExamPage() {
     }
   }, [code])
 
-  const windowClosed = useMemo(() => {
-    if (!detail) return false
-    const now = Date.now()
-    return detail.status === "closed" || now >= new Date(detail.closesAt).getTime()
-  }, [detail])
+  const adoptAttempt = useCallback((next: SessionAttempt) => {
+    storeToken(code, next.token)
+    setAttempt(next)
+    setAnswers(next.answers as AnswerByQuestion)
+    dirtyRef.current = false
+    if (next.submittedAt !== null) setSubmitted(true)
+  }, [code])
 
   useEffect(() => {
-    if (!detail || !student || windowClosed) return
-    const startedAt = Date.now()
-    const end = Math.min(
-      new Date(detail.closesAt).getTime(),
-      startedAt + (detail.durationMinutes ?? 0) * 60_000
-    )
-    setSecondsLeft(Math.max(0, Math.floor((end - startedAt) / 1000)))
-    const id = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev === null) return prev
-        if (prev <= 1) {
-          window.clearInterval(id)
-          return 0
+    const token = readStoredToken(code)
+    if (token === null) return
+    let cancelled = false
+    api.sessions.public.start(code, { token }).then((result) => {
+      if (cancelled) return
+      setResuming(false)
+      if (Either.isLeft(result)) {
+        if (failureStatus(result.left) === 404) {
+          forgetToken(code)
+          return
         }
-        return prev - 1
-      })
-    }, 1000)
+        setResumeFailed(true)
+        return
+      }
+      setResumeFailed(false)
+      adoptAttempt(result.right)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [code, adoptAttempt, resumeTick])
+
+  useEffect(() => {
+    if (attempt !== null) return
+    const id = window.setInterval(() => setNowMs(Date.now()), 15_000)
     return () => window.clearInterval(id)
-  }, [detail, student, windowClosed])
+  }, [attempt])
+
+  const submitAnswers = useCallback(async (): Promise<void> => {
+    if (!attempt || submittingRef.current) return
+    submittingRef.current = true
+    setError(null)
+    const input: SubmitSessionInput = { token: attempt.token, answers: answersRef.current }
+    const result = await api.sessions.public.submit(code, input)
+    submittingRef.current = false
+    if (Either.isRight(result)) {
+      dirtyRef.current = false
+      setSubmitted(true)
+      return
+    }
+    const status = failureStatus(result.left)
+    if (status === 409) {
+      setSubmitted(true)
+      return
+    }
+    if (failureCode(result.left) === "SESSION_CLOSED") {
+      setTimeUp(true)
+      return
+    }
+    setError("Gagal mengumpulkan jawaban. Periksa koneksi lalu coba lagi.")
+  }, [attempt, code])
+
+  useEffect(() => {
+    if (!attempt || submitted || timeUp) return
+    const offset = Date.parse(attempt.serverNow) - Date.now()
+    const deadline = Date.parse(attempt.deadlineAt)
+    const tick = (): void => {
+      const left = Math.max(0, Math.floor((deadline - (Date.now() + offset)) / 1000))
+      setSecondsLeft(left)
+      if (left === 0) {
+        window.clearInterval(id)
+        void submitAnswers()
+      }
+    }
+    const id = window.setInterval(tick, 1000)
+    tick()
+    return () => window.clearInterval(id)
+  }, [attempt, submitted, timeUp, submitAnswers])
+
+  useEffect(() => {
+    if (!attempt || submitted || timeUp || !dirtyRef.current) return
+    const id = window.setTimeout(() => {
+      setSaveState("saving")
+      api.sessions.public.saveAnswers(code, { token: attempt.token, answers: answersRef.current }).then(
+        (result) => {
+          if (Either.isRight(result)) {
+            setSaveState("saved")
+            return
+          }
+          if (failureStatus(result.left) === 409) {
+            setSubmitted(true)
+            return
+          }
+          if (failureCode(result.left) === "SESSION_CLOSED") {
+            setTimeUp(true)
+            return
+          }
+          setSaveState("error")
+          window.setTimeout(() => setSaveRetryTick((t) => t + 1), SAVE_RETRY_MS)
+        }
+      )
+    }, AUTOSAVE_DELAY_MS)
+    return () => window.clearTimeout(id)
+  }, [answers, attempt, code, submitted, timeUp, saveRetryTick])
 
   // Anti-cheat: flag on tab hide, disable copy
   useEffect(() => {
@@ -92,41 +243,34 @@ function UjianTakeExamPage() {
   const handleStart = async (): Promise<void> => {
     if (!detail) return
     setError(null)
-    const result = await api.sessions.public.start(detail.sessionCode, { studentName: name })
+    const result = await api.sessions.public.start(detail.sessionCode, { studentName: name.trim() })
     if (Either.isLeft(result)) {
-      setError("Gagal memulai sesi.")
+      const message = Match.value(failureCode(result.left)).pipe(
+        Match.when("SESSION_NOT_OPEN", () => "Ujian belum dibuka. Coba lagi saat waktunya tiba."),
+        Match.when("SESSION_CLOSED", () => "Sesi ujian sudah ditutup."),
+        Match.orElse(() => "Gagal memulai sesi. Periksa koneksi lalu coba lagi.")
+      )
+      setError(message)
       return
     }
-    setStudent(result.right)
+    adoptAttempt(result.right)
   }
 
-  const handleSubmit = async (): Promise<void> => {
-    if (!student || !detail) return
-    setError(null)
-    const input: SubmitSessionInput = {
-      token: student.token,
-      answers
-    }
-    const result = await api.sessions.public.submit(detail.sessionCode, input)
-    if (Either.isLeft(result)) {
-      setError("Gagal mengumpulkan jawaban.")
-      return
-    }
-    setSubmitted(true)
+  const handleAnswer = (questionId: string, answer: AnswerByQuestion[string]): void => {
+    dirtyRef.current = true
+    setSaveState("idle")
+    setAnswers((prev) => ({ ...prev, [questionId]: answer }))
   }
 
   if (loadError) {
     return (
-      <div className="min-h-screen bg-bg-app flex items-center justify-center px-6">
-        <Card className="max-w-md w-full p-6 text-center space-y-2">
-          <h1 className="text-h2 font-semibold text-text-primary">Sesi tidak ditemukan</h1>
-          <p className="text-body-sm text-text-secondary">{loadError}</p>
-        </Card>
-      </div>
+      <NoticeCard title="Sesi tidak ditemukan">
+        <p className="text-body-sm text-text-secondary">{loadError}</p>
+      </NoticeCard>
     )
   }
 
-  if (!detail) {
+  if (!detail || resuming) {
     return (
       <div className="min-h-screen bg-bg-app flex items-center justify-center px-6">
         <p className="text-body-sm text-text-secondary">Memuat sesi…</p>
@@ -134,31 +278,66 @@ function UjianTakeExamPage() {
     )
   }
 
-  if (windowClosed && !student) {
+  if (resumeFailed && !attempt) {
     return (
-      <div className="min-h-screen bg-bg-app flex items-center justify-center px-6">
-        <Card className="max-w-md w-full p-6 text-center space-y-2">
-          <h1 className="text-h2 font-semibold text-text-primary">Ujian berakhir</h1>
-          <p className="text-body-sm text-text-secondary">
-            Sesi ujian ini telah ditutup dan tidak lagi menerima jawaban.
-          </p>
-        </Card>
-      </div>
+      <NoticeCard title="Gagal memuat ujianmu">
+        <p className="text-body-sm text-text-secondary">
+          Jawabanmu masih tersimpan. Periksa koneksi lalu coba lagi.
+        </p>
+        <Button
+          className="w-full"
+          onClick={() => {
+            setResuming(true)
+            setResumeTick((t) => t + 1)
+          }}
+        >
+          Coba lagi
+        </Button>
+      </NoticeCard>
     )
   }
 
   if (submitted) {
     return (
-      <div className="min-h-screen bg-bg-app flex items-center justify-center px-6">
-        <Card className="max-w-md w-full p-6 text-center space-y-2">
-          <h1 className="text-h2 font-semibold text-text-primary">Jawaban terkumpul</h1>
-          <p className="text-body-sm text-text-secondary">Terima kasih telah mengerjakan ujian.</p>
-        </Card>
-      </div>
+      <NoticeCard title="Jawaban terkumpul">
+        <p className="text-body-sm text-text-secondary">Terima kasih telah mengerjakan ujian.</p>
+      </NoticeCard>
     )
   }
 
-  if (!student) {
+  if (timeUp) {
+    return (
+      <NoticeCard title="Waktu habis">
+        <p className="text-body-sm text-text-secondary">
+          Waktu ujian sudah berakhir. Jawaban terakhir yang tersimpan akan dinilai oleh guru.
+        </p>
+      </NoticeCard>
+    )
+  }
+
+  const windowClosed = detail.status === "closed" || nowMs >= Date.parse(detail.closesAt)
+  const notOpenYet = nowMs < Date.parse(detail.opensAt)
+
+  if (!attempt && windowClosed) {
+    return (
+      <NoticeCard title="Ujian berakhir">
+        <p className="text-body-sm text-text-secondary">
+          Sesi ujian ini telah ditutup dan tidak lagi menerima jawaban.
+        </p>
+      </NoticeCard>
+    )
+  }
+
+  if (!attempt && notOpenYet) {
+    return (
+      <NoticeCard title="Ujian belum dibuka">
+        <p className="text-body-sm text-text-secondary">{detail.title}</p>
+        <p className="text-body-sm text-text-secondary">Dibuka {formatClock(detail.opensAt)}.</p>
+      </NoticeCard>
+    )
+  }
+
+  if (!attempt) {
     return (
       <div className="min-h-screen bg-bg-app flex items-center justify-center px-6">
         <Card className="max-w-md w-full p-6 space-y-4">
@@ -175,6 +354,7 @@ function UjianTakeExamPage() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Nama lengkap"
+              autoComplete="name"
             />
           </label>
           {error ? <p className="text-body-sm text-primary-600">{error}</p> : null}
@@ -192,11 +372,22 @@ function UjianTakeExamPage() {
   return (
     <div className="min-h-screen bg-bg-app">
       <main className="max-w-2xl mx-auto px-6 py-8 space-y-6">
-        <div className="flex items-center justify-between">
-          <h1 className="text-h3 font-semibold text-text-primary">{detail.title}</h1>
-          <span className="text-body-sm font-mono text-text-secondary">
-            {secondsLeft !== null ? formatTime(secondsLeft) : "--:--"}
-          </span>
+        <div className="flex items-start justify-between gap-4">
+          <h1 className="text-h3 font-semibold text-text-primary min-w-0">{detail.title}</h1>
+          <div className="shrink-0 text-right">
+            <span className="block text-body-sm font-mono tabular-nums text-text-secondary">
+              {secondsLeft !== null ? formatTime(secondsLeft) : "--:--"}
+            </span>
+            <span className="block text-caption text-text-tertiary" aria-live="polite">
+              {Match.value(saveState).pipe(
+                Match.when("saving", () => "Menyimpan…"),
+                Match.when("saved", () => "Tersimpan"),
+                Match.when("error", () => "Belum tersimpan"),
+                Match.when("idle", () => "\u00a0"),
+                Match.exhaustive
+              )}
+            </span>
+          </div>
         </div>
         {error ? <p className="text-body-sm text-primary-600">{error}</p> : null}
 
@@ -205,7 +396,7 @@ function UjianTakeExamPage() {
           total={detail.questions.length}
           question={question}
           answer={answers[question.id]}
-          onAnswer={(a) => setAnswers((prev) => ({ ...prev, [question.id]: a }))}
+          onAnswer={(a) => handleAnswer(question.id, a)}
         />
 
         <div className="flex items-center justify-between">
@@ -214,7 +405,7 @@ function UjianTakeExamPage() {
           </Button>
           {current < detail.questions.length - 1 ?
             <Button onClick={() => setCurrent((c) => c + 1)}>Berikutnya</Button> :
-            <Button onClick={handleSubmit}>Kumpulkan</Button>}
+            <Button onClick={() => void submitAnswers()}>Kumpulkan</Button>}
         </div>
       </main>
     </div>

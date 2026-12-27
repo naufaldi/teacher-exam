@@ -19,6 +19,7 @@ import {
 } from "@teacher-exam/shared"
 import { and, desc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm"
 import { Context, Data, Effect, Layer, Schema } from "effect"
+import { examHasActiveSession } from "../../lib/exams-query"
 import type { ApiDatabaseError } from "../errors/http"
 import { runDb } from "../lib/db-effect"
 import { DbClient } from "./db"
@@ -378,6 +379,15 @@ export const BankServiceLive = Layer.effect(
             new BankBuildError({
               code: "UNOWNED",
               message: "Lembar tidak tersedia"
+            })
+          )
+        }
+
+        if (sourceExam.userId !== userId && (yield* examHasActiveSession(sourceExam.id))) {
+          return yield* Effect.fail(
+            new BankBuildError({
+              code: "UNOWNED",
+              message: "Lembar sedang dipakai untuk ujian aktif"
             })
           )
         }

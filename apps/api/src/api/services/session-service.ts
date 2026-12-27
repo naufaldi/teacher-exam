@@ -3,13 +3,15 @@ import { resolveExamSubjectLabel } from "@teacher-exam/shared"
 import type {
   CreateSessionInput,
   ExamSession,
+  SaveSessionAnswersInput,
+  SessionAttempt,
   SessionDetailResponse,
   SessionQuestion,
   SessionStudent,
   StartSessionInput,
   SubmitSessionInput
 } from "@teacher-exam/shared"
-import { and, eq } from "drizzle-orm"
+import { and, eq, isNull } from "drizzle-orm"
 import { Context, Data, Effect, Layer, Match } from "effect"
 import { toExam } from "../../lib/exams-query"
 import { rowToQuestion } from "../../lib/question-mapper"
@@ -37,6 +39,14 @@ export class SessionAlreadySubmittedError extends Data.TaggedError("SessionAlrea
   token: string
 }> {}
 
+export class SessionNotOpenError extends Data.TaggedError("SessionNotOpenError")<{
+  code: string
+}> {}
+
+export class SessionClosedError extends Data.TaggedError("SessionClosedError")<{
+  code: string
+}> {}
+
 export class SessionSaveError extends Data.TaggedError("SessionSaveError")<{
   cause: unknown
 }> {}
@@ -57,8 +67,24 @@ export interface SessionServiceApi {
     code: string,
     input: StartSessionInput
   ) => Effect.Effect<
-    SessionStudent,
-    SessionNotFoundError | SessionSaveError | ApiDatabaseError
+    SessionAttempt,
+    | SessionNotFoundError
+    | SessionStudentNotFoundError
+    | SessionNotOpenError
+    | SessionClosedError
+    | SessionSaveError
+    | ApiDatabaseError
+  >
+  readonly saveAnswers: (
+    code: string,
+    input: SaveSessionAnswersInput
+  ) => Effect.Effect<
+    { savedAt: string },
+    | SessionNotFoundError
+    | SessionStudentNotFoundError
+    | SessionAlreadySubmittedError
+    | SessionClosedError
+    | ApiDatabaseError
   >
   readonly submitSession: (
     code: string,
@@ -68,6 +94,7 @@ export interface SessionServiceApi {
     | SessionNotFoundError
     | SessionStudentNotFoundError
     | SessionAlreadySubmittedError
+    | SessionClosedError
     | ApiDatabaseError
   >
 }
@@ -112,6 +139,39 @@ function toExamSession(row: SessionRow): ExamSession {
     status: row.status,
     createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt),
     updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : String(row.updatedAt)
+  }
+}
+
+export const SUBMIT_GRACE_MS = 60_000
+
+function toDate(value: Date | string | number): Date {
+  return value instanceof Date ? value : new Date(value)
+}
+
+export function attemptDeadline(session: SessionRow, joinedAt: Date): Date {
+  const closesAt = toDate(session.closesAt)
+  const minutes = session.durationMinutes
+  if (minutes === null || minutes <= 0) return closesAt
+  const personal = toDate(joinedAt).getTime() + minutes * 60_000
+  return new Date(Math.min(closesAt.getTime(), personal))
+}
+
+function isSessionClosed(session: SessionRow, now: Date): boolean {
+  return session.status === "closed" || now.getTime() >= toDate(session.closesAt).getTime()
+}
+
+function acceptsWrites(session: SessionRow, student: SessionStudentRow, now: Date): boolean {
+  if (session.status === "closed") return false
+  const deadline = attemptDeadline(session, toDate(student.joinedAt))
+  return now.getTime() <= deadline.getTime() + SUBMIT_GRACE_MS
+}
+
+function toSessionAttempt(row: SessionStudentRow, session: SessionRow, now: Date): SessionAttempt {
+  return {
+    ...toSessionStudent(row),
+    deadlineAt: attemptDeadline(session, toDate(row.joinedAt)).toISOString(),
+    serverNow: now.toISOString(),
+    answers: (row.answers ?? {}) as SessionAttempt["answers"]
   }
 }
 
@@ -176,6 +236,48 @@ export const SessionServiceLive = Layer.effect(
           return yield* Effect.fail(new SessionNotFoundError({ code }))
         }
         return row
+      })
+
+    const fetchStudentByToken = (
+      sessionId: string,
+      token: string
+    ): Effect.Effect<SessionStudentRow | undefined, ApiDatabaseError, DbClient> =>
+      Effect.gen(function*() {
+        const rows = yield* runDb(
+          db
+            .select()
+            .from(sessionStudents)
+            .where(and(eq(sessionStudents.sessionId, sessionId), eq(sessionStudents.token, token)))
+            .limit(1)
+        )
+        return rows[0]
+      })
+
+    const fetchWritableAttempt = (
+      code: string,
+      token: string
+    ): Effect.Effect<
+      SessionStudentRow,
+      | SessionNotFoundError
+      | SessionStudentNotFoundError
+      | SessionAlreadySubmittedError
+      | SessionClosedError
+      | ApiDatabaseError,
+      DbClient
+    > =>
+      Effect.gen(function*() {
+        const sessionRow = yield* fetchSessionByCode(code)
+        const studentRow = yield* fetchStudentByToken(sessionRow.id, token)
+        if (!studentRow) {
+          return yield* Effect.fail(new SessionStudentNotFoundError({ token }))
+        }
+        if (studentRow.submittedAt !== null) {
+          return yield* Effect.fail(new SessionAlreadySubmittedError({ token }))
+        }
+        if (!acceptsWrites(sessionRow, studentRow, new Date())) {
+          return yield* Effect.fail(new SessionClosedError({ code }))
+        }
+        return studentRow
       })
 
     const createSession = (
@@ -263,22 +365,22 @@ export const SessionServiceLive = Layer.effect(
         }
       }).pipe(Effect.provideService(DbClient, db))
 
-    const startSession = (
-      code: string,
-      input: StartSessionInput
-    ): Effect.Effect<SessionStudent, SessionNotFoundError | SessionSaveError | ApiDatabaseError> =>
+    const startSession: SessionServiceApi["startSession"] = (code, input) =>
       Effect.gen(function*() {
         const sessionRow = yield* fetchSessionByCode(code)
+        const now = new Date()
         if (input.token !== undefined) {
-          const existing = yield* runDb(
-            db
-              .select()
-              .from(sessionStudents)
-              .where(and(eq(sessionStudents.sessionId, sessionRow.id), eq(sessionStudents.token, input.token)))
-              .limit(1)
-          )
-          const existingRow = existing[0]
-          if (existingRow) return toSessionStudent(existingRow)
+          const existingRow = yield* fetchStudentByToken(sessionRow.id, input.token)
+          if (existingRow) return toSessionAttempt(existingRow, sessionRow, now)
+          if (input.studentName === undefined) {
+            return yield* Effect.fail(new SessionStudentNotFoundError({ token: input.token }))
+          }
+        }
+        if (isSessionClosed(sessionRow, now)) {
+          return yield* Effect.fail(new SessionClosedError({ code }))
+        }
+        if (now.getTime() < toDate(sessionRow.opensAt).getTime()) {
+          return yield* Effect.fail(new SessionNotOpenError({ code }))
         }
         const inserted = yield* runDb(
           db
@@ -290,7 +392,7 @@ export const SessionServiceLive = Layer.effect(
               studentName: input.studentName ?? "Siswa",
               identifier: input.identifier ?? null,
               token: makeToken(),
-              joinedAt: new Date(),
+              joinedAt: now,
               submittedAt: null,
               answers: null
             })
@@ -300,43 +402,40 @@ export const SessionServiceLive = Layer.effect(
         if (!row) {
           return yield* Effect.fail(new SessionSaveError({ cause: "No row returned" }))
         }
-        return toSessionStudent(row)
+        return toSessionAttempt(row, sessionRow, now)
       }).pipe(Effect.provideService(DbClient, db))
 
-    const submitSession = (
-      code: string,
-      input: SubmitSessionInput
-    ): Effect.Effect<
-      void,
-      | SessionNotFoundError
-      | SessionStudentNotFoundError
-      | SessionAlreadySubmittedError
-      | ApiDatabaseError
-    > =>
+    const saveAnswers: SessionServiceApi["saveAnswers"] = (code, input) =>
       Effect.gen(function*() {
-        const sessionRow = yield* fetchSessionByCode(code)
-        const studentRows = yield* runDb(
+        const studentRow = yield* fetchWritableAttempt(code, input.token)
+        const updated = yield* runDb(
           db
-            .select()
-            .from(sessionStudents)
-            .where(and(eq(sessionStudents.sessionId, sessionRow.id), eq(sessionStudents.token, input.token)))
-            .limit(1)
+            .update(sessionStudents)
+            .set({ answers: input.answers })
+            .where(and(eq(sessionStudents.id, studentRow.id), isNull(sessionStudents.submittedAt)))
+            .returning({ id: sessionStudents.id })
         )
-        const studentRow = studentRows[0]
-        if (!studentRow) {
-          return yield* Effect.fail(new SessionStudentNotFoundError({ token: input.token }))
-        }
-        if (studentRow.submittedAt !== null) {
+        if (updated.length === 0) {
           return yield* Effect.fail(new SessionAlreadySubmittedError({ token: input.token }))
         }
-        yield* runDb(
+        return { savedAt: new Date().toISOString() }
+      }).pipe(Effect.provideService(DbClient, db))
+
+    const submitSession: SessionServiceApi["submitSession"] = (code, input) =>
+      Effect.gen(function*() {
+        const studentRow = yield* fetchWritableAttempt(code, input.token)
+        const updated = yield* runDb(
           db
             .update(sessionStudents)
             .set({ submittedAt: new Date(), answers: input.answers })
-            .where(eq(sessionStudents.id, studentRow.id))
+            .where(and(eq(sessionStudents.id, studentRow.id), isNull(sessionStudents.submittedAt)))
+            .returning({ id: sessionStudents.id })
         )
+        if (updated.length === 0) {
+          return yield* Effect.fail(new SessionAlreadySubmittedError({ token: input.token }))
+        }
       }).pipe(Effect.provideService(DbClient, db))
 
-    return { createSession, getPublicSession, startSession, submitSession }
+    return { createSession, getPublicSession, startSession, saveAnswers, submitSession }
   })
 )

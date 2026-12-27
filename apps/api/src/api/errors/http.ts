@@ -178,3 +178,12 @@ export class ApiValidationError422NoDetails extends Schema.TaggedError<ApiValida
   },
   HttpApiSchema.annotations({ status: 422 })
 ) {}
+
+export class ApiSessionUnavailable extends Schema.TaggedError<ApiSessionUnavailable>()(
+  "ApiSessionUnavailable",
+  {
+    error: Schema.String,
+    code: Schema.Literal("SESSION_NOT_OPEN", "SESSION_CLOSED")
+  },
+  HttpApiSchema.annotations({ status: 403 })
+) {}
