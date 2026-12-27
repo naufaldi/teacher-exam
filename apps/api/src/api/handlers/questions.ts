@@ -151,7 +151,12 @@ export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (
           Match.exhaustive
         )
 
-        const typeCols = questionToRow(mergedQuestion)
+        const contentEdited = input.text !== undefined ||
+          ("options" in input && input.options !== undefined) ||
+          ("correct" in input && input.correct !== undefined) ||
+          ("statements" in input && input.statements !== undefined)
+        const { generationFailed: _generationFailed, ...withoutFailedMark } = mergedQuestion
+        const typeCols = questionToRow(contentEdited ? withoutFailedMark : mergedQuestion)
         const diagramReason = diagramValidationReason(mergedQuestion, "edit")
         const updateData: Record<string, unknown> = {
           type: typeCols.type,

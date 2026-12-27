@@ -116,3 +116,72 @@ describe("PATCH /api/questions/:id", () => {
     expect(capturedUpdates.some((update) => update["status"] === "accepted")).toBe(true)
   })
 })
+
+describe("PATCH /api/questions/:id on a question that failed to generate", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  function captureQuestionUpdates(existing: ReturnType<typeof makeQuestionRow>) {
+    let selectCount = 0
+    ;(db.select as Mock).mockImplementation(() => {
+      selectCount++
+      if (selectCount === 1) return makeChain([{ questionId: "q-1", examUserId: "test-user-id" }])
+      return makeChain([existing])
+    })
+    const captured: Array<Record<string, unknown>> = []
+    ;(db.update as Mock).mockImplementation(() => {
+      const chain = makeChain([existing]) as ReturnType<typeof makeChain> & { set: Mock }
+      const originalSet = chain.set
+      chain.set = vi.fn((value: Record<string, unknown>) => {
+        captured.push(value)
+        return originalSet(value)
+      }) as unknown as Mock
+      return chain
+    })
+    return captured
+  }
+
+  const placeholder = makeQuestionRow({
+    examId: "exam-1",
+    text: "Soal belum berhasil dibuat — gunakan Regenerate untuk membuat ulang.",
+    optionA: "—",
+    optionB: "—",
+    optionC: "—",
+    optionD: "—",
+    payload: { generationFailed: true }
+  })
+
+  it("clears the failed-generation mark once the teacher writes the question by hand", async () => {
+    const captured = captureQuestionUpdates(placeholder)
+
+    const res = await buildTestApp().request("/api/questions/q-1", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: "Ibu kota Indonesia adalah ...",
+        options: { a: "Jakarta", b: "Bandung", c: "Surabaya", d: "Medan" },
+        correct: "a"
+      })
+    })
+
+    expect(res.status).toBe(200)
+    const questionUpdate = captured.find((update) => "payload" in update)
+    expect(questionUpdate?.["text"]).toBe("Ibu kota Indonesia adalah ...")
+    expect(JSON.stringify(questionUpdate?.["payload"] ?? null)).not.toContain("generationFailed")
+  })
+
+  it("keeps the mark when only the status changes", async () => {
+    const captured = captureQuestionUpdates(placeholder)
+
+    const res = await buildTestApp().request("/api/questions/q-1", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "accepted" })
+    })
+
+    expect(res.status).toBe(200)
+    const questionUpdate = captured.find((update) => "payload" in update)
+    expect(JSON.stringify(questionUpdate?.["payload"] ?? null)).toContain("generationFailed")
+  })
+})

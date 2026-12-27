@@ -48,6 +48,7 @@ import { SwitchModeDialog } from "../components/review/switch-mode-dialog.js"
 import { TolakRegenerateDialog } from "../components/review/tolak-regenerate-dialog.js"
 import { SoalImageControls } from "../components/soal-image-controls.js"
 import { SoalImageView } from "../components/soal-image-view.js"
+import { ApiClientError } from "../lib/api-errors.js"
 import { api, unwrapApiEither } from "../lib/api.js"
 import { examDraftStore, useExamDraft } from "../lib/exam-draft-store.js"
 import { previewMetadataBlockReason } from "../lib/preview-block-reason.js"
@@ -117,6 +118,14 @@ function buildClassTemplatePayload(
     return Either.left("Lengkapi nama sekolah, tahun pelajaran, dan jenis ujian sebelum menyimpan template.")
   }
   return Either.right(decoded.right)
+}
+
+const FinalizeFailedDetailsSchema = Schema.Struct({
+  failedQuestionNumbers: Schema.NonEmptyArray(Schema.Number)
+})
+
+function hasFailedQuestions(details: unknown): boolean {
+  return Either.isRight(Schema.decodeUnknownEither(FinalizeFailedDetailsSchema)(details))
 }
 
 async function reviewSchoolName(exam: { status: string; schoolName: string | null }): Promise<string> {
@@ -892,7 +901,9 @@ function ReviewPage() {
         : undefined
       let description = "Coba lagi."
       if (err instanceof Error) description = err.message
-      if (code === "FINALIZE_NOT_ALLOWED") description = "Semua soal harus diterima sebelum finalisasi."
+      if (code === "FINALIZE_NOT_ALLOWED" && !(err instanceof ApiClientError && hasFailedQuestions(err.details))) {
+        description = "Semua soal harus diterima sebelum finalisasi."
+      }
       toast({ variant: "error", title: "Gagal finalisasi", description })
     } finally {
       setFinalizing(false)

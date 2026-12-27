@@ -123,7 +123,8 @@ export class ApiFinalizeNotAllowed extends Schema.TaggedError<ApiFinalizeNotAllo
     code: Schema.Literal("FINALIZE_NOT_ALLOWED"),
     details: Schema.Struct({
       pendingCount: Schema.Number,
-      rejectedCount: Schema.Number
+      rejectedCount: Schema.Number,
+      failedQuestionNumbers: Schema.optional(Schema.Array(Schema.Number))
     })
   },
   HttpApiSchema.annotations({ status: 422 })

@@ -420,6 +420,23 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
           )
         }
 
+        const failedQuestionNumbers = questionRows
+          .map((q) => rowToQuestion(q))
+          .filter((q) => q.generationFailed === true)
+          .map((q) => q.number)
+          .sort((a, b) => a - b)
+        if (failedQuestionNumbers.length > 0) {
+          return yield* Effect.fail(
+            new ApiFinalizeNotAllowed({
+              error: `Soal nomor ${
+                failedQuestionNumbers.join(", ")
+              } belum berhasil dibuat. Buat ulang atau tulis soal itu sebelum finalisasi.`,
+              code: "FINALIZE_NOT_ALLOWED",
+              details: { pendingCount: 0, rejectedCount: 0, failedQuestionNumbers }
+            })
+          )
+        }
+
         const pendingCount = questionRows.filter((q) => q.status === "pending").length
         const rejectedCount = questionRows.filter((q) => q.status === "rejected").length
 

@@ -8,6 +8,31 @@ describe("POST /api/exams/:id/finalize", () => {
     vi.clearAllMocks()
   })
 
+  it("refuses to finalize while a question still failed to generate, and leaves the draft unpublished", async () => {
+    const examRow = makeExamRow({ reviewMode: "fast" })
+    const okQ = makeQuestionRow({ id: "q-1", number: 1, status: "pending" })
+    const failedQ = makeQuestionRow({ id: "q-20", number: 20, status: "pending", payload: { generationFailed: true } })
+
+    let selectCount = 0
+    ;(db.select as Mock).mockImplementation(() => {
+      selectCount++
+      if (selectCount === 1) return makeChain([examRow])
+      return makeChain([okQ, failedQ])
+    })
+    ;(db.update as Mock).mockReturnValue(makeChain([]))
+
+    const res = await buildTestApp().request("/api/exams/exam-1/finalize", { method: "POST" })
+
+    expect(res.status).toBe(422)
+    const body = await res.json() as Record<string, unknown>
+    expect(body["code"]).toBe("FINALIZE_NOT_ALLOWED")
+    expect(body["error"]).toBe(
+      "Soal nomor 20 belum berhasil dibuat. Buat ulang atau tulis soal itu sebelum finalisasi."
+    )
+    expect((body["details"] as Record<string, unknown>)["failedQuestionNumbers"]).toEqual([20])
+    expect(db.update).not.toHaveBeenCalled()
+  })
+
   it("returns 404 for non-existent or unowned exam", async () => {
     ;(db.select as Mock).mockReturnValue(makeChain([]))
     const app = buildTestApp()
