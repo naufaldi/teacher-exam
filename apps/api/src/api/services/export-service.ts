@@ -1,5 +1,5 @@
 import { type ExamWithQuestions, type ExportOptions, type PublicExamWithQuestions } from "@teacher-exam/shared"
-import { Config, Context, Data, Effect, Layer } from "effect"
+import { Context, Data, Effect, Layer } from "effect"
 import { getWorkerBrowserRun, renderPdfWithBrowserRun } from "./export-browser-run.js"
 import { isAllowedExportResourceUrl, MAX_CONCURRENT_PDF_RENDERS } from "./export-chromium-guard.js"
 import { renderExamDocx } from "./export-docx.js"
@@ -292,10 +292,7 @@ export function makeExportServiceLive(options: ExportServiceOptions = {}) {
   return Layer.scoped(
     ExportService,
     Effect.gen(function*() {
-      const envIdleTimeout = yield* Config.number("PDF_EXPORT_BROWSER_IDLE_MS").pipe(
-        Config.orElse(() => Config.succeed(DEFAULT_BROWSER_IDLE_TIMEOUT_MS))
-      )
-      const configuredIdle = options.idleTimeoutMs ?? envIdleTimeout
+      const configuredIdle = options.idleTimeoutMs ?? DEFAULT_BROWSER_IDLE_TIMEOUT_MS
       const idleTimeoutMs = Number.isFinite(configuredIdle) && configuredIdle >= 0
         ? Math.floor(configuredIdle)
         : DEFAULT_BROWSER_IDLE_TIMEOUT_MS

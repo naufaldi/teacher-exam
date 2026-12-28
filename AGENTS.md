@@ -50,7 +50,7 @@ AI (choose branch via `AI_PROVIDER`, default **`openai`**):
 - **`AI_PROVIDER=minimax`** (MiniMax via `@effect/ai-anthropic` compatible API): `MINIMAX_API_KEY`, `MINIMAX_ANTHROPIC_BASE_URL`, `AI_MODEL`, `AI_DISCUSSION_MODEL` (examples in `.env.example`). Keep `ANTHROPIC_API_KEY` set too for PDF generation, because MiniMax does not accept document inputs.
 - **`AI_PROVIDER=openai`** (native OpenAI API via `openai` SDK): `OPENAI_API_KEY`, optional `OPENAI_BASE_URL` (direct OpenAI or Astra Flow), `AI_MODEL`, `AI_DISCUSSION_MODEL` (defaults `gpt-6-luna`). PDF materi uses OpenAI Responses API; no Claude fallback required for runtime flows.
 
-Optional with defaults: `API_PORT` (3000), `WEB_PORT` (5173), `PDF_EXPORT_BROWSER_IDLE_MS` (60000; closes the idle local Playwright Chromium browser after this many milliseconds)
+Optional with defaults: `API_PORT` (3000), `WEB_PORT` (5173)
 
 **Cloudflare Worker:** bindings `DB` (D1), `FILES` (R2), `BROWSER` (Browser Run) per env in `wrangler.jsonc`; secrets via `wrangler secret put`. The Worker ignores `DATABASE_URL` and `OBJECT_STORAGE_BACKEND` and never accepts `DEV_AUTH_*` or `SENTRY_DSN`. Release steps and what is verified: **`docs/ops/CLOUDFLARE.md`**.
 

@@ -495,11 +495,9 @@ describe("ExportService", () => {
     }
   }, 30_000)
 
-  it("closes Chromium after the configured idle timeout and renders again on demand", async (ctx) => {
+  it("closes Chromium after the idle timeout and renders again on demand", async (ctx) => {
     if (!(await chromiumLifecycleAvailable(ctx))) return
-    const previous = process.env["PDF_EXPORT_BROWSER_IDLE_MS"]
-    process.env["PDF_EXPORT_BROWSER_IDLE_MS"] = "250"
-    const runtime = ManagedRuntime.make(ExportServiceLive)
+    const runtime = ManagedRuntime.make(makeExportServiceLive({ idleTimeoutMs: 250 }))
     const program = Effect.gen(function*() {
       const service = yield* ExportService
       return yield* service.exportExamPdf(makeExam(), { variant: "soal" })
@@ -511,8 +509,6 @@ describe("ExportService", () => {
       expect(pdfSignature(await runtime.runPromise(program))).toBe("%PDF")
     } finally {
       await runtime.dispose()
-      if (previous === undefined) delete process.env["PDF_EXPORT_BROWSER_IDLE_MS"]
-      else process.env["PDF_EXPORT_BROWSER_IDLE_MS"] = previous
       killChromeDescendants()
     }
   }, 30_000)
