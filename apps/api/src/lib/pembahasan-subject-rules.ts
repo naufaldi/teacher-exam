@@ -9,8 +9,6 @@ const KNOWN_SUBJECT_LABELS = [
   "Bahasa Inggris"
 ] as const
 
-export type KnownPembahasanSubject = (typeof KNOWN_SUBJECT_LABELS)[number]
-
 type KnownSubjectKey =
   | "matematika"
   | "bahasa_indonesia"

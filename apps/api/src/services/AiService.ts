@@ -7,16 +7,7 @@ import type { Stream } from "effect"
 import { Effect, Either, Schema } from "effect"
 import { AiGenerationError } from "../errors"
 import { logAiEvent } from "../lib/ai-log"
-import {
-  DEFAULT_DISCUSSION_MODEL,
-  DEFAULT_MAX_TOKENS,
-  DEFAULT_MINIMAX_ANTHROPIC_BASE_URL,
-  DEFAULT_MINIMAX_DISCUSSION_MODEL,
-  DEFAULT_MINIMAX_MODEL,
-  DEFAULT_MODEL,
-  DEFAULT_OPENAI_DISCUSSION_MODEL,
-  DEFAULT_OPENAI_MODEL
-} from "../lib/effect-ai/constants"
+import { DEFAULT_DISCUSSION_MODEL, DEFAULT_MODEL } from "../lib/effect-ai/constants"
 import {
   createModelLayersFromResolved,
   type ModelLayers,
@@ -376,15 +367,4 @@ export function createDefaultAiService(): AiService {
   }
 
   return createAiServiceFromResolved(resolveAnthropicLayerConfig())
-}
-
-export {
-  DEFAULT_DISCUSSION_MODEL,
-  DEFAULT_MAX_TOKENS,
-  DEFAULT_MINIMAX_ANTHROPIC_BASE_URL,
-  DEFAULT_MINIMAX_DISCUSSION_MODEL,
-  DEFAULT_MINIMAX_MODEL,
-  DEFAULT_MODEL,
-  DEFAULT_OPENAI_DISCUSSION_MODEL,
-  DEFAULT_OPENAI_MODEL
 }

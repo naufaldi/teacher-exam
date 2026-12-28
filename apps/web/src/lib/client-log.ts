@@ -1,12 +1,5 @@
 import { Match } from "effect"
-import {
-  ApiClientError,
-  type ApiClientFailure,
-  DecodeClientError,
-  NetworkClientError,
-  RateLimitedClientError,
-  UnauthorizedClientError
-} from "./api-errors.js"
+import type { ApiClientFailure } from "./api-errors.js"
 import { devLog } from "./dev-log.js"
 
 export interface ClientLogContext {
@@ -54,14 +47,4 @@ export function clientErrorPayload(err: ApiClientFailure): Record<string, unknow
 export function logClientError(err: ApiClientFailure, ctx: ClientLogContext): void {
   const payload = clientErrorPayload(err)
   devLog(ctx.scope, { ...ctx.extra, ...payload, path: ctx.path, method: ctx.method })
-}
-
-// Re-export error classes for callers that want a single import.
-export {
-  ApiClientError,
-  type ApiClientFailure,
-  DecodeClientError,
-  NetworkClientError,
-  RateLimitedClientError,
-  UnauthorizedClientError
 }

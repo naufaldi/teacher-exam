@@ -11,10 +11,6 @@ export function apiOk<T>(value: T): Promise<Either.Either<T, never>> {
   return Promise.resolve(Either.right(value))
 }
 
-export function apiFail<E>(error: E): Promise<Either.Either<never, E>> {
-  return Promise.resolve(Either.left(error))
-}
-
 export function mockApiResolvedValueOnce(mock: ApiMock, value: unknown) {
   mock.mockResolvedValueOnce?.(Either.right(value))
 }

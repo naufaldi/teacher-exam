@@ -16,10 +16,8 @@ import { deriveUniqueUsername } from "./username"
 type AuthInstance = ReturnType<typeof betterAuth>
 
 let authInstance: AuthInstance | undefined
-let authDb: AppDb | undefined
 
 export function initAuth(db: AppDb): AuthInstance {
-  authDb = db
   const config = readAppConfigFromEnv()
   authInstance = betterAuth({
     secret: config.sessionSecret,
@@ -113,13 +111,6 @@ export function getAuth(): AuthInstance {
     throw new Error("Auth not initialized — call initAuth() at startup")
   }
   return authInstance
-}
-
-export function getAuthDb(): AppDb {
-  if (!authDb) {
-    throw new Error("Auth DB not initialized — call initAuth() at startup")
-  }
-  return authDb
 }
 
 export const auth: {
