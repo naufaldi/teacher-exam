@@ -57,6 +57,7 @@ import { processQueuedIngestJobs } from "./jobs/ingest-worker"
 import { getAuth, initAuth } from "./lib/auth"
 import { withCredentialSignInGuard, workerSignInClientKey } from "./lib/credential-sign-in-guard"
 import { assertDevAuthNotEnabledInProduction } from "./lib/dev-auth"
+import { processFileDeletions } from "./lib/pdf-deletion"
 import { createDefaultAiService } from "./services/AiService"
 import { applyWorkerEnv, type WorkerBindingsWithDb } from "./worker-env"
 
@@ -181,6 +182,9 @@ async function bootWorker(env: WorkerBindingsWithDb): Promise<WorkerRuntime> {
         D1DbLayer(env.DB),
         CurriculumServiceLive,
         R2BindingObjectStorageLive(env.FILES)
+      )
+      await Effect.runPromise(
+        processFileDeletions().pipe(Effect.provide(jobLayer), Effect.ignore)
       )
       await Effect.runPromise(
         processQueuedIngestJobs(3).pipe(Effect.provide(jobLayer), Effect.ignore)

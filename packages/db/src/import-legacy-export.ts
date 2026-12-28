@@ -16,7 +16,7 @@ interface TargetColumn {
   readonly type: string
 }
 
-const skippedTables = new Set(["__drizzle_migrations", "admin_audit_log", "generation_outcomes"])
+const skippedTables = new Set(["__drizzle_migrations", "admin_audit_log", "generation_outcomes", "file_deletions"])
 
 function fail(message: string): never {
   throw new Error(`legacy import: ${message}`)

@@ -13,7 +13,8 @@ const CHAIN_METHODS = [
   "leftJoin",
   "groupBy",
   "returning",
-  "onConflictDoNothing"
+  "onConflictDoNothing",
+  "select"
 ] as const
 
 export function makeQueryEffect<T>(result: T) {
@@ -165,6 +166,12 @@ export function createMockDbModule() {
       startedAt: "ingest_jobs.started_at",
       finishedAt: "ingest_jobs.finished_at",
       error: "ingest_jobs.error"
+    },
+    fileDeletions: {
+      storageKey: "file_deletions.storage_key",
+      attempts: "file_deletions.attempts",
+      nextAttemptAt: "file_deletions.next_attempt_at",
+      createdAt: "file_deletions.created_at"
     },
     documentChunks: {
       id: "document_chunks.id",

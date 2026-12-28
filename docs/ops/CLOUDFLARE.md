@@ -117,7 +117,7 @@ Never set on the Worker: `DEV_AUTH_*` (fails closed), `SENTRY_DSN` (Node SDK onl
 - Four concurrent near-limit PDF uploads in one isolate peak at about 99-129 MiB in local workerd (138-182 MiB before NAU-1637). A PDF with very many objects can still pass 128 MB, and local workerd does not enforce the limit. Watch `exceededMemory` on staging.
 - Sentry and the OpenTelemetry Node SDK stay on the VPS path. The Worker relies on Cloudflare observability (enabled in `wrangler.jsonc`).
 - KaTeX CSS for PDF exports falls back to a CDN `@import` on the Worker, because the Worker has no `node_modules` on disk. Math-heavy PDFs were not checked.
-- The cron runs every minute and processes up to three ingest and two generation jobs per run.
+- The cron runs every minute and processes up to 20 file removals, three ingest and two generation jobs per run.
 
 ## Not verified (needs a real account or a person)
 

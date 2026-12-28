@@ -314,6 +314,16 @@ Every Responses API request to `api.openai.com` sends `store: false`, including 
 
 A custom `OPENAI_BASE_URL` does not receive the setting, because the provider may not support it. Retention there follows that provider's policy. Question images use the Images API, which has no such setting.
 
+### Permanent deletion
+
+When a teacher or the super admin deletes a PDF or a teacher account, one database write erases the extracted text and chunks and adds each stored file to `file_deletions`. There is no recovery. The background worker removes the files (every 2 seconds on the VPS, every minute on Workers) and drops a row once its file is gone. A failed or interrupted removal is retried after 1 minute, then at doubling intervals up to about 4 hours, until it succeeds. Logs show counts only.
+
+- `SELECT count(*), max(attempts) FROM file_deletions;` shows what is waiting. A high `attempts` means storage has been failing for a while.
+- Each upload also holds a row while its file is being stored, due after one hour, so an abandoned upload is cleaned up.
+- PDFs and accounts deleted before this feature shipped are not cleaned up.
+- Database backups and D1 Time Travel keep earlier copies until they expire.
+- `file_deletions` comes from migration `0006`, which must be applied before the code runs: uploads and deletes fail without it.
+
 ---
 
 ## Online exam delivery flag

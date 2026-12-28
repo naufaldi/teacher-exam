@@ -12,10 +12,18 @@ import { Data, Effect, Schema } from "effect"
 import { ParseSpeeds } from "pdf-lib"
 import type { ApiDatabaseError } from "../api/errors/http"
 import { runDb } from "../api/lib/db-effect"
+import { writeBatch } from "../api/lib/write-batch"
 import { DbClient } from "../api/services/db"
 import type { ObjectStorageError } from "../api/services/object-storage"
 import { ObjectStorage } from "../api/services/object-storage"
 import { enqueueIngestJob, runIngestJob } from "../jobs/ingest-worker"
+import {
+  deletePdfWrites,
+  guardUploadedFile,
+  keepUploadedFile,
+  removeDeletedFileNow,
+  rescheduleUnsavedFile
+} from "./pdf-deletion"
 import { PDF_PAGE_CAP, PDF_PAGE_CAP_MESSAGE } from "./pdf-limits"
 import { buildPdfStorageKey } from "./pdf-storage-keys"
 import { readPdfPageCount } from "./pdf-text-extract"
@@ -165,10 +173,9 @@ export function getPdfUploadDetail(
 export function softDeletePdfUpload(
   userId: string,
   pdfUploadId: string
-): Effect.Effect<void, PdfUploadValidationError | ObjectStorageError | ApiDatabaseError, DbClient | ObjectStorage> {
+): Effect.Effect<void, PdfUploadValidationError | ApiDatabaseError, DbClient | ObjectStorage | SqlClient> {
   return Effect.gen(function*() {
     const db = yield* DbClient
-    const storage = yield* ObjectStorage
     const rows = yield* runDb(
       db
         .select()
@@ -182,13 +189,8 @@ export function softDeletePdfUpload(
         new PdfUploadValidationError({ status: 404, message: "PDF tidak ditemukan." })
       )
     }
-    yield* runDb(
-      db
-        .update(pdfUploads)
-        .set({ deletedAt: new Date() })
-        .where(eq(pdfUploads.id, pdfUploadId))
-    )
-    yield* storage.deleteObject(row.storageKey)
+    yield* writeBatch(deletePdfWrites(db, pdfUploadId))
+    yield* removeDeletedFileNow(row.storageKey)
   })
 }
 
@@ -210,19 +212,22 @@ export function createPdfUpload(
     const storageKey = buildPdfStorageKey(userId, docId)
     const now = new Date()
 
-    yield* storage.putObject(storageKey, bytes, "application/pdf")
-
-    yield* runDb(
-      db.insert(pdfUploads).values({
-        id: docId,
-        userId,
-        fileName: file.name,
-        fileSize: bytes.length,
+    yield* guardUploadedFile(storageKey)
+    yield* Effect.gen(function*() {
+      yield* storage.putObject(storageKey, bytes, "application/pdf")
+      yield* keepUploadedFile(
         storageKey,
-        status: "uploaded",
-        uploadedAt: now
-      })
-    )
+        db.insert(pdfUploads).values({
+          id: docId,
+          userId,
+          fileName: file.name,
+          fileSize: bytes.length,
+          storageKey,
+          status: "uploaded",
+          uploadedAt: now
+        })
+      )
+    }).pipe(Effect.onError(() => rescheduleUnsavedFile(docId, storageKey)))
 
     const jobId = yield* enqueueIngestJob(docId)
 

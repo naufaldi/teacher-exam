@@ -141,7 +141,7 @@ documents/{userId}/{docId}/images/{imageId}.{ext}
 ### 5.3 Soft delete (EC-B10)
 
 - `pdf_uploads.deleted_at` set on guru delete
-- R2 objects may be lifecycle-deleted after retention window
+- Deleting a PDF or an account permanently erases extracted text, chunks and the stored file. There is no retention window or recovery; see `docs/ops/PRODUCTION.md`, "Permanent deletion"
 - `exams.pdf_upload_id` FK retained; export shows placeholder if blob gone (EC-E3)
 
 ---

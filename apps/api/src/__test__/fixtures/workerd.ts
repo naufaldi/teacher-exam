@@ -132,11 +132,13 @@ export function startWorker(
     readonly d1?: boolean
     readonly r2?: boolean
     readonly vars?: Record<string, string>
+    readonly persist?: string
     readonly outbound?: (request: Request) => Response | Promise<Response>
   } = {}
 ): Miniflare {
   const config = readWranglerConfig()
   return new Miniflare(convertV4MiniflareOptions({
+    ...(options.persist === undefined ? {} : { resourcePersistencePath: options.persist }),
     workers: [{
       name: "teacher-exam",
       modules: [

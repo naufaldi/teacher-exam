@@ -1,6 +1,7 @@
 import { NodeContext } from "@effect/platform-node"
 import * as HttpApiBuilder from "@effect/platform/HttpApiBuilder"
 import * as HttpServer from "@effect/platform/HttpServer"
+import type { SqlClient } from "@effect/sql/SqlClient"
 import { db } from "@teacher-exam/db"
 import { Effect, Layer, Stream } from "effect"
 import { createCorsLayer } from "../cors"
@@ -48,6 +49,7 @@ import { AuthServiceLive } from "../services/auth-service"
 import { BankServiceLive } from "../services/bank-service"
 import { ClassServiceLive } from "../services/class-service"
 import { type CurriculumService, TestCurriculumLayer } from "../services/curriculum-service"
+import type { DbClient } from "../services/db"
 import type { ExportService } from "../services/export-service"
 import { ExportServiceLive } from "../services/export-service"
 import { GradingServiceLive } from "../services/grading-service"
@@ -151,8 +153,10 @@ export function createHttpApiTestLayer(opts: {
   adminManageLayer?: Layer.Layer<AdminManageService>
   curriculumLayer?: Layer.Layer<CurriculumService>
   exportServiceLayer?: Layer.Layer<ExportService>
+  dbLayer?: Layer.Layer<DbClient | SqlClient>
 } = {}) {
-  const adminLayer = opts.adminLayer ?? AdminServiceLive.pipe(Layer.provide(Layer.merge(TestDbLayer, TestSqlLayer)))
+  const dbLayer = opts.dbLayer ?? Layer.merge(TestDbLayer, TestSqlLayer)
+  const adminLayer = opts.adminLayer ?? AdminServiceLive.pipe(Layer.provide(dbLayer))
   const apiLayer = HttpApiBuilder.api(TeacherExamApi).pipe(
     Layer.provide(HandlerLayers),
     Layer.provide(
@@ -172,18 +176,17 @@ export function createHttpApiTestLayer(opts: {
   return Layer.mergeAll(
     apiLayer,
     createCorsLayer(),
-    TestDbLayer,
-    TestSqlLayer,
+    dbLayer,
     TestAiLayer(opts.aiService ?? defaultTestAiService),
     TestSoalImageModelLive,
-    BankServiceLive.pipe(Layer.provide(TestDbLayer)),
-    TemplateServiceLive.pipe(Layer.provide(TestDbLayer)),
-    ClassServiceLive.pipe(Layer.provide(Layer.merge(TestDbLayer, TestSqlLayer))),
-    SessionServiceLive.pipe(Layer.provide(TestDbLayer)),
-    GradingServiceLive.pipe(Layer.provide(TestDbLayer)),
-    AnalyticsServiceLive.pipe(Layer.provide(TestDbLayer)),
+    BankServiceLive.pipe(Layer.provide(dbLayer)),
+    TemplateServiceLive.pipe(Layer.provide(dbLayer)),
+    ClassServiceLive.pipe(Layer.provide(dbLayer)),
+    SessionServiceLive.pipe(Layer.provide(dbLayer)),
+    GradingServiceLive.pipe(Layer.provide(dbLayer)),
+    AnalyticsServiceLive.pipe(Layer.provide(dbLayer)),
     adminLayer,
-    opts.adminManageLayer ?? AdminManageServiceLive.pipe(Layer.provide(Layer.merge(TestDbLayer, TestSqlLayer))),
+    opts.adminManageLayer ?? AdminManageServiceLive.pipe(Layer.provide(dbLayer)),
     FilesystemObjectStorageLive.pipe(Layer.provide(NodeContext.layer)),
     opts.exportServiceLayer ?? ExportServiceLive,
     opts.curriculumLayer ?? TestCurriculumLayer(),
