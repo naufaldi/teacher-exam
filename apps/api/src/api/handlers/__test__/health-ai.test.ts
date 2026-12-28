@@ -234,7 +234,8 @@ describe("AI health routes", () => {
     expect(JSON.parse(String(init.body))).toEqual({
       model: "gpt-6-luna",
       input: "ping",
-      max_output_tokens: 16
+      max_output_tokens: 16,
+      store: false
     })
 
     const rejected = await serveBody(res.status, body)

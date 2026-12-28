@@ -1,5 +1,6 @@
 import { assertAiProviderReady } from "../production-ai-config"
 import { DEFAULT_OPENAI_MODEL } from "./constants"
+import { isOpenAiPlatform } from "./openai-responses"
 
 export const AI_CREDIT_MESSAGE = "Kredit penyedia AI habis. Isi saldo, lalu coba generate lagi."
 export const AI_TIMEOUT_MESSAGE = "Penyedia AI tidak menjawab tepat waktu. Coba lagi sebentar."
@@ -78,7 +79,8 @@ export async function probeOpenAiGenerate(
       body: JSON.stringify({
         model: selection.model,
         input: "ping",
-        max_output_tokens: 16
+        max_output_tokens: 16,
+        ...(isOpenAiPlatform(selection.baseUrl) ? { store: false } : {})
       }),
       signal: controller.signal
     })
