@@ -245,6 +245,18 @@ describe("share/$slug route", () => {
     expect(container.textContent).not.toContain("$")
   })
 
+  it("renders LaTeX in public pembahasan markdown", () => {
+    mockLoaderData = makePublicExam({
+      subject: "matematika",
+      discussionMd: "## 1. Pecahan\n**Jawaban Benar: A**\n\nGunakan $\\frac{1}{2}$ bagian."
+    })
+
+    const { container } = renderPage()
+
+    expect(container.querySelector(".katex")).not.toBeNull()
+    expect(container.textContent).not.toContain("$")
+  })
+
   it("does not render pending questions in the sheet", () => {
     mockLoaderData = makePublicExam({
       questions: [

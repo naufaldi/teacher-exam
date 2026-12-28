@@ -1,10 +1,21 @@
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { ApiClientError } from "../../lib/api-errors.js"
 import { ExportActionButton } from "../export-action-button.js"
 
 describe("ExportActionButton", () => {
+  it("downloads when clicked", async () => {
+    const user = userEvent.setup()
+    const onExport = vi.fn(() => Promise.resolve())
+    render(<ExportActionButton label="Kisi-kisi" onExport={onExport} />)
+
+    await user.click(screen.getByRole("button", { name: "Kisi-kisi" }))
+
+    expect(onExport).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
   it("tells the teacher why Kartu soal could not be downloaded", async () => {
     const user = userEvent.setup()
     render(

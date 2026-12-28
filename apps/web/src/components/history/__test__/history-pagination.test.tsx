@@ -29,6 +29,20 @@ describe("HistoryPagination", () => {
     expect(screen.getByRole("button", { name: /berikutnya/i })).toBeDisabled()
   })
 
+  it("enables both Prev and Next on a middle page", () => {
+    render(
+      <HistoryPagination
+        page={2}
+        pageSize={8}
+        totalItems={40}
+        onPageChange={vi.fn()}
+        onPageSizeChange={vi.fn()}
+      />
+    )
+    expect(screen.getByRole("button", { name: /sebelumnya/i })).not.toBeDisabled()
+    expect(screen.getByRole("button", { name: /berikutnya/i })).not.toBeDisabled()
+  })
+
   it("calls onPageChange with the previous page number when Prev is clicked", () => {
     const onPageChange = vi.fn()
     render(

@@ -60,6 +60,27 @@ describe("DatePicker", () => {
     expect(calledWith).toMatch(/^\d{4}-\d{2}-\d{2}$/)
   })
 
+  it("fires onCommit when popover closes after selection", async () => {
+    const onChange = vi.fn()
+    const onCommit = vi.fn()
+    render(<DatePicker value="" onChange={onChange} onCommit={onCommit} />)
+    await user.click(screen.getByRole("button"))
+    await waitFor(() => screen.getByRole("grid"))
+
+    const dayButtons = screen.getAllByRole("button", { name: /\d+/ })
+    const firstAvailable = dayButtons.find(
+      (btn) => !btn.hasAttribute("disabled") && btn.textContent?.trim().match(/^\d+$/)
+    )
+    if (!firstAvailable) throw new Error("No available day button found")
+
+    await user.click(firstAvailable)
+    await waitFor(() => {
+      expect(onCommit).toHaveBeenCalledOnce()
+    })
+    const isoValue = onCommit.mock.calls[0]?.[0] as string
+    expect(isoValue).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+
   it("closes popover after day selection", async () => {
     const onChange = vi.fn()
     render(<DatePicker value="" onChange={onChange} />)
