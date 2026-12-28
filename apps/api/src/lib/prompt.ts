@@ -245,7 +245,7 @@ export function buildExamPrompt(input: BuildPromptInput): BuiltPrompt {
     topicsInstruction,
     pdfAttachmentLine,
     "",
-    JSON.stringify(params, null, 2)
+    JSON.stringify(params)
   ].join("\n")
 
   return { system, user }
@@ -304,7 +304,7 @@ export function buildRegeneratePrompt(input: BuildRegeneratePromptInput): BuiltP
     userPayload["petunjuk_guru"] = input.hint.trim()
   }
 
-  const user = JSON.stringify(userPayload, null, 2)
+  const user = JSON.stringify(userPayload)
 
   return { system, user }
 }

@@ -74,9 +74,11 @@ describe("buildExamPrompt", () => {
     })
 
     expect(user).toContain("Hak dan Kewajiban")
-    expect(user).toContain("\"kelas\": 5")
-    expect(user).toContain("\"mata_pelajaran\": \"Pendidikan Pancasila\"")
-    expect(user).toContain("\"jenis_lembar\": \"sas\"")
+    expect(JSON.parse(user.slice(user.indexOf("{")))).toMatchObject({
+      kelas: 5,
+      mata_pelajaran: "Pendidikan Pancasila",
+      jenis_lembar: "sas"
+    })
     expect(system).not.toContain("Hak dan Kewajiban")
   })
 

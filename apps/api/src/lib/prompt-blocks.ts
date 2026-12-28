@@ -38,10 +38,39 @@ export function groundingBlock(): string {
   ].join("\n")
 }
 
+const READING_TEXT_HEADER = /^\*\*Teks bacaan:\*\* \|\s*$/
+const READING_TEXT_INDENT = "  "
+const TEACHER_PDF_MARKER = "--- Materi PDF Guru ---"
+
+/**
+ * Drops the 2-space block-scalar indent under `**Teks bacaan:** |` before the corpus
+ * enters the prompt. Words, line breaks, trailing spaces and relative indentation are
+ * kept, and teacher PDF text after the combine-mode marker is passed through verbatim.
+ */
+function compactCorpusForPrompt(curriculumText: string): string {
+  const lines = curriculumText.split("\n")
+  let inReadingText = false
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index] ?? ""
+    if (line === TEACHER_PDF_MARKER) break
+    if (READING_TEXT_HEADER.test(line)) {
+      inReadingText = true
+      continue
+    }
+    if (!inReadingText || line === "") continue
+    if (line.startsWith(READING_TEXT_INDENT)) {
+      lines[index] = line.slice(READING_TEXT_INDENT.length)
+    } else {
+      inReadingText = false
+    }
+  }
+  return lines.join("\n")
+}
+
 export function corpusBlock(curriculumText: string): string {
   return [
     "--- KORPUS BUKU SISWA (Kurikulum Merdeka, Fase C) ---",
-    curriculumText,
+    compactCorpusForPrompt(curriculumText),
     "--- AKHIR KORPUS ---"
   ].join("\n")
 }
