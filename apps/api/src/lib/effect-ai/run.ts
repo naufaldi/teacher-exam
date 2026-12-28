@@ -1,6 +1,6 @@
-import type { AiError, Prompt } from "@effect/ai"
-import { LanguageModel } from "@effect/ai"
-import { GenerateObjectResponse, GenerateTextResponse } from "@effect/ai/LanguageModel"
+import type * as AiError from "@effect/ai/AiError"
+import * as LanguageModel from "@effect/ai/LanguageModel"
+import type * as Prompt from "@effect/ai/Prompt"
 import * as Response from "@effect/ai/Response"
 import { Effect, Option, Stream } from "effect"
 import type { Layer, Schema } from "effect"
@@ -160,8 +160,8 @@ export function runGenerateObject<A, I extends Record<string, unknown>>(
 
 export function buildGenerateObjectResponse<A>(
   value: A
-): GenerateObjectResponse<Record<string, never>, A> {
-  return new GenerateObjectResponse(value, [
+): LanguageModel.GenerateObjectResponse<Record<string, never>, A> {
+  return new LanguageModel.GenerateObjectResponse(value, [
     Response.makePart("text", { text: JSON.stringify(value) }),
     Response.makePart("finish", {
       reason: "stop",
@@ -179,8 +179,8 @@ export function buildGenerateObjectResponse<A>(
 export function buildGenerateTextResponse(
   text: string,
   finishReason: Response.FinishReason = "stop"
-): GenerateTextResponse<Record<string, never>> {
-  return new GenerateTextResponse([
+): LanguageModel.GenerateTextResponse<Record<string, never>> {
+  return new LanguageModel.GenerateTextResponse([
     Response.makePart("text", { text }),
     Response.makePart("finish", {
       reason: finishReason,

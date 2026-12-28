@@ -1,7 +1,7 @@
 import { account, session, user, verification } from "@teacher-exam/db/schema"
 import { recordFunnelStage } from "@teacher-exam/shared/funnel"
-import { betterAuth } from "better-auth"
 import { drizzleAdapter } from "better-auth/adapters/drizzle"
+import { betterAuth } from "better-auth/minimal"
 import { eq } from "drizzle-orm"
 import { runDb } from "../api/lib/db-effect"
 import { readAppConfigFromEnv } from "../api/services/app-config"

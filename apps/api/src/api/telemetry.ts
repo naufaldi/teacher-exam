@@ -1,7 +1,4 @@
-import { NodeSdk } from "@effect/opentelemetry"
 import { trace } from "@opentelemetry/api"
-import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http"
-import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base"
 import { Effect, Layer, Option } from "effect"
 import { AppConfig } from "./services/app-config"
 
@@ -13,6 +10,10 @@ export function createTelemetryLayer(): Layer.Layer<never, never, AppConfig> {
       if (endpoint === undefined || endpoint.length === 0) {
         return Layer.empty
       }
+
+      const { NodeSdk } = yield* Effect.promise(() => import("@effect/opentelemetry"))
+      const { OTLPTraceExporter } = yield* Effect.promise(() => import("@opentelemetry/exporter-trace-otlp-http"))
+      const { BatchSpanProcessor } = yield* Effect.promise(() => import("@opentelemetry/sdk-trace-base"))
 
       return NodeSdk.layer(() => ({
         resource: { serviceName: "teacher-exam-api" },

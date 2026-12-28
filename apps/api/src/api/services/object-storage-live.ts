@@ -1,9 +1,6 @@
-import { NodeContext } from "@effect/platform-node"
-import { Layer } from "effect"
+import * as NodeContext from "@effect/platform-node/NodeContext"
+import { Effect, Layer } from "effect"
 import type { ObjectStorage } from "./object-storage"
-import { FilesystemObjectStorageLive } from "./object-storage-filesystem"
-import { MemoryObjectStorageLive } from "./object-storage-memory"
-import { R2ObjectStorageLive } from "./object-storage-r2"
 
 export type ObjectStorageBackend = "filesystem" | "r2" | "memory"
 
@@ -18,12 +15,26 @@ export function resolveObjectStorageBackend(): ObjectStorageBackend {
 export function createObjectStorageLayer(): Layer.Layer<ObjectStorage> {
   const backend = resolveObjectStorageBackend()
   if (backend === "r2") {
-    return R2ObjectStorageLive
+    return Layer.unwrapEffect(
+      Effect.promise(() => import("./object-storage-r2")).pipe(
+        Effect.map(({ R2ObjectStorageLive }) => R2ObjectStorageLive)
+      )
+    )
   }
   if (backend === "memory") {
-    return MemoryObjectStorageLive
+    return Layer.unwrapEffect(
+      Effect.promise(() => import("./object-storage-memory")).pipe(
+        Effect.map(({ MemoryObjectStorageLive }) => MemoryObjectStorageLive)
+      )
+    )
   }
-  return FilesystemObjectStorageLive.pipe(Layer.provide(NodeContext.layer))
+  return Layer.unwrapEffect(
+    Effect.promise(() => import("./object-storage-filesystem")).pipe(
+      Effect.map(({ FilesystemObjectStorageLive }) =>
+        FilesystemObjectStorageLive.pipe(Layer.provide(NodeContext.layer))
+      )
+    )
+  )
 }
 
 /** Production/dev selector: filesystem locally, R2 when OBJECT_STORAGE_BACKEND=r2. */

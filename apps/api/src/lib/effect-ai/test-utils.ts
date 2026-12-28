@@ -1,5 +1,5 @@
-import { LanguageModel, Prompt } from "@effect/ai"
-import { GenerateTextResponse } from "@effect/ai/LanguageModel"
+import * as LanguageModel from "@effect/ai/LanguageModel"
+import * as Prompt from "@effect/ai/Prompt"
 import * as Response from "@effect/ai/Response"
 import { Effect, Layer, Schema, Stream } from "effect"
 import { AiGenerationError } from "../../errors"
@@ -47,7 +47,7 @@ export function createFakeLanguageModelService(
             }
           })
         )
-        return new GenerateTextResponse(content)
+        return new LanguageModel.GenerateTextResponse(content)
       }) as ReturnType<LanguageModel.Service["generateText"]>,
     generateObject: (options) =>
       Effect.gen(function*() {
