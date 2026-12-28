@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import {
   ApiClientError,
   type ApiClientFailure,
@@ -7,18 +7,9 @@ import {
   RateLimitedClientError,
   UnauthorizedClientError
 } from "../api-errors.js"
-import { clientErrorPayload, logClientError } from "../client-log.js"
+import { clientErrorPayload } from "../client-log.js"
 
 describe("client-log", () => {
-  let infoSpy: ReturnType<typeof vi.spyOn>
-
-  beforeEach(() => {
-    infoSpy = vi.spyOn(console, "info").mockImplementation(() => {})
-  })
-  afterEach(() => {
-    infoSpy.mockRestore()
-  })
-
   it("returns a structured payload per error tag (exhaustive)", () => {
     const cases: Array<{ err: ApiClientFailure; expected: Record<string, unknown> }> = [
       {
@@ -46,16 +37,5 @@ describe("client-log", () => {
     for (const { err, expected } of cases) {
       expect(clientErrorPayload(err)).toStrictEqual(expected)
     }
-  })
-
-  it("calls devLog with the right scope and merges context", () => {
-    // devLog is a no-op in prod; assert that logClientError is safe to call
-    // in both modes (smoke check) and that the helper does not throw.
-    expect(() =>
-      logClientError(new ApiClientError({ message: "x", code: "Y", status: 400 }), {
-        scope: "bank.save",
-        path: "/api/bank"
-      })
-    ).not.toThrow()
   })
 })

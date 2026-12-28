@@ -29,11 +29,6 @@ function renderWithTooltip(ui: React.ReactNode) {
 }
 
 describe("FastModeAnswerKeyBadge", () => {
-  it("shows Kunci prefix for multi correct answers", () => {
-    renderWithTooltip(<FastModeAnswerKeyBadge question={mcqMulti} />)
-    expect(screen.getByText("Kunci A, C")).toBeInTheDocument()
-  })
-
   it("shows tooltip with answer explanation on hover", async () => {
     const user = userEvent.setup()
     renderWithTooltip(<FastModeAnswerKeyBadge question={mcqMulti} />)

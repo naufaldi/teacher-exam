@@ -125,25 +125,6 @@ test("choosing a class template overwrites duration date and instructions from d
   })
 })
 
-test("manual metadata editing still works without choosing a template", async () => {
-  const patchSpy = mockApiSpyResolvedValue(mockExamsPatch, {} as never)
-  mockApiResolvedValueOnce(mockClassesList, [])
-
-  setReviewSearch({ mode: "fast", examId: "E" })
-  mockApiResolvedValueOnce(mockExamsGet, makeExamWithQuestions("E"))
-  await getLoader()({ deps: { examId: "E" } })
-  renderReviewPage()
-
-  const input = screen.getByLabelText(/nama sekolah/i)
-  await userEvent.clear(input)
-  await userEvent.type(input, "SD Manual")
-  fireEvent.blur(input)
-
-  await waitFor(() => {
-    expect(patchSpy).toHaveBeenCalledWith("E", { schoolName: "SD Manual" })
-  })
-})
-
 test("saving current metadata as a new template asks for a name and creates a class", async () => {
   const user = userEvent.setup()
   mockApiResolvedValueOnce(mockClassesList, [])

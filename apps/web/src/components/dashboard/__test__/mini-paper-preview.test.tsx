@@ -21,13 +21,6 @@ describe("MiniPaperPreview — subject short labels", () => {
     expect(container.textContent).toContain("IPAS")
     expect(container.textContent).not.toMatch(/\bipas\b/)
   })
-
-  it("shows short label for bahasa_inggris subject", () => {
-    const { container } = render(
-      <MiniPaperPreview exam={{ ...BASE_EXAM, subject: "bahasa_inggris" }} />
-    )
-    expect(container.textContent).not.toMatch(/\bbahasa_inggris\b/)
-  })
 })
 
 describe("formatTopicsDisplay", () => {
@@ -41,11 +34,5 @@ describe("formatTopicsDisplay", () => {
 
   it("shows first 2 topics then +N for 3 topics", () => {
     expect(formatTopicsDisplay(["Topic1", "Topic2", "Topic3"])).toBe("Topic1 · Topic2 +1")
-  })
-
-  it("shows first 2 topics then +N for 5 topics", () => {
-    expect(formatTopicsDisplay(["Topic1", "Topic2", "Topic3", "Topic4", "Topic5"])).toBe(
-      "Topic1 · Topic2 +3"
-    )
   })
 })

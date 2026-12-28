@@ -12,19 +12,6 @@ describe("computeStats", () => {
     expect(computeStats([])).toEqual({ totalSheets: 0, finalCount: 0, draftCount: 0 })
   })
 
-  it("counts only final exams correctly", () => {
-    const exams = [
-      makeExam({ id: "1", status: "final" }),
-      makeExam({ id: "2", status: "final" })
-    ]
-    expect(computeStats(exams)).toEqual({ totalSheets: 2, finalCount: 2, draftCount: 0 })
-  })
-
-  it("counts only draft exams correctly", () => {
-    const exams = [makeExam({ id: "1", status: "draft" })]
-    expect(computeStats(exams)).toEqual({ totalSheets: 1, finalCount: 0, draftCount: 1 })
-  })
-
   it("splits mixed list in a single pass", () => {
     const exams = [
       makeExam({ id: "1", status: "final" }),

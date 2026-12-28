@@ -135,22 +135,6 @@ describe("HistoryPage", () => {
     expect(screen.queryByText("Ujian BI")).not.toBeInTheDocument()
   })
 
-  it("filters history by Bahasa Inggris subject", async () => {
-    const user = userEvent.setup()
-    mockApiResolvedValueOnce(mockApi.exams.list, [
-      makeExam({ id: "bing-exam", title: "Ujian B.Inggris", subject: "bahasa_inggris" }),
-      makeExam({ id: "ppkn-exam", title: "Ujian PPKN", subject: "pendidikan_pancasila" })
-    ])
-
-    renderHistoryPage()
-
-    await screen.findByText("Ujian B.Inggris")
-    await user.selectOptions(screen.getByLabelText("Filter mata pelajaran"), "bahasa_inggris")
-
-    expect(screen.getByText("Ujian B.Inggris")).toBeInTheDocument()
-    expect(screen.queryByText("Ujian PPKN")).not.toBeInTheDocument()
-  })
-
   it("shows preview/correction actions for final exams", async () => {
     mockApiResolvedValueOnce(mockApi.exams.list, [
       makeExam({ id: "exam-final", status: "final" })

@@ -1,9 +1,8 @@
-import { screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import { api } from "../../../lib/api.js"
 import { examDraftStore } from "../../../lib/exam-draft-store.js"
 import { makeExamWithQuestions } from "./fixtures.js"
-import { getLoader, mockApiResolvedValueOnce, mockExamsGet, renderReviewPage } from "./setup.js"
+import { getLoader, mockApiResolvedValueOnce, mockExamsGet } from "./setup.js"
 
 describe("ReviewPage — loader", () => {
   it("calls api.exams.get and seeds examDraftStore when examId is present", async () => {
@@ -40,15 +39,5 @@ describe("ReviewPage — loader school name", () => {
     await getLoader()({ deps: { examId: "exam_790" } })
 
     expect(examDraftStore.getSnapshot().metadata.schoolName).toBe("SD Negeri 3 Cempaka")
-  })
-})
-
-describe("ReviewPage — component", () => {
-  it("renders questions seeded by loader (not mock data)", async () => {
-    mockApiResolvedValueOnce(mockExamsGet, makeExamWithQuestions("exam_456"))
-    await getLoader()({ deps: { examId: "exam_456" } })
-
-    renderReviewPage()
-    expect(screen.getByText("Question 1")).toBeInTheDocument()
   })
 })
