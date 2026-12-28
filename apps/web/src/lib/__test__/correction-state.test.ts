@@ -1,4 +1,4 @@
-import type { Answer, Question } from "@teacher-exam/shared"
+import { type Answer, brandQuestionId, type InvalidQuestion, type Question } from "@teacher-exam/shared"
 import { describe, expect, it } from "vitest"
 import { makeMcqMulti, makeMcqSingle, makeTrueFalse } from "../../test/fixtures/exam.js"
 import {
@@ -161,6 +161,12 @@ describe("resolveAnswerKey", () => {
       ...makeMcqSingle(6, "a", { examId: "exam-real" }),
       correct: "e"
     } as unknown as Question
+    const oneLetterMulti = makeMcqMulti(7, ["a"], { examId: "exam-real" })
+    const fourLetterMulti = {
+      ...makeMcqMulti(8, ["a", "c"], { examId: "exam-real" }),
+      correct: ["a", "b", "c", "d"]
+    } as unknown as Question
+    const twoStatementTrueFalse = makeTrueFalse(9, [true, false], { examId: "exam-real" })
 
     const resolved = resolveAnswerKey([
       emptyMulti,
@@ -168,12 +174,33 @@ describe("resolveAnswerKey", () => {
       invalidLetterMulti,
       emptyTrueFalse,
       nonBooleanTrueFalse,
-      invalidSingle
+      invalidSingle,
+      oneLetterMulti,
+      fourLetterMulti,
+      twoStatementTrueFalse
     ])
 
     expect(resolved.every((entry) => entry._tag === "invalid")).toBe(true)
-    expect(invalidQuestionNumbers(resolved)).toEqual([1, 2, 3, 4, 5, 6])
-    expect(resolved.map(formatAnswerKey)).toEqual(["", "", "", "", "", ""])
+    expect(invalidQuestionNumbers(resolved)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9])
+    expect(resolved.map(formatAnswerKey)).toEqual(["", "", "", "", "", "", "", "", ""])
+  })
+
+  it("merges invalidQuestions descriptors in question number order", () => {
+    const invalidQuestions: Array<InvalidQuestion> = [
+      { id: brandQuestionId("q-2"), number: 2, reason: "Kunci pilihan ganda kompleks tidak valid" }
+    ]
+    const resolved = resolveAnswerKey(
+      [
+        makeMcqSingle(3, "b", { examId: "exam-real" }),
+        makeMcqSingle(1, "a", { examId: "exam-real" })
+      ],
+      invalidQuestions
+    )
+    expect(resolved).toEqual([
+      { _tag: "mcq_single", number: 1, correct: "a" },
+      { _tag: "invalid", number: 2, reason: "Kunci pilihan ganda kompleks tidak valid" },
+      { _tag: "mcq_single", number: 3, correct: "b" }
+    ])
   })
 
   it("formats keys per question type", () => {

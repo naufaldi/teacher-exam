@@ -151,6 +151,13 @@ export const QuestionSchema = Schema.Union(
 )
 export type Question = typeof QuestionSchema.Type
 
+export const InvalidQuestionSchema = Schema.Struct({
+  id: QuestionIdSchema,
+  number: Schema.Int,
+  reason: Schema.NonEmptyString
+})
+export type InvalidQuestion = typeof InvalidQuestionSchema.Type
+
 // ── Exam (without questions) ───────────────────────────────
 export const ExamSchema = Schema.Struct({
   id: ExamIdSchema,
@@ -184,6 +191,8 @@ export type Exam = typeof ExamSchema.Type
 export const ExamWithQuestionsSchema = Schema.Struct({
   ...ExamSchema.fields,
   questions: Schema.Array(QuestionSchema),
+  /** Questions whose stored key is malformed; excluded from auto-grading and flagged. */
+  invalidQuestions: Schema.optional(Schema.Array(InvalidQuestionSchema)),
   /** Set when bulk generate salvaged partial output; some numbers need regen. */
   generationIncomplete: Schema.optional(Schema.Boolean),
   failedQuestionNumbers: Schema.optional(Schema.Array(Schema.Int))

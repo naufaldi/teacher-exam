@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest"
-import { questionToRow, rowToQuestion } from "../question-mapper"
+import { mapQuestionRow, questionToRow, rowToQuestion } from "../question-mapper"
 
 const baseRow = {
   id: "q_1",
@@ -189,5 +189,137 @@ describe("questionToRow", () => {
     expect(result.payload).toEqual({
       statements: [{ text: "p1", answer: true }, { text: "p2", answer: false }, { text: "p3", answer: true }]
     })
+  })
+})
+
+describe("mapQuestionRow", () => {
+  const singleRow = (overrides: Record<string, unknown> = {}) => ({
+    ...baseRow,
+    type: "mcq_single",
+    optionA: "Jakarta",
+    optionB: "Bandung",
+    optionC: "Surabaya",
+    optionD: "Medan",
+    correctAnswer: "a",
+    payload: null,
+    ...overrides
+  })
+
+  test("keeps a legitimate A key as a valid question", () => {
+    const result = mapQuestionRow(singleRow())
+    expect(result._tag).toBe("question")
+    if (result._tag === "question") {
+      expect(result.question._tag).toBe("mcq_single")
+      if (result.question._tag === "mcq_single") expect(result.question.correct).toBe("a")
+    }
+  })
+
+  test("flags a null single key instead of guessing A", () => {
+    const result = mapQuestionRow(singleRow({ correctAnswer: null }))
+    expect(result).toEqual({
+      _tag: "invalid",
+      invalid: { id: "q_1", number: 1, reason: "Kunci pilihan ganda tunggal tidak valid" }
+    })
+  })
+
+  test("flags an invalid single letter", () => {
+    const result = mapQuestionRow(singleRow({ correctAnswer: "e" }))
+    expect(result._tag).toBe("invalid")
+  })
+
+  test("flags an empty multi key", () => {
+    const result = mapQuestionRow({
+      ...baseRow,
+      type: "mcq_multi",
+      optionA: null,
+      optionB: null,
+      optionC: null,
+      optionD: null,
+      correctAnswer: null,
+      payload: {
+        options: { a: "x", b: "y", c: "z", d: "w" },
+        correct: []
+      }
+    })
+    expect(result).toEqual({
+      _tag: "invalid",
+      invalid: { id: "q_1", number: 1, reason: "Kunci pilihan ganda kompleks tidak valid" }
+    })
+  })
+
+  test("flags a one-letter multi key", () => {
+    const result = mapQuestionRow({
+      ...baseRow,
+      type: "mcq_multi",
+      optionA: null,
+      optionB: null,
+      optionC: null,
+      optionD: null,
+      correctAnswer: null,
+      payload: {
+        options: { a: "x", b: "y", c: "z", d: "w" },
+        correct: ["a"]
+      }
+    })
+    expect(result._tag).toBe("invalid")
+  })
+
+  test("flags missing true_false statements", () => {
+    const result = mapQuestionRow({
+      ...baseRow,
+      type: "true_false",
+      optionA: null,
+      optionB: null,
+      optionC: null,
+      optionD: null,
+      correctAnswer: null,
+      payload: {}
+    })
+    expect(result).toEqual({
+      _tag: "invalid",
+      invalid: { id: "q_1", number: 1, reason: "Kunci benar/salah tidak valid" }
+    })
+  })
+
+  test("flags an unknown question type", () => {
+    const result = mapQuestionRow(singleRow({ type: "essay" }))
+    expect(result).toEqual({
+      _tag: "invalid",
+      invalid: { id: "q_1", number: 1, reason: "Jenis soal tidak dikenal" }
+    })
+  })
+
+  test("keeps valid multi and true_false rows", () => {
+    const multi = mapQuestionRow({
+      ...baseRow,
+      type: "mcq_multi",
+      optionA: null,
+      optionB: null,
+      optionC: null,
+      optionD: null,
+      correctAnswer: null,
+      payload: {
+        options: { a: "x", b: "y", c: "z", d: "w" },
+        correct: ["a", "c"]
+      }
+    })
+    const trueFalse = mapQuestionRow({
+      ...baseRow,
+      type: "true_false",
+      optionA: null,
+      optionB: null,
+      optionC: null,
+      optionD: null,
+      correctAnswer: null,
+      payload: {
+        statements: [
+          { text: "p1", answer: true },
+          { text: "p2", answer: false },
+          { text: "p3", answer: true }
+        ]
+      }
+    })
+    expect(multi._tag).toBe("question")
+    expect(trueFalse._tag).toBe("question")
   })
 })

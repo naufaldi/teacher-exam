@@ -1,4 +1,4 @@
-import type { Answer, Question } from "@teacher-exam/shared"
+import type { Answer, InvalidQuestion, Question } from "@teacher-exam/shared"
 import { Match } from "effect"
 import type { Dispatch } from "react"
 import { matchQuestion } from "./question-render.js"
@@ -53,8 +53,11 @@ function isAnswerLetter(value: unknown): value is Answer {
   return value === "a" || value === "b" || value === "c" || value === "d"
 }
 
-export function resolveAnswerKey(questions: ReadonlyArray<Question>): Array<AnswerKeyEntry> {
-  return [...questions]
+export function resolveAnswerKey(
+  questions: ReadonlyArray<Question>,
+  invalidQuestions: ReadonlyArray<InvalidQuestion> = []
+): Array<AnswerKeyEntry> {
+  const validEntries = [...questions]
     .sort((a, b) => a.number - b.number)
     .map((q) =>
       matchQuestion<AnswerKeyEntry>(q, {
@@ -64,7 +67,8 @@ export function resolveAnswerKey(questions: ReadonlyArray<Question>): Array<Answ
             { _tag: "invalid", number: x.number, reason: "Kunci pilihan ganda tunggal tidak valid" },
         mcq_multi: (x) => {
           const correct: Array<unknown> = Array.isArray(x.correct) ? x.correct : []
-          const valid = correct.length > 0 &&
+          const valid = correct.length >= 2 &&
+            correct.length <= 3 &&
             correct.every(isAnswerLetter) &&
             new Set(correct).size === correct.length
           return valid ?
@@ -73,8 +77,15 @@ export function resolveAnswerKey(questions: ReadonlyArray<Question>): Array<Answ
         },
         true_false: (x) => {
           const statements = Array.isArray(x.statements) ? x.statements : []
-          const valid = statements.length > 0 &&
-            statements.every((statement) => typeof statement.answer === "boolean")
+          const valid = statements.length >= 3 &&
+            statements.length <= 4 &&
+            statements.every((statement) => {
+              if (statement === null || typeof statement !== "object") return false
+              const record = statement as unknown as Record<string, unknown>
+              return typeof record["text"] === "string" &&
+                record["text"].length > 0 &&
+                typeof record["answer"] === "boolean"
+            })
           return valid ?
             {
               _tag: "true_false",
@@ -85,6 +96,12 @@ export function resolveAnswerKey(questions: ReadonlyArray<Question>): Array<Answ
         }
       })
     )
+  const invalidEntries = invalidQuestions.map((q): AnswerKeyEntry => ({
+    _tag: "invalid",
+    number: q.number,
+    reason: q.reason
+  }))
+  return [...validEntries, ...invalidEntries].sort((a, b) => a.number - b.number)
 }
 
 export function invalidQuestionNumbers(answerKey: Array<AnswerKeyEntry>): Array<number> {

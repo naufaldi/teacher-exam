@@ -437,8 +437,8 @@ function SessionResultsPanel({ data }: SessionResultsPanelProps) {
 function CorrectionPage() {
   const exam = Route.useLoaderData()
   const answerKey: Array<AnswerKeyEntry> = useMemo(
-    () => resolveAnswerKey(exam.questions),
-    [exam.questions]
+    () => resolveAnswerKey(exam.questions, exam.invalidQuestions ?? []),
+    [exam.questions, exam.invalidQuestions]
   )
 
   const [state, dispatch] = useReducer(correctionReducer, answerKey, makeInitialState)

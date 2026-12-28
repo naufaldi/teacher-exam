@@ -1,5 +1,5 @@
 import { db } from "@teacher-exam/db"
-import { QuestionSchema } from "@teacher-exam/shared"
+import { ExamWithQuestionsSchema, QuestionSchema } from "@teacher-exam/shared"
 import { Either, Schema } from "effect"
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest"
 import { makeChain, makeQuestionRow } from "../helpers.js"
@@ -193,6 +193,179 @@ describe("GET /api/exams/:id", () => {
 
     const decodeResult = Schema.decodeUnknownEither(Schema.Array(QuestionSchema))(body["questions"])
     expect(Either.isRight(decodeResult)).toBe(true)
+  })
+
+  it("preserves malformed legacy keys as invalidQuestions beside valid neighbors", async () => {
+    const examRow = makeExamRow()
+    const validSingle = makeQuestionRow({
+      id: "q-1",
+      number: 1,
+      type: "mcq_single",
+      payload: null,
+      optionA: "Option A",
+      optionB: "Option B",
+      optionC: "Option C",
+      optionD: "Option D",
+      correctAnswer: "a"
+    })
+    const nullSingleKey = makeQuestionRow({
+      id: "q-2",
+      number: 2,
+      type: "mcq_single",
+      payload: null,
+      optionA: "Option A",
+      optionB: "Option B",
+      optionC: "Option C",
+      optionD: "Option D",
+      correctAnswer: null
+    })
+    const validMulti = makeQuestionRow({
+      id: "q-3",
+      number: 3,
+      type: "mcq_multi",
+      payload: {
+        options: { a: "Option A", b: "Option B", c: "Option C", d: "Option D" },
+        correct: ["a", "c"]
+      },
+      optionA: null,
+      optionB: null,
+      optionC: null,
+      optionD: null,
+      correctAnswer: null
+    })
+    const emptyMultiKey = makeQuestionRow({
+      id: "q-4",
+      number: 4,
+      type: "mcq_multi",
+      payload: {
+        options: { a: "Option A", b: "Option B", c: "Option C", d: "Option D" },
+        correct: []
+      },
+      optionA: null,
+      optionB: null,
+      optionC: null,
+      optionD: null,
+      correctAnswer: null
+    })
+    const validTrueFalse = makeQuestionRow({
+      id: "q-5",
+      number: 5,
+      type: "true_false",
+      payload: {
+        statements: [
+          { text: "Pernyataan pertama", answer: true },
+          { text: "Pernyataan kedua", answer: false },
+          { text: "Pernyataan ketiga", answer: true }
+        ]
+      },
+      optionA: null,
+      optionB: null,
+      optionC: null,
+      optionD: null,
+      correctAnswer: null
+    })
+    const missingStatements = makeQuestionRow({
+      id: "q-6",
+      number: 6,
+      type: "true_false",
+      payload: {},
+      optionA: null,
+      optionB: null,
+      optionC: null,
+      optionD: null,
+      correctAnswer: null
+    })
+    const unknownType = makeQuestionRow({
+      id: "q-7",
+      number: 7,
+      type: "essay",
+      payload: null,
+      optionA: "Option A",
+      optionB: "Option B",
+      optionC: "Option C",
+      optionD: "Option D",
+      correctAnswer: "a"
+    })
+    const invalidSingleLetter = makeQuestionRow({
+      id: "q-8",
+      number: 8,
+      type: "mcq_single",
+      payload: null,
+      optionA: "Option A",
+      optionB: "Option B",
+      optionC: "Option C",
+      optionD: "Option D",
+      correctAnswer: "e"
+    })
+    const invalidMultiLetter = makeQuestionRow({
+      id: "q-9",
+      number: 9,
+      type: "mcq_multi",
+      payload: {
+        options: { a: "Option A", b: "Option B", c: "Option C", d: "Option D" },
+        correct: ["a", "e"]
+      },
+      optionA: null,
+      optionB: null,
+      optionC: null,
+      optionD: null,
+      correctAnswer: null
+    })
+    const oneLetterMulti = makeQuestionRow({
+      id: "q-10",
+      number: 10,
+      type: "mcq_multi",
+      payload: {
+        options: { a: "Option A", b: "Option B", c: "Option C", d: "Option D" },
+        correct: ["a"]
+      },
+      optionA: null,
+      optionB: null,
+      optionC: null,
+      optionD: null,
+      correctAnswer: null
+    })
+
+    let callCount = 0
+    ;(db.select as Mock).mockImplementation(() => {
+      callCount++
+      if (callCount === 1) return makeChain([examRow])
+      return makeChain([
+        validSingle,
+        nullSingleKey,
+        validMulti,
+        emptyMultiKey,
+        validTrueFalse,
+        missingStatements,
+        unknownType,
+        invalidSingleLetter,
+        invalidMultiLetter,
+        oneLetterMulti
+      ])
+    })
+
+    const app = buildTestApp()
+    const res = await app.request("/api/exams/exam-1")
+    expect(res.status).toBe(200)
+    const body = await res.json() as Record<string, unknown>
+    const questions = body["questions"] as Array<Record<string, unknown>>
+    const invalidQuestions = body["invalidQuestions"] as Array<Record<string, unknown>>
+
+    expect(questions.map((q) => q["number"])).toEqual([1, 3, 5])
+    expect(invalidQuestions.map((q) => q["number"])).toEqual([2, 4, 6, 7, 8, 9, 10])
+    expect(invalidQuestions.map((q) => q["reason"])).toEqual([
+      "Kunci pilihan ganda tunggal tidak valid",
+      "Kunci pilihan ganda kompleks tidak valid",
+      "Kunci benar/salah tidak valid",
+      "Jenis soal tidak dikenal",
+      "Kunci pilihan ganda tunggal tidak valid",
+      "Kunci pilihan ganda kompleks tidak valid",
+      "Kunci pilihan ganda kompleks tidak valid"
+    ])
+    expect(questions[0]?.["correct"]).toBe("a")
+
+    const decoded = Schema.decodeUnknownEither(ExamWithQuestionsSchema)(body)
+    expect(Either.isRight(decoded)).toBe(true)
   })
 })
 

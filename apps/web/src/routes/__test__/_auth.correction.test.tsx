@@ -1,12 +1,20 @@
 import type * as TanStackRouter from "@tanstack/react-router"
-import type { ExamWithQuestions, Question, SessionResultsResponse } from "@teacher-exam/shared"
+import {
+  brandQuestionId,
+  type ExamWithQuestions,
+  ExamWithQuestionsSchema,
+  type InvalidQuestion,
+  type Question,
+  type SessionResultsResponse
+} from "@teacher-exam/shared"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { Either } from "effect"
-import { describe, expect, it, vi } from "vitest"
+import { Either, Schema } from "effect"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { makeExamWithQuestions, makeMcqMulti, makeMcqSingle, makeTrueFalse } from "../../test/fixtures/exam.js"
 
 import type * as ApiModule from "../../lib/api.js"
+import { examsApi } from "../../lib/api/exams.js"
 import { Route } from "../_auth.correction.$examId.js"
 
 const { mockResults, mockRouteState } = vi.hoisted(() => ({
@@ -60,6 +68,10 @@ vi.mock("../../lib/api.js", async (importOriginal) => {
 vi.mock("../../lib/feature-flags.js", async (importOriginal) => {
   const orig = await importOriginal<{ DELIVERY_ENABLED: boolean }>()
   return { ...orig, DELIVERY_ENABLED: true }
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
 })
 
 function makeCorrectionExam() {
@@ -179,9 +191,12 @@ describe("CorrectionPage — real session results (DELIVERY_ENABLED)", () => {
   })
 })
 
-function makeCorrectionExamWithQuestions(questions: Array<Question>): ExamWithQuestions {
+function makeCorrectionExamWithQuestions(
+  questions: Array<Question>,
+  invalidQuestions: Array<InvalidQuestion> = []
+): ExamWithQuestions {
   return makeExamWithQuestions("exam-real", {
-    questionCount: questions.length,
+    questionCount: questions.length + invalidQuestions.length,
     overrides: {
       title: "Ulangan Harian Campuran",
       difficulty: "campuran",
@@ -194,7 +209,8 @@ function makeCorrectionExamWithQuestions(questions: Array<Question>): ExamWithQu
       instructions: "Pilih jawaban yang benar.",
       createdAt: "2026-04-25T00:00:00.000Z",
       updatedAt: "2026-04-25T00:00:00.000Z",
-      questions
+      questions,
+      ...(invalidQuestions.length > 0 ? { invalidQuestions } : {})
     }
   })
 }
@@ -320,11 +336,19 @@ describe("CorrectionPage — scoring for varied exam sheets", () => {
   })
 
   it("flags an invalid legacy key instead of falling back to A", async () => {
-    mockRouteState.loaderData = makeCorrectionExamWithQuestions([
-      makeMcqSingle(1, "a", { examId: "exam-real" }),
-      makeMcqSingle(2, "b", { examId: "exam-real" }),
-      makeMcqMulti(3, [], { examId: "exam-real" })
-    ])
+    mockRouteState.loaderData = makeCorrectionExamWithQuestions(
+      [
+        makeMcqSingle(1, "a", { examId: "exam-real" }),
+        makeMcqSingle(2, "b", { examId: "exam-real" })
+      ],
+      [
+        {
+          id: brandQuestionId("q-invalid-3"),
+          number: 3,
+          reason: "Kunci pilihan ganda kompleks tidak valid"
+        }
+      ]
+    )
     mockEmptyResults()
     const user = userEvent.setup()
 
@@ -338,6 +362,52 @@ describe("CorrectionPage — scoring for varied exam sheets", () => {
     await user.click(screen.getByRole("button", { name: /^Jawaban A untuk soal 1$/i }))
     expect(correctLine()).toMatch(/Benar:\s*1\s*\/\s*2/)
     expect(scoreLine()).toMatch(/Nilai:\s*50\s*\/\s*100/)
+  })
+
+  it("decodes invalidQuestions through the real exam response schema and loader, then flags and excludes them", async () => {
+    const exam = makeCorrectionExamWithQuestions(
+      [
+        makeMcqSingle(1, "a", { examId: "exam-real" }),
+        makeMcqSingle(2, "b", { examId: "exam-real" })
+      ],
+      [
+        {
+          id: brandQuestionId("q-invalid-3"),
+          number: 3,
+          reason: "Kunci pilihan ganda kompleks tidak valid"
+        }
+      ]
+    )
+    const wire = JSON.parse(JSON.stringify(Schema.encodeSync(ExamWithQuestionsSchema)(exam)))
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve(wire)
+    })
+    vi.stubGlobal("fetch", fetchMock)
+
+    const decoded = await examsApi.get("exam-real")
+    expect(Either.isRight(decoded)).toBe(true)
+    if (Either.isLeft(decoded)) throw new Error("exam response failed to decode")
+    mockRouteState.loaderData = decoded.right
+    mockEmptyResults()
+    const user = userEvent.setup()
+
+    renderCorrectionPage()
+
+    expect(screen.getByRole("alert")).toHaveTextContent(/Kunci jawaban tidak valid untuk soal 3/i)
+    const invalidRow = screen.getByText("3.").closest("tr")
+    expect(invalidRow).not.toBeNull()
+    expect(within(invalidRow as HTMLElement).getByText(/Tidak dinilai/i)).toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: /^Jawaban A untuk soal 1$/i }))
+    expect(correctLine()).toMatch(/Benar:\s*1\s*\/\s*2/)
+    expect(scoreLine()).toMatch(/Nilai:\s*50\s*\/\s*100/)
+
+    await user.click(screen.getByRole("button", { name: /Murid Berikutnya/i }))
+    const rekapRow = screen.getByText("Murid 1").closest("tr")
+    expect(rekapRow).not.toBeNull()
+    expect(within(rekapRow as HTMLElement).getByText("50")).toBeInTheDocument()
   })
 
   it("toggles multi-select letters with keyboard shortcuts", async () => {
