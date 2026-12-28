@@ -9,7 +9,9 @@
     "noEmit": true,
     "declaration": false,
     "declarationMap": false,
-    "types": ["vitest/globals", "@testing-library/jest-dom"]
+    "types": ["vitest/globals", "@testing-library/jest-dom"],
+    "incremental": true,
+    "tsBuildInfoFile": "../../node_modules/.cache/tsc/web.tsbuildinfo"
   },
   "include": ["src", "vitest.setup.ts", "vitest.config.ts"]
 }

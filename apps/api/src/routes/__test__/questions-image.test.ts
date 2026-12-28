@@ -9,7 +9,8 @@ import { buildHttpApiTestApp } from "./http-api-setup"
 vi.mock("drizzle-orm", () => ({
   eq: vi.fn((col, val) => ({ op: "eq", col, val })),
   and: vi.fn((...args: Array<unknown>) => ({ op: "and", args })),
-  ne: vi.fn((col, val) => ({ op: "ne", col, val }))
+  ne: vi.fn((col, val) => ({ op: "ne", col, val })),
+  sql: vi.fn((strings: TemplateStringsArray, ...values: Array<unknown>) => ({ op: "sql", strings, values }))
 }))
 
 const SVG =

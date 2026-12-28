@@ -4,13 +4,14 @@ import { db } from "@teacher-exam/db"
 import { makeChain } from "../routes/__test__/helpers"
 import { buildHttpApiTestApp } from "../routes/__test__/http-api-setup"
 
-vi.mock("../lib/auth", () => ({
-  auth: {
+vi.mock("../lib/auth", () => {
+  const auth = {
     api: {
       getSession: vi.fn(async () => null)
     }
   }
-}))
+  return { auth, getAuth: () => auth, initAuth: vi.fn() }
+})
 
 function buildApp() {
   return buildHttpApiTestApp({ authenticated: false })
