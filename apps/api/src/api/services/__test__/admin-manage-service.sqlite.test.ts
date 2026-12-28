@@ -14,6 +14,35 @@ const STALE_ISO = new Date(V1 - 1000).toISOString()
 const ANSWERS = JSON.stringify({ "q-1": { _tag: "mcq_single", answer: "b" } })
 const BREAKDOWN = JSON.stringify([{ questionId: "q-1", number: 1, type: "mcq_single", isCorrect: false }])
 
+const raceWriter = vi.hoisted(() => ({
+  file: undefined as string | undefined,
+  beforeBatch: undefined as ((sqlite: Database.Database) => void) | undefined,
+  runs: 0
+}))
+
+vi.mock("../../lib/write-batch", async (importOriginal) => {
+  const actual = await importOriginal<typeof WriteBatchModule>()
+  return {
+    ...actual,
+    writeBatch: (...args: Parameters<typeof actual.writeBatch>) =>
+      Effect.zipRight(
+        Effect.sync(() => {
+          const beforeBatch = raceWriter.beforeBatch
+          const file = raceWriter.file
+          if (!beforeBatch || !file) return
+          raceWriter.runs += 1
+          const sqlite = new Database(file)
+          try {
+            beforeBatch(sqlite)
+          } finally {
+            sqlite.close()
+          }
+        }),
+        actual.writeBatch(...args)
+      )
+  }
+})
+
 async function freshDb() {
   const file = join(mkdtempSync(join(tmpdir(), "teacher-exam-admin-manage-")), "admin.sqlite")
   await applySqliteMigrations(file)
@@ -107,27 +136,9 @@ function query<T>(file: string, sql: string): Array<T> {
 async function loadManage(file: string, beforeBatch?: (sqlite: Database.Database) => void) {
   vi.resetModules()
   vi.doMock("@teacher-exam/db", async () => await import("@teacher-exam/db/schema"))
-  vi.doUnmock("../../lib/write-batch")
-  if (beforeBatch) {
-    vi.doMock("../../lib/write-batch", async (importOriginal) => {
-      const actual = await importOriginal<typeof WriteBatchModule>()
-      return {
-        ...actual,
-        writeBatch: (...args: Parameters<typeof actual.writeBatch>) =>
-          Effect.zipRight(
-            Effect.sync(() => {
-              const sqlite = new Database(file)
-              try {
-                beforeBatch(sqlite)
-              } finally {
-                sqlite.close()
-              }
-            }),
-            actual.writeBatch(...args)
-          )
-      }
-    })
-  }
+  raceWriter.file = beforeBatch ? file : undefined
+  raceWriter.beforeBatch = beforeBatch
+  raceWriter.runs = 0
   const [manage, { DbClient }, SqliteDrizzle, { SqliteClient }, schema, { ObjectStorage }, classService] = await Promise
     .all([
       import("../admin-manage-service"),
@@ -182,7 +193,7 @@ async function loadManage(file: string, beforeBatch?: (sqlite: Database.Database
   const runWithStorage = <A, E>(
     f: (svc: typeof manage.AdminManageService.Service) => Effect.Effect<A, E, typeof ObjectStorage.Service | never>
   ) => run((svc) => f(svc) as Effect.Effect<A, E, never>)
-  return { run, runWithStorage, teacher, deletedKeys }
+  return { run, runWithStorage, teacher, deletedKeys, beforeBatchRuns: () => raceWriter.runs }
 }
 
 type Audit = { action: string; actor: string; target: string; detail: string | null }
@@ -535,7 +546,7 @@ describe("a write that races another change between the read and the batch", () 
     vi.spyOn(Date, "now").mockReturnValue(SAME_MS)
     try {
       const file = await freshDb()
-      const { run } = await loadManage(file, (sqlite) => {
+      const { beforeBatchRuns, run } = await loadManage(file, (sqlite) => {
         sqlite.prepare("UPDATE exams SET updated_at = ? WHERE id = 'exam-free'").run(SAME_MS)
       })
 
@@ -546,6 +557,7 @@ describe("a write that races another change between the read and the batch", () 
         })
       )
 
+      expect(beforeBatchRuns()).toBe(1)
       expect(tag(result)).toBe("AdminStaleEdit")
       expect(query(file, "SELECT text FROM questions WHERE id = 'exam-free-q1'")).toEqual([{ text: "2 + 2 = ?" }])
       expect(audit(file)).toEqual([])
@@ -558,7 +570,7 @@ describe("a write that races another change between the read and the batch", () 
     vi.spyOn(Date, "now").mockReturnValue(SAME_MS)
     try {
       const file = await freshDb()
-      const { run } = await loadManage(file, (sqlite) => {
+      const { beforeBatchRuns, run } = await loadManage(file, (sqlite) => {
         sqlite.prepare("UPDATE classes SET updated_at = ? WHERE id = 'cls-1'").run(SAME_MS)
       })
 
@@ -570,6 +582,7 @@ describe("a write that races another change between the read and the batch", () 
         })
       )
 
+      expect(beforeBatchRuns()).toBe(1)
       expect(tag(result)).toBe("AdminStaleEdit")
       expect(query(file, "SELECT name FROM students WHERE id = 'stu-new'")).toEqual([{ name: "Sari" }])
       expect(audit(file)).toEqual([])
@@ -582,7 +595,7 @@ describe("a write that races another change between the read and the batch", () 
     vi.spyOn(Date, "now").mockReturnValue(SAME_MS)
     try {
       const file = await freshDb()
-      const { run } = await loadManage(file, (sqlite) => {
+      const { beforeBatchRuns, run } = await loadManage(file, (sqlite) => {
         sqlite.prepare(
           "INSERT INTO session_students (id, session_id, student_id, student_name, token) VALUES ('ss-race', 'ses-done', 'stu-new', 'Sari', 'tok-race')"
         ).run()
@@ -593,6 +606,7 @@ describe("a write that races another change between the read and the batch", () 
         svc.removeStudent("owner", "cls-1", "stu-new", { expectedUpdatedAt: V1_ISO, confirm: "Sari" })
       )
 
+      expect(beforeBatchRuns()).toBe(1)
       expect(result).toEqual(Either.left(expect.objectContaining({ _tag: "AdminEditLocked", lock: "attempts" })))
       expect(query(file, "SELECT id FROM students WHERE id = 'stu-new'")).toEqual([{ id: "stu-new" }])
       expect(query(file, "SELECT id FROM session_students WHERE id = 'ss-race'")).toEqual([{ id: "ss-race" }])
@@ -604,7 +618,7 @@ describe("a write that races another change between the read and the batch", () 
 
   it("refuses an exam edit when a session opens after the read, without an audit row", async () => {
     const file = await freshDb()
-    const { run } = await loadManage(file, (sqlite) => {
+    const { beforeBatchRuns, run } = await loadManage(file, (sqlite) => {
       sqlite.prepare(
         "INSERT INTO exam_sessions (id, exam_id, class_id, session_code, opens_at, closes_at, status, updated_at) VALUES ('ses-race', 'exam-free', 'cls-1', 'RACE01', ?, ?, 'open', ?)"
       ).run(NOW - 1000, NOW + 3_600_000, V1)
@@ -623,6 +637,7 @@ describe("a write that races another change between the read and the batch", () 
       })
     )
 
+    expect(beforeBatchRuns()).toBe(1)
     expect(result).toEqual(Either.left(expect.objectContaining({ _tag: "AdminEditLocked", lock: "active_session" })))
     expect(query(file, "SELECT title FROM exams WHERE id = 'exam-free'")).toEqual([{ title: "Belum Dijadwalkan" }])
     expect(audit(file)).toEqual([])
@@ -630,7 +645,7 @@ describe("a write that races another change between the read and the batch", () 
 
   it("rejects a grade correction when a teacher regraded after the read", async () => {
     const file = await freshDb()
-    const { run } = await loadManage(file, (sqlite) => {
+    const { beforeBatchRuns, run } = await loadManage(file, (sqlite) => {
       sqlite.prepare("UPDATE session_results SET score = 55, updated_at = ? WHERE id = 'res-1'").run(V1 + 5)
     })
 
@@ -638,6 +653,7 @@ describe("a write that races another change between the read and the batch", () 
       svc.correctGrade("owner", "res-1", { expectedUpdatedAt: V1_ISO, score: 100, reason: "Kunci nomor 1 salah" })
     )
 
+    expect(beforeBatchRuns()).toBe(1)
     expect(tag(result)).toBe("AdminStaleEdit")
     expect(query(file, "SELECT score FROM session_results WHERE id = 'res-1'")).toEqual([{ score: 55 }])
     expect(audit(file)).toEqual([])
