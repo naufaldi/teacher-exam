@@ -1,6 +1,8 @@
 import type { Miniflare } from "miniflare"
 import { readFileSync } from "node:fs"
+import { connect } from "node:net"
 import { join } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
 import { PDFDocument } from "pdf-lib"
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
 import { dryRunWorker, seedDevGuru, startWorker, workerVars } from "./fixtures/workerd"
@@ -59,6 +61,26 @@ function neverEndingAfter(prefix: Uint8Array, filler: number): ReadableStream<Ui
       return undefined
     }
   })
+}
+
+/** Declares the whole body, sends only the first half, then drops the connection. */
+async function disconnectMidUpload(
+  mf: Miniflare,
+  headers: Record<string, string>,
+  body: Uint8Array
+): Promise<void> {
+  const { hostname, port } = await mf.ready
+  const socket = connect(Number(port), hostname)
+  socket.on("error", () => undefined)
+  const head = Object.entries({ host: "localhost:8787", ...headers, "content-length": String(body.length) })
+    .map(([name, value]) => `${name}: ${value}\r\n`)
+    .join("")
+  await new Promise<void>((resolve) => {
+    socket.write(`POST /api/pdf-uploads HTTP/1.1\r\n${head}\r\n`)
+    socket.write(body.subarray(0, body.length / 2), () => resolve())
+  })
+  await delay(300)
+  socket.destroy()
 }
 
 async function storedPdfKeys(mf: Miniflare): Promise<Array<string>> {
@@ -217,6 +239,92 @@ describe("Worker bundle in workerd", () => {
     const empty = await post({ "content-type": "multipart/form-data; boundary=kosong" })
     expect(empty.status).toBe(400)
     expect(await empty.json()).toEqual({ error: "Invalid multipart body" })
+  })
+
+  describe("PDF uploads from a separate isolate", () => {
+    let uploads: Miniflare
+
+    beforeAll(async () => {
+      uploads = startWorker(out)
+      await seedDevGuru(uploads)
+    }, 60_000)
+
+    afterAll(async () => {
+      await uploads?.dispose()
+    })
+
+    test(
+      "stores each of four concurrent near-limit uploads intact, also after clients disconnect mid-upload",
+      async () => {
+        const cookie = await devLoginCookie(uploads)
+        const before = await storedPdfKeys(uploads)
+        const abandoned = await multipart(await pdfOfExactSize(MAX_PDF_BYTES))
+        await Promise.all(
+          Array.from(
+            { length: 3 },
+            () =>
+              disconnectMidUpload(uploads, { cookie, origin, "content-type": abandoned.contentType }, abandoned.body)
+          )
+        )
+        expect(await storedPdfKeys(uploads)).toEqual(before)
+
+        const pdfs = await Promise.all([1, 2, 3, 4].map((n) => pdfOfExactSize(MAX_PDF_BYTES - n)))
+        const responses = await Promise.all(pdfs.map(async (pdf, index) => {
+          const { body, contentType } = await multipart(pdf, `serentak-${index}.pdf`)
+          const response = await uploads.dispatchFetch(`${origin}/api/pdf-uploads`, {
+            method: "POST",
+            headers: { cookie, origin, "content-type": contentType },
+            body
+          })
+          return { status: response.status, created: await response.json() as { id: string; filename: string } }
+        }))
+
+        expect(responses.map((upload) => upload.status)).toEqual([201, 201, 201, 201])
+        const bucket = await uploads.getR2Bucket("FILES")
+        for (const [index, { created }] of responses.entries()) {
+          expect(created.filename).toBe(`serentak-${index}.pdf`)
+          const stored = await bucket.get(`documents/user-workerd/${created.id}/original.pdf`)
+          expect(Buffer.from(await stored!.arrayBuffer()).equals(Buffer.from(pdfs[index]!))).toBe(true)
+        }
+      },
+      60_000
+    )
+
+    test.each([
+      ["Materi Pecahan 数学 100%.pdf", "Materi Pecahan 数学 100%.pdf"],
+      ["bab \"satu\".pdf", "bab %22satu%22.pdf"]
+    ])("keeps the stored filename for %j as before", async (sent, expected) => {
+      const cookie = await devLoginCookie(uploads)
+      const pdf = readFileSync(join(process.cwd(), "src/__test__/fixtures/sample-worksheet.pdf"))
+      const { body, contentType } = await multipart(pdf, sent)
+      const upload = await uploads.dispatchFetch(`${origin}/api/pdf-uploads`, {
+        method: "POST",
+        headers: { cookie, origin, "content-type": contentType },
+        body
+      })
+      expect(upload.status).toBe(201)
+      const created = await upload.json() as { id: string; filename: string }
+      expect(created.filename).toBe(expected)
+      const stored = await (await uploads.getR2Bucket("FILES")).get(`documents/user-workerd/${created.id}/original.pdf`)
+      expect(Buffer.from(await stored!.arrayBuffer()).equals(pdf)).toBe(true)
+    })
+
+    test("reads the first file when a form carries extra fields", async () => {
+      const cookie = await devLoginCookie(uploads)
+      const pdf = readFileSync(join(process.cwd(), "src/__test__/fixtures/sample-worksheet.pdf"))
+      const form = new FormData()
+      form.append("judul", "materi")
+      form.append("file", new File([pdf], "pertama.pdf", { type: "application/pdf" }))
+      form.append("file", new File(["bukan"], "kedua.txt", { type: "text/plain" }))
+      const encoded = new Response(form)
+      const upload = await uploads.dispatchFetch(`${origin}/api/pdf-uploads`, {
+        method: "POST",
+        headers: { cookie, origin, "content-type": encoded.headers.get("content-type")! },
+        body: await encoded.arrayBuffer()
+      })
+      expect(upload.status).toBe(201)
+      expect(await upload.json()).toMatchObject({ filename: "pertama.pdf" })
+    })
   })
 
   test("fails PDF uploads with an explicit error when the R2 binding is missing", async () => {

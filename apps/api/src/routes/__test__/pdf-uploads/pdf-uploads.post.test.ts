@@ -42,6 +42,24 @@ describe("validatePdfUploadFile", () => {
     }
   })
 
+  it("finishes counting pages before other work runs, so concurrent uploads never hold two parsed PDFs", async () => {
+    const doc = await PDFDocument.create()
+    for (let i = 0; i < 60; i++) doc.addPage()
+    for (let i = 0; i < 500; i++) doc.context.register(doc.context.obj({ Nomor: i }))
+    const content = Buffer.from(await doc.save({ useObjectStreams: false }))
+
+    let otherWorkRan = false
+    setTimeout(() => {
+      otherWorkRan = true
+    }, 0)
+    const stored = await Effect.runPromise(
+      validatePdfUploadFile({ name: "materi.pdf", type: "application/pdf", content })
+    )
+
+    expect(otherWorkRan).toBe(false)
+    expect(stored).toBe(content)
+  })
+
   it("rejects a .pdf filename when bytes are not a PDF magic header", async () => {
     const file = new File([Buffer.from("not-a-real-pdf")], "fake.pdf", { type: "application/pdf" })
     const result = await Effect.runPromise(Effect.either(validatePdfUploadFile(file)))
