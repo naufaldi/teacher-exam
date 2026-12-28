@@ -175,22 +175,3 @@ export function buildGenerateObjectResponse<A>(
     })
   ])
 }
-
-export function buildGenerateTextResponse(
-  text: string,
-  finishReason: Response.FinishReason = "stop"
-): LanguageModel.GenerateTextResponse<Record<string, never>> {
-  return new LanguageModel.GenerateTextResponse([
-    Response.makePart("text", { text }),
-    Response.makePart("finish", {
-      reason: finishReason,
-      usage: {
-        inputTokens: 1,
-        outputTokens: 1,
-        totalTokens: 2,
-        reasoningTokens: undefined,
-        cachedInputTokens: undefined
-      }
-    })
-  ])
-}

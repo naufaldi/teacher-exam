@@ -47,6 +47,74 @@ export interface QuestionEditDialogProps {
   onRemoveImage?: () => void
 }
 
+interface QuestionOptionEditorProps {
+  isCorrect: boolean
+  isMatematika: boolean
+  letter: "a" | "b" | "c" | "d"
+  multiple: boolean
+  text: string
+  onTextChange: (text: string) => void
+  onToggle: () => void
+}
+
+function QuestionOptionEditor({
+  isCorrect,
+  isMatematika,
+  letter,
+  multiple,
+  onTextChange,
+  onToggle,
+  text
+}: QuestionOptionEditorProps) {
+  const inputId = `${multiple ? "multi-opt" : "opt"}-${letter}`
+  return (
+    <div
+      className={[
+        "p-3 rounded-sm border transition-colors",
+        isCorrect
+          ? "border-success-border bg-success-bg"
+          : "border-border-default bg-bg-surface"
+      ].join(" ")}
+    >
+      <div className="flex items-start gap-3">
+        {multiple ?
+          (
+            <input
+              type="checkbox"
+              id={inputId}
+              checked={isCorrect}
+              onChange={onToggle}
+              className="mt-2.5 h-4 w-4 rounded border-border-default"
+              aria-label={`Tandai pilihan ${letter.toUpperCase()} sebagai jawaban benar`}
+            />
+          ) :
+          (
+            <RadioGroupItem
+              value={letter}
+              id={inputId}
+              className="mt-2.5"
+              aria-label={`Tandai pilihan ${letter.toUpperCase()} sebagai jawaban benar`}
+            />
+          )}
+        <Label
+          htmlFor={inputId}
+          className={`font-mono font-semibold text-body-sm shrink-0 w-5 cursor-pointer ${multiple ? "mt-1.5" : "mt-2"}`}
+        >
+          {letter.toUpperCase()}.
+        </Label>
+        <div className="flex-1 min-w-0 space-y-2">
+          <Input value={text} onChange={(e) => onTextChange(e.target.value)} />
+          <TeacherPreviewBlock
+            text={getPreviewText(text, isMatematika)}
+            testId={`edit-option-preview-${letter}`}
+            variant="option"
+          />
+        </div>
+      </div>
+    </div>
+  )
+}
+
 interface McqSingleFormProps {
   state: McqSingleState
   isMatematika: boolean
@@ -54,6 +122,9 @@ interface McqSingleFormProps {
 }
 
 function McqSingleForm({ isMatematika, onChange, state }: McqSingleFormProps) {
+  const updateOption = (letter: "a" | "b" | "c" | "d", text: string) =>
+    onChange({ ...state, options: { ...state.options, [letter]: text } })
+
   return (
     <div className="space-y-3">
       <Label>Pilihan jawaban</Label>
@@ -62,46 +133,18 @@ function McqSingleForm({ isMatematika, onChange, state }: McqSingleFormProps) {
         onValueChange={(v) => onChange({ ...state, correct: v as "a" | "b" | "c" | "d" })}
       >
         <div className="space-y-2">
-          {LETTERS.map((letter) => {
-            const isCorrect = state.correct === letter
-            return (
-              <div
-                key={letter}
-                className={[
-                  "p-3 rounded-sm border transition-colors",
-                  isCorrect
-                    ? "border-success-border bg-success-bg"
-                    : "border-border-default bg-bg-surface"
-                ].join(" ")}
-              >
-                <div className="flex items-start gap-3">
-                  <RadioGroupItem
-                    value={letter}
-                    id={`opt-${letter}`}
-                    className="mt-2.5"
-                    aria-label={`Tandai pilihan ${letter.toUpperCase()} sebagai jawaban benar`}
-                  />
-                  <Label
-                    htmlFor={`opt-${letter}`}
-                    className="font-mono font-semibold text-body-sm shrink-0 w-5 cursor-pointer mt-2"
-                  >
-                    {letter.toUpperCase()}.
-                  </Label>
-                  <div className="flex-1 min-w-0 space-y-2">
-                    <Input
-                      value={state.options[letter]}
-                      onChange={(e) => onChange({ ...state, options: { ...state.options, [letter]: e.target.value } })}
-                    />
-                    <TeacherPreviewBlock
-                      text={getPreviewText(state.options[letter], isMatematika)}
-                      testId={`edit-option-preview-${letter}`}
-                      variant="option"
-                    />
-                  </div>
-                </div>
-              </div>
-            )
-          })}
+          {LETTERS.map((letter) => (
+            <QuestionOptionEditor
+              key={letter}
+              isCorrect={state.correct === letter}
+              isMatematika={isMatematika}
+              letter={letter}
+              multiple={false}
+              text={state.options[letter]}
+              onTextChange={(text) => updateOption(letter, text)}
+              onToggle={() => onChange({ ...state, correct: letter })}
+            />
+          ))}
         </div>
       </RadioGroup>
       <p className="text-caption text-text-tertiary">
@@ -127,53 +170,25 @@ function McqMultiForm({ isMatematika, onChange, state }: McqMultiFormProps) {
       : [...state.correct, letter]
     onChange({ ...state, correct: next })
   }
+  const updateOption = (letter: "a" | "b" | "c" | "d", text: string) =>
+    onChange({ ...state, options: { ...state.options, [letter]: text } })
 
   return (
     <div className="space-y-3">
       <Label>Pilihan jawaban (pilih 2–3 jawaban benar)</Label>
       <div className="space-y-2">
-        {LETTERS.map((letter) => {
-          const isCorrect = state.correct.includes(letter)
-          return (
-            <div
-              key={letter}
-              className={[
-                "p-3 rounded-sm border transition-colors",
-                isCorrect
-                  ? "border-success-border bg-success-bg"
-                  : "border-border-default bg-bg-surface"
-              ].join(" ")}
-            >
-              <div className="flex items-start gap-3">
-                <input
-                  type="checkbox"
-                  id={`multi-opt-${letter}`}
-                  checked={isCorrect}
-                  onChange={() => toggleCorrect(letter)}
-                  className="mt-2.5 h-4 w-4 rounded border-border-default"
-                  aria-label={`Tandai pilihan ${letter.toUpperCase()} sebagai jawaban benar`}
-                />
-                <Label
-                  htmlFor={`multi-opt-${letter}`}
-                  className="font-mono font-semibold text-body-sm shrink-0 w-5 cursor-pointer mt-1.5"
-                >
-                  {letter.toUpperCase()}.
-                </Label>
-                <div className="flex-1 min-w-0 space-y-2">
-                  <Input
-                    value={state.options[letter]}
-                    onChange={(e) => onChange({ ...state, options: { ...state.options, [letter]: e.target.value } })}
-                  />
-                  <TeacherPreviewBlock
-                    text={getPreviewText(state.options[letter], isMatematika)}
-                    testId={`edit-option-preview-${letter}`}
-                    variant="option"
-                  />
-                </div>
-              </div>
-            </div>
-          )
-        })}
+        {LETTERS.map((letter) => (
+          <QuestionOptionEditor
+            key={letter}
+            isCorrect={state.correct.includes(letter)}
+            isMatematika={isMatematika}
+            letter={letter}
+            multiple
+            text={state.options[letter]}
+            onTextChange={(text) => updateOption(letter, text)}
+            onToggle={() => toggleCorrect(letter)}
+          />
+        ))}
       </div>
       <p className="text-caption text-text-tertiary">
         Jawaban benar:{" "}

@@ -29,5 +29,3 @@ export function cosineSimilarity(a: ReadonlyArray<number>, b: ReadonlyArray<numb
   const denom = Math.sqrt(normA) * Math.sqrt(normB)
   return denom === 0 ? 0 : dot / denom
 }
-
-export const EMBEDDING_DIMENSIONS = EMBED_DIMS

@@ -31,9 +31,7 @@ export const BrowseBankSheetsUrlParamsSchema = Schema.Struct({
 })
 export type BrowseBankSheetsUrlParams = typeof BrowseBankSheetsUrlParamsSchema.Type
 
-export const BankSheetSchema = Schema.Struct({
-  id: ExamIdSchema,
-  userId: UserIdSchema,
+const BankSheetContentFields = {
   title: Schema.String,
   subject: Schema.NullOr(ExamSubjectSchema),
   subjectLabel: Schema.NullOr(Schema.String),
@@ -43,7 +41,13 @@ export const BankSheetSchema = Schema.Struct({
   examType: Schema.String,
   status: Schema.Literal("final"),
   isPublic: Schema.Boolean,
-  questionCount: Schema.Number,
+  questionCount: Schema.Number
+} as const
+
+export const BankSheetSchema = Schema.Struct({
+  id: ExamIdSchema,
+  userId: UserIdSchema,
+  ...BankSheetContentFields,
   bankedAt: Schema.String,
   createdAt: Schema.String
 })
@@ -51,16 +55,7 @@ export type BankSheet = typeof BankSheetSchema.Type
 
 export const PublicBankSheetSchema = Schema.Struct({
   id: ExamIdSchema,
-  title: Schema.String,
-  subject: Schema.NullOr(ExamSubjectSchema),
-  subjectLabel: Schema.NullOr(Schema.String),
-  grade: Schema.Int,
-  difficulty: ExamDifficultySchema,
-  topics: Schema.Array(Schema.String),
-  examType: Schema.String,
-  status: Schema.Literal("final"),
-  isPublic: Schema.Boolean,
-  questionCount: Schema.Number,
+  ...BankSheetContentFields,
   authorName: Schema.String,
   bankedAt: Schema.String,
   createdAt: Schema.String

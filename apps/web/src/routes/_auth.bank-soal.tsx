@@ -1,18 +1,11 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
-import type { BankSheet, BrowseBankSheetsQuery, PublicBankSheet } from "@teacher-exam/shared"
+import type { BankSheet, PublicBankSheet } from "@teacher-exam/shared"
 import { Button, EmptyState, LoadingSpinner, PageHeader } from "@teacher-exam/ui"
 import { BookOpen } from "lucide-react"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { BankStatsSummary } from "../components/bank/bank-stats-summary.js"
-import {
-  type BankDifficultyFilter,
-  type BankGradeFilter,
-  type BankSortFilter,
-  type BankSubjectFilter,
-  type BankTab,
-  BankToolbar,
-  type BankTypeFilter
-} from "../components/bank/bank-toolbar.js"
+import { type BankTab, BankToolbar } from "../components/bank/bank-toolbar.js"
+import { useBankFilters } from "../components/bank/use-bank-filters.js"
 import { HistoryPagination } from "../components/history/history-pagination.js"
 import {
   bankSheetToSheetRow,
@@ -35,39 +28,14 @@ function BankSoalPage() {
   const [ownItems, setOwnItems] = useState<Array<BankSheet>>([])
   const [publicItems, setPublicItems] = useState<Array<PublicBankSheet>>([])
   const [total, setTotal] = useState(0)
-  const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(8)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [search, setSearch] = useState("")
-  const [subject, setSubject] = useState<BankSubjectFilter>("")
-  const [grade, setGrade] = useState<BankGradeFilter>("")
-  const [difficulty, setDifficulty] = useState<BankDifficultyFilter>("")
-  const [topic, setTopic] = useState("")
-  const [type, setType] = useState<BankTypeFilter>("")
-  const [author, setAuthor] = useState("")
-  const [sort, setSort] = useState<BankSortFilter>("terbaru")
   const sheetPreview = useSheetPreview()
   const [useSheetLoadingId, setUseSheetLoadingId] = useState<string | null>(null)
   const [initialLoad, setInitialLoad] = useState(true)
-
-  const query = useMemo((): BrowseBankSheetsQuery => {
-    return {
-      page,
-      limit: pageSize,
-      sort,
-      ...(subject ? { subject } : {}),
-      ...(grade ? { grade: Number(grade) } : {}),
-      ...(difficulty ? { difficulty } : {}),
-      ...(topic.trim() ? { topic: topic.trim() } : {}),
-      ...(tab === "public" && author.trim() ? { author: author.trim() } : {}),
-      ...(search.trim() ? { search: search.trim() } : {})
-    }
-  }, [subject, grade, difficulty, topic, author, sort, search, page, pageSize, tab])
-
-  const isFiltered = Boolean(
-    subject || grade || difficulty || topic.trim() || author.trim() || search.trim()
-  )
+  const filters = useBankFilters({ includeAuthor: tab === "public", limit: pageSize })
+  const { isFiltered, page, query, setPage } = filters
 
   const loadBank = useCallback(() => {
     setLoading(true)
@@ -106,18 +74,6 @@ function BankSoalPage() {
   const displayRows = displayItems.map((item) => bankSheetToSheetRow(item))
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
   const safePage = Math.min(page, totalPages)
-
-  const handleResetFilters = () => {
-    setPage(1)
-    setSearch("")
-    setSubject("")
-    setGrade("")
-    setDifficulty("")
-    setTopic("")
-    setType("")
-    setAuthor("")
-    setSort("terbaru")
-  }
 
   const handleTabChange = (nextTab: BankTab) => {
     setTab(nextTab)
@@ -189,54 +145,27 @@ function BankSoalPage() {
       >
         <BankToolbar
           tab={tab}
-          search={search}
-          subject={subject}
-          grade={grade}
-          difficulty={difficulty}
-          topic={topic}
-          type={type}
-          author={author}
-          sort={sort}
+          search={filters.search}
+          subject={filters.subject}
+          grade={filters.grade}
+          difficulty={filters.difficulty}
+          topic={filters.topic}
+          author={filters.author}
+          sort={filters.sort}
           showAuthorFilter={tab === "public"}
-          showTypeFilter={false}
           itemLabel="lembar"
           isFiltered={isFiltered}
           matchCount={displayItems.length}
           totalCount={total}
           onTabChange={handleTabChange}
-          onSearchChange={(value) => {
-            setPage(1)
-            setSearch(value)
-          }}
-          onSubjectChange={(value) => {
-            setPage(1)
-            setSubject(value)
-          }}
-          onGradeChange={(value) => {
-            setPage(1)
-            setGrade(value)
-          }}
-          onDifficultyChange={(value) => {
-            setPage(1)
-            setDifficulty(value)
-          }}
-          onTopicChange={(value) => {
-            setPage(1)
-            setTopic(value)
-          }}
-          onTypeChange={(value) => {
-            setPage(1)
-            setType(value)
-          }}
-          onAuthorChange={(value) => {
-            setPage(1)
-            setAuthor(value)
-          }}
-          onSortChange={(value) => {
-            setPage(1)
-            setSort(value)
-          }}
-          onReset={handleResetFilters}
+          onSearchChange={filters.onSearchChange}
+          onSubjectChange={filters.onSubjectChange}
+          onGradeChange={filters.onGradeChange}
+          onDifficultyChange={filters.onDifficultyChange}
+          onTopicChange={filters.onTopicChange}
+          onAuthorChange={filters.onAuthorChange}
+          onSortChange={filters.onSortChange}
+          onReset={filters.reset}
         />
 
         {loading ?

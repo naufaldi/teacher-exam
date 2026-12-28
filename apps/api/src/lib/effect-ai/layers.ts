@@ -44,17 +44,7 @@ export interface ModelLayers {
   validation: Layer.Layer<LanguageModel.LanguageModel>
 }
 
-export interface ResolvedModelLayerConfig {
-  provider: AiProvider
-  apiKey: string
-  apiUrl?: string
-  model: string
-  pdfModel: string
-  discussionModel: string
-  maxTokens: number
-  discussionMaxTokens: number
-  validationMaxTokens: number
-}
+export type ResolvedModelLayerConfig = ModelLayerConfig
 
 function shouldUseMinimaxFetch(apiUrl: string | undefined): boolean {
   if (!isMinimaxDnsFallbackEnabled() || apiUrl === undefined) {

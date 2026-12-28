@@ -1,9 +1,14 @@
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router"
 import type { ExamDetailResponse, ExamType } from "@teacher-exam/shared"
 import { resolveExamSchoolName, resolveExamSubjectLabel } from "@teacher-exam/shared"
-import { Badge, Button, PageHeader, Tabs, TabsList, TabsTrigger } from "@teacher-exam/ui"
-import { BookOpen, ClipboardList, FileText, Key, Layers, Printer } from "lucide-react"
+import { Badge, Button, PageHeader } from "@teacher-exam/ui"
+import { BookOpen } from "lucide-react"
 import { useState } from "react"
+import {
+  ExamSheetPrintButtons,
+  type ExamSheetTab,
+  ExamSheetTabs
+} from "../components/exam-sheet/exam-sheet-controls.js"
 import { PaperFrame } from "../components/exam-sheet/exam-sheet-sections.js"
 import { ExamSheetBody, ExamSheetPrintStyles, kopLabelFor, triggerPrint } from "../components/exam-sheet/index.js"
 import { ExportActionButton } from "../components/export-action-button.js"
@@ -64,7 +69,7 @@ function PreviewPage() {
   const navigate = useNavigate()
   const draft = useExamDraft()
   const exam = Route.useLoaderData()
-  const [tab, setTab] = useState<"soal" | "lj" | "kunci" | "semua" | "pembahasan">("semua")
+  const [tab, setTab] = useState<ExamSheetTab>("semua")
 
   const { grade, metadata, questions, subjectLabel } = draft
   const topicsLabel = exam?.topics?.join(" · ") ?? ""
@@ -89,42 +94,9 @@ function PreviewPage() {
         data-no-print
         className="flex flex-col md:flex-row md:items-center md:justify-between gap-4"
       >
-        <Tabs
-          value={tab}
-          onValueChange={(v) => setTab(v as typeof tab)}
-          className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"
-        >
-          <TabsList className="w-max">
-            <TabsTrigger value="semua">
-              <Layers className="h-3.5 w-3.5 mr-1.5" /> Semua
-            </TabsTrigger>
-            <TabsTrigger value="soal">
-              <FileText className="h-3.5 w-3.5 mr-1.5" /> Soal
-            </TabsTrigger>
-            <TabsTrigger value="lj">
-              <ClipboardList className="h-3.5 w-3.5 mr-1.5" /> Lembar Jawaban
-            </TabsTrigger>
-            <TabsTrigger value="kunci">
-              <Key className="h-3.5 w-3.5 mr-1.5" /> Kunci
-            </TabsTrigger>
-            <TabsTrigger value="pembahasan">
-              <BookOpen className="h-3.5 w-3.5 mr-1.5" /> Pembahasan
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
+        <ExamSheetTabs tab={tab} onTabChange={setTab} />
         <div className="flex flex-wrap gap-2">
-          <Button variant="ghost" size="sm" onClick={() => triggerPrint("soal")}>
-            <Printer className="h-3.5 w-3.5 mr-1.5" /> Cetak Soal
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => triggerPrint("lj")}>
-            <Printer className="h-3.5 w-3.5 mr-1.5" /> Cetak LJ
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => triggerPrint("kunci")}>
-            <Printer className="h-3.5 w-3.5 mr-1.5" /> Cetak Kunci
-          </Button>
-          <Button variant="ghost" size="sm" onClick={() => triggerPrint("pembahasan")}>
-            <Printer className="h-3.5 w-3.5 mr-1.5" /> Cetak Pembahasan
-          </Button>
+          <ExamSheetPrintButtons />
           <ExportActionButton label="Kisi-kisi" onExport={() => api.exams.export(exam.id, "docx", "kisi_kisi")} />
           <ExportActionButton label="Kartu soal" onExport={() => api.exams.export(exam.id, "docx", "kartu_soal")} />
           <ExportMenu

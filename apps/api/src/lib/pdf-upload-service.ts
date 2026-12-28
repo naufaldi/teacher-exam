@@ -137,10 +137,7 @@ function findPagesWithoutText(
   })
 }
 
-export function getPdfUploadDetail(
-  userId: string,
-  pdfUploadId: string
-): Effect.Effect<PdfUploadDetail, PdfUploadValidationError | ApiDatabaseError, DbClient> {
+function findActiveOwnedUpload(userId: string, pdfUploadId: string) {
   return Effect.gen(function*() {
     const db = yield* DbClient
     const rows = yield* runDb(
@@ -156,6 +153,16 @@ export function getPdfUploadDetail(
         new PdfUploadValidationError({ status: 404, message: "PDF tidak ditemukan." })
       )
     }
+    return { db, row }
+  })
+}
+
+export function getPdfUploadDetail(
+  userId: string,
+  pdfUploadId: string
+): Effect.Effect<PdfUploadDetail, PdfUploadValidationError | ApiDatabaseError, DbClient> {
+  return Effect.gen(function*() {
+    const { row } = yield* findActiveOwnedUpload(userId, pdfUploadId)
     const pagesWithoutText = yield* findPagesWithoutText(row)
     return {
       id: Schema.decodeSync(PdfUploadIdSchema)(row.id),
@@ -175,20 +182,7 @@ export function softDeletePdfUpload(
   pdfUploadId: string
 ): Effect.Effect<void, PdfUploadValidationError | ApiDatabaseError, DbClient | ObjectStorage | SqlClient> {
   return Effect.gen(function*() {
-    const db = yield* DbClient
-    const rows = yield* runDb(
-      db
-        .select()
-        .from(pdfUploads)
-        .where(and(eq(pdfUploads.id, pdfUploadId), isNull(pdfUploads.deletedAt)))
-        .limit(1)
-    )
-    const row = rows[0]
-    if (!row || row.userId !== userId) {
-      return yield* Effect.fail(
-        new PdfUploadValidationError({ status: 404, message: "PDF tidak ditemukan." })
-      )
-    }
+    const { db, row } = yield* findActiveOwnedUpload(userId, pdfUploadId)
     yield* writeBatch(deletePdfWrites(db, pdfUploadId))
     yield* removeDeletedFileNow(row.storageKey)
   })

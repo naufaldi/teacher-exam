@@ -49,22 +49,7 @@ export const UpdateTemplateInputSchema = Schema.Struct({
 export type UpdateTemplateInput = typeof UpdateTemplateInputSchema.Type
 
 export const TemplateApplyResponseSchema = Schema.Struct({
-  subject: ExamSubjectSchema,
-  grade: GradeSchema,
-  difficulty: ExamDifficultySchema,
-  topics: Schema.Array(Schema.NonEmptyString).pipe(Schema.minItems(1), Schema.maxItems(8)),
-  reviewMode: ReviewModeSchema,
-  examType: Schema.optional(ExamTypeSchema),
-  classContext: Schema.optional(Schema.String.pipe(Schema.maxLength(4000))),
-  exampleQuestions: Schema.optional(Schema.String.pipe(Schema.maxLength(8000))),
-  totalSoal: Schema.optional(Schema.Int.pipe(Schema.between(5, 50))),
-  composition: Schema.optional(
-    Schema.Struct({
-      mcqSingle: Schema.Int.pipe(Schema.greaterThanOrEqualTo(0)),
-      mcqMulti: Schema.Int.pipe(Schema.greaterThanOrEqualTo(0)),
-      trueFalse: Schema.Int.pipe(Schema.greaterThanOrEqualTo(0))
-    })
-  ),
+  ...TemplateConfigSchema.fields,
   templateId: TemplateIdSchema
 })
 export type TemplateApplyResponse = typeof TemplateApplyResponseSchema.Type

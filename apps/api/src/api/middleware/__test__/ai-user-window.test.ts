@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { buildHttpApiTestApp } from "../../../routes/__test__/http-api-setup"
 
-vi.mock("../../../lib/auth", () => ({
-  auth: {
+vi.mock("../../../lib/auth", () => {
+  const auth = {
     api: {
       getSession: async ({ headers }: { headers: { readonly [key: string]: string } }) => {
         const id = headers["x-test-user"]
@@ -11,7 +11,8 @@ vi.mock("../../../lib/auth", () => ({
       }
     }
   }
-}))
+  return { auth, getAuth: () => auth, initAuth: vi.fn() }
+})
 
 function regenerate(app: { request: (input: string, init: RequestInit) => Promise<Response> }, userId: string) {
   return app.request("/api/questions/q-1/regenerate", {

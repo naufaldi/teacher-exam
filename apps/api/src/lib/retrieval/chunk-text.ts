@@ -43,27 +43,3 @@ export function chunkPdfPages(
   }
   return chunks
 }
-
-export function chunkCorpusMarkdown(
-  markdown: string,
-  subject: string,
-  grade: number
-): ReadonlyArray<TextChunk> {
-  const sections = markdown.split(/(?=^## Bab \d+:)/m).filter((section) => section.trim().length > 0)
-  const chunks: Array<TextChunk> = []
-
-  for (const section of sections) {
-    const babMatch = /^## Bab (\d+):\s*(.+)$/m.exec(section)
-    const babNumber = babMatch?.[1] ?? "0"
-    const babTitle = babMatch?.[2]?.trim() ?? "Umum"
-    const babHint = `Bab ${babNumber}: ${babTitle}`
-    for (const piece of chunkText(section, { subject, grade, babHint, babNumber })) {
-      chunks.push(piece)
-    }
-  }
-
-  if (chunks.length === 0) {
-    return chunkText(markdown, { subject, grade, babHint: "Umum" })
-  }
-  return chunks
-}

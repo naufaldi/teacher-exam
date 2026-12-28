@@ -4,6 +4,7 @@ import * as HttpServer from "@effect/platform/HttpServer"
 import type { SqlClient } from "@effect/sql/SqlClient"
 import { db } from "@teacher-exam/db"
 import { Effect, Layer, Stream } from "effect"
+import { initAuth } from "../../lib/auth"
 import { createCorsLayer } from "../cors"
 import { TeacherExamApi } from "../definition"
 import { AccountLive } from "../handlers/account"
@@ -60,6 +61,8 @@ import { TemplateServiceLive } from "../services/template-service"
 import { createTestDbLayer, TestSqlLayer } from "../services/test-db"
 
 import type { AiService } from "../../services/AiService"
+
+initAuth(db as never)
 
 const defaultTestAiService: AiService = {
   generate: () => Effect.succeed([]),

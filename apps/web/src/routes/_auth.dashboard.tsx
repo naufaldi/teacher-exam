@@ -17,12 +17,11 @@ import {
 } from "lucide-react"
 import { useMemo } from "react"
 import { CurriculumTipsCard } from "../components/dashboard/curriculum-tips-card.js"
-import { DuplicateConfirmDialog } from "../components/dashboard/duplicate-confirm-dialog.js"
 import { MiniPaperPreview } from "../components/dashboard/mini-paper-preview.js"
 import { StatSummary } from "../components/dashboard/stat-summary.js"
 import {
+  ExamListDialogs,
   examToSheetRow,
-  SheetPreviewDialog,
   SheetTable,
   useSheetPreview,
   useSheetTableHandlers
@@ -567,26 +566,7 @@ function DashboardPage() {
           null}
       </section>
 
-      {duplicate.confirmingExam && (
-        <DuplicateConfirmDialog
-          exam={duplicate.confirmingExam}
-          open={true}
-          onOpenChange={(open) => {
-            if (!open) duplicate.close()
-          }}
-          onConfirm={() => {
-            void duplicate.confirm()
-          }}
-          isPending={duplicate.isPending}
-        />
-      )}
-
-      <SheetPreviewDialog
-        examId={sheetPreview.previewExamId}
-        {...(sheetPreview.previewTitle ? { title: sheetPreview.previewTitle } : {})}
-        open={sheetPreview.previewOpen}
-        onClose={sheetPreview.closePreview}
-      />
+      <ExamListDialogs duplicate={duplicate} sheetPreview={sheetPreview} />
     </div>
   )
 }

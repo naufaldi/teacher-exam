@@ -86,6 +86,35 @@ function TableShell({ children, empty, isEmpty }: { children: ReactNode; empty: 
   )
 }
 
+function ActionsHead() {
+  return (
+    <TableHead>
+      <span className="sr-only">Aksi</span>
+    </TableHead>
+  )
+}
+
+function RowActionButton(
+  { ariaLabel, children, danger = false, onClick }: {
+    readonly ariaLabel?: string | undefined
+    readonly children: ReactNode
+    readonly danger?: boolean
+    readonly onClick: () => void
+  }
+) {
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      className={danger ? "text-danger-fg" : undefined}
+      aria-label={ariaLabel}
+      onClick={onClick}
+    >
+      {children}
+    </Button>
+  )
+}
+
 const OVERVIEW_LABELS = [
   ["teachers", "Guru"],
   ["exams", "Lembar soal"],
@@ -132,9 +161,7 @@ export function UsersPanel({ currentUserId }: { currentUserId: string }) {
               <TableHead className="text-right">Lembar</TableHead>
               <TableHead className="text-right">Kelas</TableHead>
               <TableHead>Terakhir masuk</TableHead>
-              <TableHead>
-                <span className="sr-only">Aksi</span>
-              </TableHead>
+              <ActionsHead />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -157,23 +184,12 @@ export function UsersPanel({ currentUserId }: { currentUserId: string }) {
                   {row.role === "teacher" && row.id !== currentUserId ?
                     (
                       <div className="flex justify-end gap-1">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`Ubah ${row.email}`}
-                          onClick={() => setEditing(row)}
-                        >
+                        <RowActionButton ariaLabel={`Ubah ${row.email}`} onClick={() => setEditing(row)}>
                           Ubah
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="text-danger-fg"
-                          aria-label={`Hapus ${row.email}`}
-                          onClick={() => setTarget(row)}
-                        >
+                        </RowActionButton>
+                        <RowActionButton danger ariaLabel={`Hapus ${row.email}`} onClick={() => setTarget(row)}>
                           Hapus
-                        </Button>
+                        </RowActionButton>
                       </div>
                     ) :
                     null}
@@ -269,14 +285,12 @@ function ExamQuestionsDialog(
                         </span>
                         {detail.questionLock === "none" ?
                           (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              aria-label={`Ubah soal ${q.number}`}
+                            <RowActionButton
+                              ariaLabel={`Ubah soal ${q.number}`}
                               onClick={() => setEditing({ question: q, examVersion: detail.exam.updatedAt })}
                             >
                               Ubah
-                            </Button>
+                            </RowActionButton>
                           ) :
                           null}
                       </li>
@@ -342,9 +356,7 @@ export function ExamsPanel() {
               <TableHead>Pemilik</TableHead>
               <TableHead>Status</TableHead>
               <TableHead className="text-right">Soal</TableHead>
-              <TableHead>
-                <span className="sr-only">Aksi</span>
-              </TableHead>
+              <ActionsHead />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -366,31 +378,20 @@ export function ExamsPanel() {
                 <TableCell className="text-right tabular-nums">{row.questionCount}</TableCell>
                 <TableCell>
                   <div className="flex justify-end gap-1">
-                    <Button size="sm" variant="ghost" onClick={() => setViewing(row)}>Soal</Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label={`Ubah lembar ${row.title}`}
-                      onClick={() => setEditing(row)}
-                    >
+                    <RowActionButton onClick={() => setViewing(row)}>Soal</RowActionButton>
+                    <RowActionButton ariaLabel={`Ubah lembar ${row.title}`} onClick={() => setEditing(row)}>
                       Ubah
-                    </Button>
+                    </RowActionButton>
                     {row.inBank ?
                       (
-                        <Button size="sm" variant="ghost" onClick={() => void toggle(row)}>
+                        <RowActionButton onClick={() => void toggle(row)}>
                           {row.isPublic ? "Sembunyikan" : "Publikasikan"}
-                        </Button>
+                        </RowActionButton>
                       ) :
                       null}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-danger-fg"
-                      aria-label={`Hapus lembar ${row.title}`}
-                      onClick={() => setTarget(row)}
-                    >
+                    <RowActionButton danger ariaLabel={`Hapus lembar ${row.title}`} onClick={() => setTarget(row)}>
                       Hapus
-                    </Button>
+                    </RowActionButton>
                   </div>
                 </TableCell>
               </TableRow>
@@ -462,9 +463,7 @@ export function ClassesPanel() {
               <TableHead>Kelas</TableHead>
               <TableHead>Pemilik</TableHead>
               <TableHead>Siswa</TableHead>
-              <TableHead>
-                <span className="sr-only">Aksi</span>
-              </TableHead>
+              <ActionsHead />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -485,31 +484,15 @@ export function ClassesPanel() {
                 </TableCell>
                 <TableCell className="text-right">
                   <div className="flex justify-end gap-1">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label={`Siswa kelas ${row.name}`}
-                      onClick={() => setRosterId(row.id)}
-                    >
+                    <RowActionButton ariaLabel={`Siswa kelas ${row.name}`} onClick={() => setRosterId(row.id)}>
                       Siswa
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label={`Ubah kelas ${row.name}`}
-                      onClick={() => setEditing(row)}
-                    >
+                    </RowActionButton>
+                    <RowActionButton ariaLabel={`Ubah kelas ${row.name}`} onClick={() => setEditing(row)}>
                       Ubah
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-danger-fg"
-                      aria-label={`Hapus kelas ${row.name}`}
-                      onClick={() => setTarget(row)}
-                    >
+                    </RowActionButton>
+                    <RowActionButton danger ariaLabel={`Hapus kelas ${row.name}`} onClick={() => setTarget(row)}>
                       Hapus
-                    </Button>
+                    </RowActionButton>
                   </div>
                 </TableCell>
               </TableRow>
@@ -578,9 +561,7 @@ function SubmissionsDialog({ onClose, session }: { session: AdminSession | null;
                   <TableHead>Siswa</TableHead>
                   <TableHead>Dikumpulkan</TableHead>
                   <TableHead className="text-right">Nilai</TableHead>
-                  <TableHead>
-                    <span className="sr-only">Aksi</span>
-                  </TableHead>
+                  <ActionsHead />
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -596,14 +577,12 @@ function SubmissionsDialog({ onClose, session }: { session: AdminSession | null;
                     </TableCell>
                     <TableCell className="text-right">
                       {row.resultId === null ? null : (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`Koreksi nilai ${row.studentName}`}
+                        <RowActionButton
+                          ariaLabel={`Koreksi nilai ${row.studentName}`}
                           onClick={() => setCorrecting(row)}
                         >
                           Koreksi
-                        </Button>
+                        </RowActionButton>
                       )}
                     </TableCell>
                   </TableRow>
@@ -669,9 +648,7 @@ export function SessionsPanel() {
               <TableHead>Pemilik</TableHead>
               <TableHead>Status</TableHead>
               <TableHead className="text-right">Terkumpul</TableHead>
-              <TableHead>
-                <span className="sr-only">Aksi</span>
-              </TableHead>
+              <ActionsHead />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -690,22 +667,20 @@ export function SessionsPanel() {
                 <TableCell className="text-right tabular-nums">{row.submittedCount}/{row.participantCount}</TableCell>
                 <TableCell>
                   <div className="flex justify-end gap-1">
-                    <Button size="sm" variant="ghost" onClick={() => setViewing(row)}>Nilai</Button>
+                    <RowActionButton onClick={() => setViewing(row)}>Nilai</RowActionButton>
                     {row.status === "scheduled" && new Date(row.opensAt).getTime() > Date.now() ?
                       (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`Jadwal ulang ${row.sessionCode}`}
+                        <RowActionButton
+                          ariaLabel={`Jadwal ulang ${row.sessionCode}`}
                           onClick={() => setRescheduling(row)}
                         >
                           Jadwal ulang
-                        </Button>
+                        </RowActionButton>
                       ) :
                       null}
                     {row.status === "closed" ?
                       null :
-                      <Button size="sm" variant="ghost" onClick={() => void close(row)}>Tutup</Button>}
+                      <RowActionButton onClick={() => void close(row)}>Tutup</RowActionButton>}
                   </div>
                 </TableCell>
               </TableRow>
@@ -756,9 +731,7 @@ export function MaterialsPanel() {
               <TableHead>Pemilik</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Diunggah</TableHead>
-              <TableHead>
-                <span className="sr-only">Aksi</span>
-              </TableHead>
+              <ActionsHead />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -769,17 +742,13 @@ export function MaterialsPanel() {
                 <TableCell className="text-body-sm">{row.deleted ? "Dihapus" : row.status}</TableCell>
                 <TableCell className="text-body-sm">{formatDate(row.uploadedAt)}</TableCell>
                 <TableCell className="text-right">
-                  {row.deleted ? null : (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-danger-fg"
-                      aria-label={`Hapus materi ${row.fileName}`}
-                      onClick={() => setTarget(row)}
-                    >
-                      Hapus
-                    </Button>
-                  )}
+                  {row.deleted ?
+                    null :
+                    (
+                      <RowActionButton danger ariaLabel={`Hapus materi ${row.fileName}`} onClick={() => setTarget(row)}>
+                        Hapus
+                      </RowActionButton>
+                    )}
                 </TableCell>
               </TableRow>
             ))}
@@ -817,9 +786,7 @@ export function TemplatesPanel() {
               <TableHead>Template</TableHead>
               <TableHead>Pemilik</TableHead>
               <TableHead className="text-right">Dipakai</TableHead>
-              <TableHead>
-                <span className="sr-only">Aksi</span>
-              </TableHead>
+              <ActionsHead />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -833,23 +800,12 @@ export function TemplatesPanel() {
                 <TableCell className="text-right tabular-nums">{row.usageCount}×</TableCell>
                 <TableCell>
                   <div className="flex justify-end gap-1">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label={`Ubah template ${row.name}`}
-                      onClick={() => setEditing(row)}
-                    >
+                    <RowActionButton ariaLabel={`Ubah template ${row.name}`} onClick={() => setEditing(row)}>
                       Ubah
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-danger-fg"
-                      aria-label={`Hapus template ${row.name}`}
-                      onClick={() => setTarget(row)}
-                    >
+                    </RowActionButton>
+                    <RowActionButton danger ariaLabel={`Hapus template ${row.name}`} onClick={() => setTarget(row)}>
                       Hapus
-                    </Button>
+                    </RowActionButton>
                   </div>
                 </TableCell>
               </TableRow>

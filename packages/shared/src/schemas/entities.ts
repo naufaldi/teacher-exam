@@ -159,9 +159,7 @@ export const InvalidQuestionSchema = Schema.Struct({
 export type InvalidQuestion = typeof InvalidQuestionSchema.Type
 
 // ── Exam (without questions) ───────────────────────────────
-export const ExamSchema = Schema.Struct({
-  id: ExamIdSchema,
-  userId: Schema.optional(UserIdSchema),
+const ExamContentFields = {
   title: Schema.String,
   subject: Schema.NullOr(ExamSubjectSchema),
   subjectLabel: Schema.NullOr(Schema.String),
@@ -178,7 +176,13 @@ export const ExamSchema = Schema.Struct({
   durationMinutes: Schema.NullOr(Schema.Int),
   instructions: Schema.NullOr(Schema.String),
   classContext: Schema.NullOr(Schema.String.pipe(Schema.maxLength(4000))),
-  discussionMd: Schema.NullOr(Schema.String.pipe(Schema.maxLength(20000))),
+  discussionMd: Schema.NullOr(Schema.String.pipe(Schema.maxLength(20000)))
+} as const
+
+export const ExamSchema = Schema.Struct({
+  id: ExamIdSchema,
+  userId: Schema.optional(UserIdSchema),
+  ...ExamContentFields,
   createdAt: Schema.String,
   updatedAt: Schema.String,
   bankedAt: Schema.optional(Schema.NullOr(Schema.String)),
@@ -206,23 +210,7 @@ export type ExamDetailUrlParams = typeof ExamDetailUrlParamsSchema.Type
 
 export const PublicExamSchema = Schema.Struct({
   id: ExamIdSchema,
-  title: Schema.String,
-  subject: Schema.NullOr(ExamSubjectSchema),
-  subjectLabel: Schema.NullOr(Schema.String),
-  grade: Schema.Int,
-  difficulty: ExamDifficultySchema,
-  topics: Schema.Array(Schema.String),
-  reviewMode: ReviewModeSchema,
-  status: ExamStatusSchema,
-  schoolName: Schema.NullOr(Schema.String),
-  academicYear: Schema.NullOr(Schema.String),
-  semester: Schema.NullOr(SemesterSchema),
-  examType: Schema.String,
-  examDate: Schema.NullOr(Schema.String),
-  durationMinutes: Schema.NullOr(Schema.Int),
-  instructions: Schema.NullOr(Schema.String),
-  classContext: Schema.NullOr(Schema.String.pipe(Schema.maxLength(4000))),
-  discussionMd: Schema.NullOr(Schema.String.pipe(Schema.maxLength(20000))),
+  ...ExamContentFields,
   publishedAt: Schema.String,
   createdAt: Schema.String,
   updatedAt: Schema.String
