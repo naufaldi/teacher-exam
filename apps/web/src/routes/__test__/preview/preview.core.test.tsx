@@ -27,18 +27,36 @@ describe("variable points per question", () => {
     })
   }
 
+  it("20 soal → 5 poin per soal, 100 total poin", () => {
+    seedDraftWithQuestions(20)
+    renderPreviewPage()
+    const kunci = document.querySelector("[data-print-section=\"kunci\"]") as HTMLElement
+    expect(within(kunci).getByText("5 poin")).toBeInTheDocument()
+    expect(within(kunci).getByText("Total: 100 poin")).toBeInTheDocument()
+  })
+
   it("25 soal → 4 poin per soal, 100 total poin", () => {
     seedDraftWithQuestions(25)
     renderPreviewPage()
-    expect(screen.getByText("4 poin")).toBeInTheDocument()
-    expect(screen.getByText("Total: 100 poin")).toBeInTheDocument()
+    const kunci = document.querySelector("[data-print-section=\"kunci\"]") as HTMLElement
+    expect(within(kunci).getByText("4 poin")).toBeInTheDocument()
+    expect(within(kunci).getByText("Total: 100 poin")).toBeInTheDocument()
   })
 
-  it("10 soal → 10 poin per soal, 100 total poin", () => {
-    seedDraftWithQuestions(10)
+  it("30 soal → 100/30 poin per soal, 100 total poin", () => {
+    seedDraftWithQuestions(30)
     renderPreviewPage()
-    expect(screen.getByText("10 poin")).toBeInTheDocument()
-    expect(screen.getByText("Total: 100 poin")).toBeInTheDocument()
+    const kunci = document.querySelector("[data-print-section=\"kunci\"]") as HTMLElement
+    expect(within(kunci).getByText("100/30 poin")).toBeInTheDocument()
+    expect(within(kunci).getByText("Total: 100 poin")).toBeInTheDocument()
+  })
+
+  it("40 soal → 100/40 poin per soal, 100 total poin", () => {
+    seedDraftWithQuestions(40)
+    renderPreviewPage()
+    const kunci = document.querySelector("[data-print-section=\"kunci\"]") as HTMLElement
+    expect(within(kunci).getByText("100/40 poin")).toBeInTheDocument()
+    expect(within(kunci).getByText("Total: 100 poin")).toBeInTheDocument()
   })
 })
 
