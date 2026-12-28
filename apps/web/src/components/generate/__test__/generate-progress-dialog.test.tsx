@@ -36,7 +36,13 @@ describe("GenerateProgressDialog", () => {
     const steps = screen.getAllByRole("listitem")
     expect(steps).toHaveLength(4)
     for (const step of steps) {
-      expect(step.querySelector("svg.lucide-check")).not.toBeNull()
+      const status = step.firstElementChild as HTMLElement | null
+      const label = step.lastElementChild as HTMLElement | null
+      expect(status).toHaveClass("bg-success-solid")
+      expect(label).toHaveClass("line-through")
+      const icon = status?.querySelector("svg")
+      expect(icon).not.toBeNull()
+      expect(icon).toBeVisible()
     }
   })
 
@@ -46,7 +52,10 @@ describe("GenerateProgressDialog", () => {
     const steps = screen.getAllByRole("listitem")
     expect(steps).toHaveLength(4)
     for (const step of steps) {
-      expect(step.querySelector("svg.lucide-check")).toBeNull()
+      const status = step.firstElementChild as HTMLElement | null
+      const label = step.lastElementChild as HTMLElement | null
+      expect(status).not.toHaveClass("bg-success-solid")
+      expect(label).not.toHaveClass("line-through")
     }
   })
 
