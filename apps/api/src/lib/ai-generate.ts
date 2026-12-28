@@ -33,7 +33,7 @@ import { trackDirectGeneration, trackQueuedGenerationRequest } from "./generatio
 import { type LatexValidationResult, validateGeneratedQuestionLatex } from "./latex-validator"
 import { normalizeGeneratedQuestionLatexFields } from "./normalize-matematika-latex.js"
 import { type ParsedItemFailure, parseGeneratedQuestions } from "./parse-generated-questions"
-import { loadReadyPdfUpload } from "./pdf-upload-service"
+import { loadReadyPdfUpload, verifyReadyPdfUpload } from "./pdf-upload-service"
 import { buildExamPrompt } from "./prompt"
 import { questionToRow } from "./question-mapper"
 import { InsufficientMateriError, resolveRetrievalContext } from "./retrieval/retrieval-service"
@@ -574,8 +574,14 @@ function prepareGenerateContext(
     }
 
     let pdfBytes: Buffer | undefined
-    if (effectivePdfUploadId !== undefined && input.includePdfImages === true) {
-      const loadResult = yield* Effect.either(loadReadyPdfUpload(userId, effectivePdfUploadId))
+    if (effectivePdfUploadId !== undefined) {
+      const attachPdf = input.includePdfImages === true
+        || (sourceMode === "pdf_guru" && curriculumText.length < 100)
+      const loadResult = yield* Effect.either(
+        attachPdf
+          ? Effect.map(loadReadyPdfUpload(userId, effectivePdfUploadId), (loaded) => loaded.bytes)
+          : Effect.as(verifyReadyPdfUpload(userId, effectivePdfUploadId), undefined)
+      )
       if (Either.isLeft(loadResult)) {
         if (loadResult.left._tag === "PdfUploadValidationError") {
           return { _tag: "err", result: pdfUploadLoadFailureToResult(loadResult.left) }
@@ -585,21 +591,7 @@ function prepareGenerateContext(
           result: { _tag: "database_error", message: "Gagal memuat PDF." }
         }
       }
-      pdfBytes = loadResult.right.bytes
-    } else if (effectivePdfUploadId !== undefined && sourceMode !== "default") {
-      const loadResult = yield* Effect.either(loadReadyPdfUpload(userId, effectivePdfUploadId))
-      if (Either.isLeft(loadResult)) {
-        if (loadResult.left._tag === "PdfUploadValidationError") {
-          return { _tag: "err", result: pdfUploadLoadFailureToResult(loadResult.left) }
-        }
-        return {
-          _tag: "err",
-          result: { _tag: "database_error", message: "Gagal memuat PDF." }
-        }
-      }
-      if (sourceMode === "pdf_guru" && curriculumText.length < 100) {
-        pdfBytes = loadResult.right.bytes
-      }
+      pdfBytes = loadResult.right
     }
 
     const title = formatExamTitle({

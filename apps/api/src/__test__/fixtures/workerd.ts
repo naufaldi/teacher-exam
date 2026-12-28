@@ -128,7 +128,12 @@ export const workerVars: Record<string, string> = {
 
 export function startWorker(
   out: string,
-  options: { readonly d1?: boolean; readonly r2?: boolean; readonly vars?: Record<string, string> } = {}
+  options: {
+    readonly d1?: boolean
+    readonly r2?: boolean
+    readonly vars?: Record<string, string>
+    readonly outbound?: (request: Request) => Response | Promise<Response>
+  } = {}
 ): Miniflare {
   const config = readWranglerConfig()
   return new Miniflare(convertV4MiniflareOptions({
@@ -145,7 +150,8 @@ export function startWorker(
       compatibilityFlags: config.compatibility_flags ?? [],
       bindings: options.vars ?? workerVars,
       ...(options.d1 === false ? {} : { d1Databases: ["DB"] }),
-      ...(options.r2 === false ? {} : { r2Buckets: ["FILES"] })
+      ...(options.r2 === false ? {} : { r2Buckets: ["FILES"] }),
+      ...(options.outbound === undefined ? {} : { outboundService: options.outbound })
     }]
   }))
 }

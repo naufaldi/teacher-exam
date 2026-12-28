@@ -34,6 +34,7 @@ describe("softDeletePdfUpload", () => {
       Layer.succeed(ObjectStorage, {
         putObject: () => Effect.void,
         getObject: () => Effect.succeed(Buffer.from("%PDF-1.4")),
+        requireObject: () => Effect.void,
         deleteObject
       })
     )

@@ -105,6 +105,86 @@ describe("Worker bundle in workerd", () => {
     }
   }, 60_000)
 
+  test(
+    "generates a combined sheet in workerd without attaching the PDF, and refuses one whose stored file is gone",
+    async () => {
+      const requests: Array<Record<string, unknown>> = []
+      const questions = Array.from({ length: 5 }, (_, i) => ({
+        _tag: "mcq_single",
+        number: i + 1,
+        text: "Soal pecahan " + (i + 1),
+        option_a: "1/2",
+        option_b: "1/3",
+        option_c: "1/4",
+        option_d: "1/5",
+        correct_answer: "a",
+        topic: "Pecahan",
+        difficulty: "sedang"
+      }))
+      const generating = startWorker(out, {
+        vars: { ...workerVars, USE_RAG: "1" },
+        outbound: async (request) => {
+          requests.push(await request.json() as Record<string, unknown>)
+          return Response.json({
+            status: "completed",
+            output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ questions }) }] }],
+            usage: {
+              input_tokens: 100,
+              input_tokens_details: { cached_tokens: 0 },
+              output_tokens: 50,
+              total_tokens: 150
+            }
+          })
+        }
+      })
+      try {
+        await seedDevGuru(generating)
+        const cookie = await devLoginCookie(generating)
+        const upload = await postPdf(generating, cookie)
+        expect(upload.status).toBe(201)
+        const { id } = await upload.json() as { id: string }
+        const db = await generating.getD1Database("DB")
+        await db.prepare("UPDATE pdf_uploads SET status = 'ready' WHERE id = ?").bind(id).run()
+        await db.prepare(
+          "INSERT INTO document_chunks (id, doc_id, source, content, metadata) VALUES ('workerd-chunk', ?, 'teacher_pdf', ?, '{}')"
+        ).bind(id, "Pecahan senilai adalah pecahan yang nilainya sama. Contoh 1/2 sama dengan 2/4.").run()
+
+        const generate = () =>
+          generating.dispatchFetch(`${origin}/api/ai/generate`, {
+            method: "POST",
+            headers: { cookie, origin, "content-type": "application/json" },
+            body: JSON.stringify({
+              sourceMode: "combine",
+              subject: "matematika",
+              grade: 5,
+              difficulty: "sedang",
+              topics: ["Pecahan"],
+              reviewMode: "fast",
+              totalSoal: 5,
+              pdfUploadId: id
+            })
+          })
+
+        const created = await generate()
+        expect(created.status).toBe(201)
+        const exam = await created.json() as { questions: Array<{ text: string }> }
+        expect(exam.questions.map((question) => question.text)).toEqual(questions.map((question) => question.text))
+        expect(requests).toHaveLength(1)
+        expect(JSON.stringify(requests[0])).not.toContain("input_file")
+        expect(JSON.stringify(requests[0])).toContain("Pecahan senilai adalah pecahan")
+
+        const bucket = await generating.getR2Bucket("FILES")
+        await bucket.delete(`documents/user-workerd/${id}/original.pdf`)
+        const missing = await generate()
+        expect(missing.status).toBe(500)
+        expect(requests).toHaveLength(1)
+      } finally {
+        await generating.dispose()
+      }
+    },
+    120_000
+  )
+
   test("a deploy bundle never signs anyone in through dev login", async () => {
     const deployOut = dryRunWorker({ nodeEnv: "production" }).out
     const withoutDevVars = Object.fromEntries(Object.entries(workerVars).filter(([key]) => !key.startsWith("DEV_AUTH")))

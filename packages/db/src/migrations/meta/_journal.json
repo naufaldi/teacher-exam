@@ -26,7 +26,14 @@
     {
       "idx": 3,
       "version": "6",
-      "when": 1798421135859,
+      "when": 1798420715008,
+      "tag": "0003_generation_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798422509178,
       "tag": "0005_generation_outcomes",
       "breakpoints": true
     }

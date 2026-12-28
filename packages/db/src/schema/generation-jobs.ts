@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
 import { createdAtMs, idText, jsonText, timestampMs } from "./columns"
 import { exams } from "./exams"
 import { jobStatusEnum } from "./ingest-jobs"
@@ -15,4 +15,7 @@ export const generationJobs = sqliteTable("generation_jobs", {
   startedAt: timestampMs("started_at"),
   finishedAt: timestampMs("finished_at"),
   createdAt: createdAtMs()
-})
+}, (t) => [
+  index("generation_jobs_status_created_at_idx").on(t.status, t.createdAt),
+  index("generation_jobs_exam_id_idx").on(t.examId)
+])

@@ -16,6 +16,8 @@ export const MemoryObjectStorageLive = Layer.succeed(ObjectStorage, {
       }
       return Effect.succeed(found.data)
     }),
+  requireObject: (key) =>
+    store.has(key) ? Effect.void : Effect.fail(new ObjectStorageError({ message: `Object not found: ${key}` })),
   deleteObject: (key) =>
     Effect.sync(() => {
       store.delete(key)

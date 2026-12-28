@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "d7cbbdd4-b739-4056-b97b-5a381b3d15c4",
-  "prevId": "6ae0d9ad-e986-4459-9fb1-1beeea8ee152",
+  "id": "1ad124bf-67cd-4c56-81ec-28b374129262",
+  "prevId": "4e700e85-8065-414a-8d96-219d3c717a1e",
   "tables": {
     "admin_audit_log": {
       "name": "admin_audit_log",
@@ -348,7 +348,16 @@
           "default": "(cast(strftime('%s','now') as integer) * 1000)"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "document_chunks_doc_id_source_idx": {
+          "name": "document_chunks_doc_id_source_idx",
+          "columns": [
+            "doc_id",
+            "source"
+          ],
+          "isUnique": false
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
@@ -771,7 +780,23 @@
           "default": "(cast(strftime('%s','now') as integer) * 1000)"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "generation_jobs_status_created_at_idx": {
+          "name": "generation_jobs_status_created_at_idx",
+          "columns": [
+            "status",
+            "created_at"
+          ],
+          "isUnique": false
+        },
+        "generation_jobs_exam_id_idx": {
+          "name": "generation_jobs_exam_id_idx",
+          "columns": [
+            "exam_id"
+          ],
+          "isUnique": false
+        }
+      },
       "foreignKeys": {
         "generation_jobs_exam_id_exams_id_fk": {
           "name": "generation_jobs_exam_id_exams_id_fk",
@@ -1241,7 +1266,16 @@
           "default": "(cast(strftime('%s','now') as integer) * 1000)"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "questions_exam_id_number_idx": {
+          "name": "questions_exam_id_number_idx",
+          "columns": [
+            "exam_id",
+            "number"
+          ],
+          "isUnique": false
+        }
+      },
       "foreignKeys": {
         "questions_exam_id_exams_id_fk": {
           "name": "questions_exam_id_exams_id_fk",

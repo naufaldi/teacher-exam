@@ -22,6 +22,7 @@ export interface OpenAiCompletionRequest {
   readonly userText: string
   readonly files: ReadonlyArray<OpenAiFilePart>
   readonly jsonSchema?: OpenAiJsonSchemaRequest
+  readonly promptCacheKey?: string
 }
 
 export interface OpenAiFinishPart {
@@ -31,6 +32,7 @@ export interface OpenAiFinishPart {
     readonly inputTokens: number
     readonly outputTokens: number
     readonly totalTokens: number
+    readonly cachedInputTokens?: number
   }
 }
 
@@ -69,15 +71,34 @@ function fileBytes(data: OpenAiFilePart["data"]): Uint8Array {
   throw new Error("OpenAI file parts must be inline bytes")
 }
 
+const pdfDataUrls = new WeakMap<Uint8Array, string>()
+
+function encodePdfDataUrl(bytes: Uint8Array): string {
+  const base64 = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64")
+  return `data:application/pdf;base64,${base64}`
+}
+
+function pdfDataUrl(data: OpenAiFilePart["data"]): string {
+  if (!(data instanceof Uint8Array)) {
+    return encodePdfDataUrl(fileBytes(data))
+  }
+  const cached = pdfDataUrls.get(data)
+  if (cached !== undefined) {
+    return cached
+  }
+  const encoded = encodePdfDataUrl(data)
+  pdfDataUrls.set(data, encoded)
+  return encoded
+}
+
 function fileContent(file: OpenAiFilePart): Record<string, string> {
   if (file.mediaType !== "application/pdf") {
     throw new Error(`Unsupported OpenAI file media type: ${file.mediaType}`)
   }
-  const base64 = Buffer.from(fileBytes(file.data)).toString("base64")
   return {
     type: "input_file",
     filename: file.fileName ?? "materi.pdf",
-    file_data: `data:application/pdf;base64,${base64}`
+    file_data: pdfDataUrl(file.data)
   }
 }
 
@@ -98,6 +119,9 @@ function requestPayload(request: OpenAiCompletionRequest): Record<string, unknow
         ]
       }
     ]
+  }
+  if (request.promptCacheKey !== undefined) {
+    payload["prompt_cache_key"] = request.promptCacheKey
   }
   if (request.jsonSchema !== undefined) {
     payload["text"] = {
@@ -142,17 +166,20 @@ function readOutputText(body: {
   return chunks.join("")
 }
 
-function readUsage(body: {
-  readonly usage?: {
-    readonly input_tokens?: number
-    readonly output_tokens?: number
-    readonly total_tokens?: number
-  }
-}): OpenAiFinishPart["usage"] {
+interface OpenAiUsageBody {
+  readonly input_tokens?: number
+  readonly input_tokens_details?: { readonly cached_tokens?: number }
+  readonly output_tokens?: number
+  readonly total_tokens?: number
+}
+
+function readUsage(body: { readonly usage?: OpenAiUsageBody }): OpenAiFinishPart["usage"] {
+  const cached = body.usage?.input_tokens_details?.cached_tokens
   return {
     inputTokens: body.usage?.input_tokens ?? 0,
     outputTokens: body.usage?.output_tokens ?? 0,
-    totalTokens: body.usage?.total_tokens ?? 0
+    totalTokens: body.usage?.total_tokens ?? 0,
+    ...(cached !== undefined ? { cachedInputTokens: cached } : {})
   }
 }
 
@@ -185,11 +212,7 @@ export async function completeOpenAiParts(
       readonly type?: string
       readonly content?: ReadonlyArray<{ readonly type?: string; readonly text?: string }>
     }>
-    readonly usage?: {
-      readonly input_tokens?: number
-      readonly output_tokens?: number
-      readonly total_tokens?: number
-    }
+    readonly usage?: OpenAiUsageBody
   }
   const text = readOutputText(decoded)
   return [
@@ -207,11 +230,7 @@ interface OpenAiStreamEvent {
   readonly delta?: string
   readonly response?: {
     readonly status?: string
-    readonly usage?: {
-      readonly input_tokens?: number
-      readonly output_tokens?: number
-      readonly total_tokens?: number
-    }
+    readonly usage?: OpenAiUsageBody
   }
 }
 
