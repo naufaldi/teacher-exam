@@ -184,8 +184,11 @@ describe("generation outcomes in the Worker bundle", () => {
     const { jobId } = await response.json() as { jobId: string }
     const db = await mf.getD1Database("DB")
     const stale = Date.now() - 2 * 60 * 60 * 1000
+    const strandWorker = (id: string) =>
+      db.prepare("UPDATE generation_outcomes SET status = 'running', started_at = ? WHERE id = ?").bind(stale, id).run()
     await db.prepare("UPDATE generation_jobs SET status = 'running', started_at = ? WHERE id = ?").bind(stale, jobId)
       .run()
+    await strandWorker(jobId)
 
     aiMode = "broken"
     await runScheduled()
@@ -198,6 +201,7 @@ describe("generation outcomes in the Worker bundle", () => {
     await db.prepare(
       "UPDATE generation_jobs SET status = 'running', started_at = ?, input_json = json_set(input_json, '$.reclaimCount', 1) WHERE id = ?"
     ).bind(stale, secondId).run()
+    await strandWorker(secondId)
     await runScheduled()
     rows = await outcomes()
     expect(rows).toHaveLength(2)
