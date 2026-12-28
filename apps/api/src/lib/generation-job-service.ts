@@ -65,13 +65,15 @@ export function failGenerationJob(
   lease: GenerationLease,
   error: string,
   questionsDone: number
-): Effect.Effect<void, ApiDatabaseError, DbClient> {
+): Effect.Effect<boolean, ApiDatabaseError, DbClient> {
   return Effect.gen(function*() {
     const db = yield* DbClient
-    yield* runDb(
+    const failed = yield* runDb(
       db.update(generationJobs).set({ status: "failed", error, questionsDone, finishedAt: new Date() })
         .where(ownsGenerationJob(lease))
+        .returning({ id: generationJobs.id })
     )
+    return failed.length > 0
   })
 }
 
@@ -138,10 +140,10 @@ export function reclaimStaleRunningJobs(
       const inputJson = (job.inputJson ?? {}) as Record<string, unknown>
       const reclaimCount = readReclaimCount(inputJson)
       if (reclaimCount >= 1) {
-        yield* failGenerationJob(lease, "Worker timeout after retry", job.questionsDone)
-        yield* recordQueuedGenerationTimedOut(job.id, job.startedAt)
+        const timedOut = yield* failGenerationJob(lease, "Worker timeout after retry", job.questionsDone)
+        if (timedOut) yield* recordQueuedGenerationTimedOut(job.id, job.startedAt)
       } else {
-        yield* runDb(
+        const requeued = yield* runDb(
           db
             .update(generationJobs)
             .set({
@@ -150,8 +152,9 @@ export function reclaimStaleRunningJobs(
               inputJson: { ...inputJson, reclaimCount: reclaimCount + 1 }
             })
             .where(ownsGenerationJob(lease))
+            .returning({ id: generationJobs.id })
         )
-        yield* recordQueuedGenerationRequeued(job.id, job.startedAt)
+        if (requeued.length > 0) yield* recordQueuedGenerationRequeued(job.id, job.startedAt)
       }
       reclaimed += 1
     }
