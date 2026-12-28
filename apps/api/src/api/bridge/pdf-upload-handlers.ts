@@ -1,5 +1,6 @@
 import type { SqlClient } from "@effect/sql/SqlClient"
 import { Effect } from "effect"
+import { ParseSpeeds } from "pdf-lib"
 import type { PdfUploadValidationError, ReceivedPdf } from "../../lib/pdf-upload-service"
 import {
   createPdfUpload,
@@ -146,7 +147,14 @@ function readUploadedFileWithinLimit(request: Request): Promise<UploadedFile> {
   return parseUploadedFile(bounded, contentType, () => (tooLarge ? { _tag: "TooLarge" } : { _tag: "Invalid" }))
 }
 
-export function makePdfUploadHandlers(run: PdfUploadRunner): PdfUploadHandlers {
+/**
+ * `pageCountSpeed` is `Fastest` on Workers, where an isolate has 128 MB and overlapping parses add up. The
+ * Node server keeps the yielding default, so a PDF with many objects does not stall its other requests.
+ */
+export function makePdfUploadHandlers(
+  run: PdfUploadRunner,
+  pageCountSpeed: ParseSpeeds = ParseSpeeds.Slow
+): PdfUploadHandlers {
   async function getList(request: Request): Promise<Response> {
     const userId = await getUserIdFromRequest(run, request)
     if (!userId) {
@@ -230,7 +238,7 @@ export function makePdfUploadHandlers(run: PdfUploadRunner): PdfUploadHandlers {
     }
 
     const result = await run(
-      createPdfUpload(userId, uploaded.file).pipe(Effect.either)
+      createPdfUpload(userId, uploaded.file, pageCountSpeed).pipe(Effect.either)
     )
 
     if (result._tag === "Left") {

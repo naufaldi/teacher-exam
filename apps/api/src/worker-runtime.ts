@@ -1,6 +1,7 @@
 import * as HttpApiBuilder from "@effect/platform/HttpApiBuilder"
 import * as HttpServer from "@effect/platform/HttpServer"
 import { Effect, Layer, ManagedRuntime } from "effect"
+import { ParseSpeeds } from "pdf-lib"
 import { applyCors, corsPreflightResponse } from "./api/auth-cors"
 import { makePdfUploadHandlers, type PdfUploadHandlers } from "./api/bridge/pdf-upload-handlers"
 import { createCorsLayer } from "./api/cors"
@@ -161,7 +162,7 @@ async function bootWorker(env: WorkerBindingsWithDb): Promise<WorkerRuntime> {
 
   return {
     db,
-    pdfUploads: makePdfUploadHandlers((effect) => managed.runPromise(effect)),
+    pdfUploads: makePdfUploadHandlers((effect) => managed.runPromise(effect), ParseSpeeds.Fastest),
     handle: async (request) => {
       const url = new URL(request.url)
       const response = await managed.runPromise(

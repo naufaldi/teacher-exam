@@ -45,7 +45,10 @@ export type ReceivedPdf = {
   readonly content: Buffer
 }
 
-export function validatePdfUploadFile(file: File | ReceivedPdf): Effect.Effect<Buffer, PdfUploadValidationError> {
+export function validatePdfUploadFile(
+  file: File | ReceivedPdf,
+  pageCountSpeed: ParseSpeeds = ParseSpeeds.Slow
+): Effect.Effect<Buffer, PdfUploadValidationError> {
   return Effect.gen(function*() {
     if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
       return yield* Effect.fail(
@@ -70,7 +73,7 @@ export function validatePdfUploadFile(file: File | ReceivedPdf): Effect.Effect<B
       )
     }
     const pageCount = yield* Effect.tryPromise({
-      try: () => readPdfPageCount(bytes, ParseSpeeds.Fastest),
+      try: () => readPdfPageCount(bytes, pageCountSpeed),
       catch: () => new PdfUploadValidationError({ status: 415, message: "File bukan PDF yang valid." })
     })
     if (pageCount > PDF_PAGE_CAP) {
@@ -170,14 +173,15 @@ export function softDeletePdfUpload(
 
 export function createPdfUpload(
   userId: string,
-  file: File | ReceivedPdf
+  file: File | ReceivedPdf,
+  pageCountSpeed: ParseSpeeds = ParseSpeeds.Slow
 ): Effect.Effect<
   PdfUploadResponse,
   PdfUploadValidationError | ObjectStorageError | ApiDatabaseError,
   DbClient | ObjectStorage | SqlClient
 > {
   return Effect.gen(function*() {
-    const bytes = yield* validatePdfUploadFile(file)
+    const bytes = yield* validatePdfUploadFile(file, pageCountSpeed)
     const db = yield* DbClient
     const storage = yield* ObjectStorage
     const docId = crypto.randomUUID()
