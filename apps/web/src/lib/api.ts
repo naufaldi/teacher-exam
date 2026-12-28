@@ -1,29 +1,11 @@
 import { HealthResponseSchema } from "@teacher-exam/shared"
-import {
-  ApiClientError,
-  type ApiClientFailure,
-  ApiError,
-  DecodeClientError,
-  NetworkClientError,
-  RateLimitedClientError,
-  RateLimitedError,
-  UnauthorizedClientError,
-  UnauthorizedError
-} from "./api-errors.js"
+import { ApiError, RateLimitedError } from "./api-errors.js"
 import { adminApi } from "./api/admin.js"
-import { aiApi, type GenerateApiResult } from "./api/ai.js"
+import { aiApi } from "./api/ai.js"
 import { analyticsApi } from "./api/analytics.js"
 import { bankApi } from "./api/bank.js"
 import { classesApi } from "./api/classes.js"
-import {
-  apiFetch,
-  apiFetchEither,
-  downloadExport,
-  fetchDecoded,
-  setUnauthorizedHandler,
-  throwClientError,
-  unwrapApiEither
-} from "./api/core.js"
+import { apiFetch, apiFetchEither, fetchDecoded, setUnauthorizedHandler, unwrapApiEither } from "./api/core.js"
 import { curriculumApi } from "./api/curriculum.js"
 import { examsApi } from "./api/exams.js"
 import { meApi } from "./api/me.js"
@@ -34,24 +16,7 @@ import { resultsApi } from "./api/results.js"
 import { sessionsApi } from "./api/sessions.js"
 import { templatesApi } from "./api/templates.js"
 
-export {
-  ApiClientError,
-  type ApiClientFailure,
-  ApiError,
-  apiFetch,
-  apiFetchEither,
-  DecodeClientError,
-  downloadExport,
-  type GenerateApiResult,
-  NetworkClientError,
-  RateLimitedClientError,
-  RateLimitedError,
-  setUnauthorizedHandler,
-  throwClientError,
-  UnauthorizedClientError,
-  UnauthorizedError,
-  unwrapApiEither
-}
+export { ApiError, apiFetch, apiFetchEither, RateLimitedError, setUnauthorizedHandler, unwrapApiEither }
 
 export const api = {
   health: {

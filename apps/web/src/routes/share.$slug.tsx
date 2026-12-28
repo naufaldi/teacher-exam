@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { displayExamTitle, resolveExamSubjectLabel } from "@teacher-exam/shared"
-import type { ExportFormat, ExportVariant, PublicExamDetailResponse } from "@teacher-exam/shared"
+import type { ExportFormat, ExportVariant } from "@teacher-exam/shared"
 import { Badge, Button, EmptyState, PageHeader } from "@teacher-exam/ui"
 import { Either, Match } from "effect"
 import { useEffect, useState } from "react"
@@ -171,5 +171,3 @@ function PublicSharePage() {
     </div>
   )
 }
-
-export type { PublicExamDetailResponse }

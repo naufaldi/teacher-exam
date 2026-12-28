@@ -2,7 +2,7 @@ import type { CurriculumBabTopic, ExamSubject } from "@teacher-exam/shared"
 import { Context, Data, Effect, Layer, Ref } from "effect"
 import { listBabTopicsFromCorpusText } from "../../curriculum/bab-topics.js"
 import { CURRICULUM_CORPUS } from "../../curriculum/corpus.js"
-import { curriculumMdFilename, getCurriculumFallback, SUBJECT_SLUG } from "../../lib/curriculum"
+import { curriculumMdFilename, getCurriculumFallback } from "../../lib/curriculum"
 import { logWarn } from "../../lib/server-log"
 
 export class CurriculumReadError extends Data.TaggedError("CurriculumReadError")<{
@@ -96,5 +96,3 @@ export function TestCurriculumFailingLayer() {
     resetCache: () => Effect.void
   })
 }
-
-export { SUBJECT_SLUG }

@@ -10,5 +10,3 @@ export const CurriculumValidationItemAiSchema = Schema.Struct({
 export const CurriculumValidationBatchSchema = Schema.Struct({
   items: Schema.Array(CurriculumValidationItemAiSchema)
 })
-
-export type CurriculumValidationItemAi = typeof CurriculumValidationItemAiSchema.Type
