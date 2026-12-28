@@ -386,7 +386,11 @@ describe("CorrectionPage — scoring for varied exam sheets", () => {
     })
     vi.stubGlobal("fetch", fetchMock)
 
-    const decoded = await examsApi.get("exam-real")
+    const decoded = await examsApi.getForCorrection("exam-real")
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/exams/exam-real?includeInvalid=true",
+      expect.objectContaining({ credentials: "include" })
+    )
     expect(Either.isRight(decoded)).toBe(true)
     if (Either.isLeft(decoded)) throw new Error("exam response failed to decode")
     mockRouteState.loaderData = decoded.right

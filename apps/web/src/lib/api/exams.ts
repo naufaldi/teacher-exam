@@ -20,6 +20,7 @@ import { API_BASE, apiFetchEither, decodeEither, downloadExport, fetchDecoded } 
 export const examsApi = {
   list: () => fetchDecoded("/exams", Schema.Array(ExamSchema)),
   get: (id: string) => fetchDecoded(`/exams/${id}`, ExamWithQuestionsSchema),
+  getForCorrection: (id: string) => fetchDecoded(`/exams/${id}?includeInvalid=true`, ExamWithQuestionsSchema),
   patch: (id: string, body: Partial<UpdateExamInput>) =>
     fetchDecoded(`/exams/${id}`, ExamWithQuestionsSchema, {
       method: "PATCH",

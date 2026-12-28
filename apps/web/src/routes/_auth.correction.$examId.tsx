@@ -33,7 +33,7 @@ import {
 import { DELIVERY_ENABLED } from "../lib/feature-flags.js"
 
 export const Route = createFileRoute("/_auth/correction/$examId")({
-  loader: async ({ params }) => unwrapApiEither(await api.exams.get(params.examId)),
+  loader: async ({ params }) => unwrapApiEither(await api.exams.getForCorrection(params.examId)),
   component: CorrectionPage
 })
 

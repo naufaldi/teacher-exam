@@ -199,6 +199,11 @@ export const ExamWithQuestionsSchema = Schema.Struct({
 })
 export type ExamWithQuestions = typeof ExamWithQuestionsSchema.Type
 
+export const ExamDetailUrlParamsSchema = Schema.Struct({
+  includeInvalid: Schema.optional(Schema.Literal("true"))
+})
+export type ExamDetailUrlParams = typeof ExamDetailUrlParamsSchema.Type
+
 export const PublicExamSchema = Schema.Struct({
   id: ExamIdSchema,
   title: Schema.String,

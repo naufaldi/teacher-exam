@@ -345,7 +345,7 @@ describe("GET /api/exams/:id", () => {
     })
 
     const app = buildTestApp()
-    const res = await app.request("/api/exams/exam-1")
+    const res = await app.request("/api/exams/exam-1?includeInvalid=true")
     expect(res.status).toBe(200)
     const body = await res.json() as Record<string, unknown>
     const questions = body["questions"] as Array<Record<string, unknown>>
@@ -363,6 +363,63 @@ describe("GET /api/exams/:id", () => {
       "Kunci pilihan ganda kompleks tidak valid"
     ])
     expect(questions[0]?.["correct"]).toBe("a")
+
+    const decoded = Schema.decodeUnknownEither(ExamWithQuestionsSchema)(body)
+    expect(Either.isRight(decoded)).toBe(true)
+  })
+
+  it("keeps the legacy fallback on default GET so Review and Preview still receive the row", async () => {
+    const examRow = makeExamRow()
+    const validSingle = makeQuestionRow({
+      id: "q-1",
+      number: 1,
+      type: "mcq_single",
+      payload: null,
+      optionA: "Option A",
+      optionB: "Option B",
+      optionC: "Option C",
+      optionD: "Option D",
+      correctAnswer: "a"
+    })
+    const nullSingleKey = makeQuestionRow({
+      id: "q-2",
+      number: 2,
+      type: "mcq_single",
+      payload: null,
+      optionA: "Option A",
+      optionB: "Option B",
+      optionC: "Option C",
+      optionD: "Option D",
+      correctAnswer: null
+    })
+    const validThird = makeQuestionRow({
+      id: "q-3",
+      number: 3,
+      type: "mcq_single",
+      payload: null,
+      optionA: "Option A",
+      optionB: "Option B",
+      optionC: "Option C",
+      optionD: "Option D",
+      correctAnswer: "b"
+    })
+
+    let callCount = 0
+    ;(db.select as Mock).mockImplementation(() => {
+      callCount++
+      if (callCount === 1) return makeChain([examRow])
+      return makeChain([validSingle, nullSingleKey, validThird])
+    })
+
+    const app = buildTestApp()
+    const res = await app.request("/api/exams/exam-1")
+    expect(res.status).toBe(200)
+    const body = await res.json() as Record<string, unknown>
+    const questions = body["questions"] as Array<Record<string, unknown>>
+
+    expect(questions.map((q) => q["number"])).toEqual([1, 2, 3])
+    expect(questions[1]?.["correct"]).toBe("a")
+    expect(body["invalidQuestions"]).toBeUndefined()
 
     const decoded = Schema.decodeUnknownEither(ExamWithQuestionsSchema)(body)
     expect(Either.isRight(decoded)).toBe(true)

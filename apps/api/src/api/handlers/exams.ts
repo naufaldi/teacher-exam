@@ -54,7 +54,7 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
           questionCount: counts.get(r.id) ?? 0
         }))
       }))
-    .handle("getExam", ({ path }) =>
+    .handle("getExam", ({ path, urlParams }) =>
       Effect.gen(function*() {
         const { userId } = yield* CurrentUser
         const { id } = path
@@ -91,9 +91,14 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
         )
 
         const exam = toExam(examRow)
-        const mappedQuestions = questionRows.map((q) => mapQuestionRow(q))
-        const questionsForExam = mappedQuestions.flatMap((entry) => entry._tag === "question" ? [entry.question] : [])
-        const invalidQuestions = mappedQuestions.flatMap((entry) => entry._tag === "invalid" ? [entry.invalid] : [])
+        const includeInvalid = urlParams.includeInvalid === "true"
+        const mappedQuestions = includeInvalid ? questionRows.map((q) => mapQuestionRow(q)) : []
+        const questionsForExam = includeInvalid
+          ? mappedQuestions.flatMap((entry) => entry._tag === "question" ? [entry.question] : [])
+          : questionRows.map((q) => rowToQuestion(q))
+        const invalidQuestions = includeInvalid
+          ? mappedQuestions.flatMap((entry) => entry._tag === "invalid" ? [entry.invalid] : [])
+          : []
         if (!isOwner) {
           const { userId: _ownerId, ...redacted } = exam
           const result: ExamWithQuestions = {

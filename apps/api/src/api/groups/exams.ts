@@ -2,6 +2,7 @@ import * as HttpApiEndpoint from "@effect/platform/HttpApiEndpoint"
 import * as HttpApiGroup from "@effect/platform/HttpApiGroup"
 import * as HttpApiSchema from "@effect/platform/HttpApiSchema"
 import {
+  ExamDetailUrlParamsSchema,
   ExamSchema,
   ExamShareResponseSchema,
   ExamWithQuestionsSchema,
@@ -28,6 +29,7 @@ export const ExamsGroup = HttpApiGroup.make("exams")
   )
   .add(
     HttpApiEndpoint.get("getExam")`/exams/${idParam}`
+      .setUrlParams(ExamDetailUrlParamsSchema)
       .addSuccess(ExamWithQuestionsSchema)
       .addError(ApiNotFound, { status: 404 })
   )
