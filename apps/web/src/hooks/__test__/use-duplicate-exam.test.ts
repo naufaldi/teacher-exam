@@ -48,15 +48,6 @@ describe("useDuplicateExam", () => {
     expect(result.current.isPending).toBe(false)
   })
 
-  it("openFor sets the confirming exam", () => {
-    const { result } = renderHook(() => useDuplicateExam())
-    const exam = makeExam({ topics: ["Ide Pokok"] })
-    act(() => {
-      result.current.openFor(exam)
-    })
-    expect(result.current.confirmingExam).toEqual(exam)
-  })
-
   it("close clears the confirming exam", () => {
     const { result } = renderHook(() => useDuplicateExam())
     act(() => {

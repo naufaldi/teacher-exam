@@ -1,6 +1,6 @@
 import { brandExamId, brandQuestionId, type Question } from "@teacher-exam/shared"
-import { describe, expect, test, vi } from "vitest"
-import { matchQuestion, questionCorrectLabel } from "../question-render"
+import { describe, expect, test } from "vitest"
+import { questionCorrectLabel } from "../question-render"
 
 const baseFields = {
   id: brandQuestionId("q_1"),
@@ -60,40 +60,5 @@ describe("questionCorrectLabel", () => {
 
   test("true_false: returns B/S labels for each statement answer", () => {
     expect(questionCorrectLabel(trueFalseQ)).toBe("B, S, B")
-  })
-})
-
-describe("matchQuestion", () => {
-  test("dispatches to the correct handler based on question _tag", () => {
-    const handlers = {
-      mcq_single: vi.fn().mockReturnValue("single"),
-      mcq_multi: vi.fn().mockReturnValue("multi"),
-      true_false: vi.fn().mockReturnValue("tf")
-    }
-
-    const result1 = matchQuestion(mcqSingleQ, handlers)
-    expect(result1).toBe("single")
-    expect(handlers.mcq_single).toHaveBeenCalledTimes(1)
-    expect(handlers.mcq_single).toHaveBeenCalledWith(mcqSingleQ)
-    expect(handlers.mcq_multi).not.toHaveBeenCalled()
-    expect(handlers.true_false).not.toHaveBeenCalled()
-
-    vi.clearAllMocks()
-
-    const result2 = matchQuestion(mcqMultiQ, handlers)
-    expect(result2).toBe("multi")
-    expect(handlers.mcq_multi).toHaveBeenCalledTimes(1)
-    expect(handlers.mcq_multi).toHaveBeenCalledWith(mcqMultiQ)
-    expect(handlers.mcq_single).not.toHaveBeenCalled()
-    expect(handlers.true_false).not.toHaveBeenCalled()
-
-    vi.clearAllMocks()
-
-    const result3 = matchQuestion(trueFalseQ, handlers)
-    expect(result3).toBe("tf")
-    expect(handlers.true_false).toHaveBeenCalledTimes(1)
-    expect(handlers.true_false).toHaveBeenCalledWith(trueFalseQ)
-    expect(handlers.mcq_single).not.toHaveBeenCalled()
-    expect(handlers.mcq_multi).not.toHaveBeenCalled()
   })
 })

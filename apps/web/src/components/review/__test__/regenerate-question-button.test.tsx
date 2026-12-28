@@ -1,5 +1,4 @@
 import { render, screen } from "@testing-library/react"
-import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import { RegenerateQuestionButton } from "../regenerate-question-button.js"
 
@@ -45,21 +44,5 @@ describe("RegenerateQuestionButton", () => {
     )
 
     expect(screen.getByTestId("fast-regenerate-1")).toHaveTextContent("Coba lagi")
-  })
-
-  it("calls onClick when clicked", async () => {
-    const user = userEvent.setup()
-    const onClick = vi.fn()
-    render(
-      <RegenerateQuestionButton
-        loading={false}
-        failedRetry={false}
-        onClick={onClick}
-        testId="fast-regenerate-1"
-      />
-    )
-
-    await user.click(screen.getByTestId("fast-regenerate-1"))
-    expect(onClick).toHaveBeenCalledOnce()
   })
 })

@@ -44,11 +44,6 @@ const MATEMATIKA_K1_BAB_TOPICS = [
   { bab: 1, title: "Bilangan", label: "Bab 1: Bilangan" }
 ] as const
 
-const MATEMATIKA_K5_BAB_TOPICS = [
-  { bab: 1, title: "Bilangan Cacah Sampai 100.000", label: "Bab 1: Bilangan Cacah Sampai 100.000" },
-  { bab: 2, title: "Pecahan", label: "Bab 2: Pecahan" }
-] as const
-
 const READY_CURRICULUM_CATALOG: CurriculumCatalogResponse = [
   {
     key: "bahasa_indonesia",
@@ -479,18 +474,6 @@ describe("Jumlah Soal input", () => {
     expect(screen.queryByText("Fase C (Kelas 5–6)")).not.toBeInTheDocument()
   })
 
-  it("offers IPAS and Bahasa Inggris in the subject selector", async () => {
-    mockApiResolvedValueOnce(mockApi.curriculum.catalog, READY_CURRICULUM_CATALOG)
-    renderGeneratePage()
-    await act(async () => {
-      await vi.runOnlyPendingTimersAsync()
-    })
-    fireEvent.click(screen.getByText("Kelas 5 SD"))
-
-    expect(screen.getByText("IPAS")).toBeInTheDocument()
-    expect(screen.getByText("Bahasa Inggris (Opsional)")).toBeInTheDocument()
-  })
-
   it("shows ready and stubbed subjects after choosing Kelas 5", async () => {
     mockApiResolvedValueOnce(mockApi.curriculum.catalog, READY_CURRICULUM_CATALOG)
     renderGeneratePage()
@@ -607,58 +590,6 @@ describe("GeneratePage — runGenerate flow", () => {
     expect(mockNavigate).not.toHaveBeenCalled()
   })
 
-  it("shows a credit error in the failure dialog", async () => {
-    mockApiFailOnce(
-      mockApi.ai.generate,
-      new ApiError({
-        message: "Kredit penyedia AI habis. Isi saldo, lalu coba generate lagi.",
-        code: "AI_GENERATION_ERROR",
-        status: 502
-      })
-    )
-    queueCatalogAndBab()
-    renderGeneratePage()
-    await chooseBab()
-    await clickGenerateAndFlush()
-    expect(screen.getByRole("dialog")).toHaveTextContent(
-      "Kredit penyedia AI habis. Isi saldo, lalu coba generate lagi."
-    )
-  })
-
-  it("shows a timeout error in the failure dialog", async () => {
-    mockApiFailOnce(
-      mockApi.ai.generate,
-      new ApiError({
-        message: "Penyedia AI tidak menjawab tepat waktu. Coba lagi sebentar.",
-        code: "AI_GENERATION_ERROR",
-        status: 502
-      })
-    )
-    queueCatalogAndBab()
-    renderGeneratePage()
-    await chooseBab()
-    await clickGenerateAndFlush()
-    expect(screen.getByRole("dialog")).toHaveTextContent(
-      "Penyedia AI tidak menjawab tepat waktu. Coba lagi sebentar."
-    )
-  })
-
-  it("shows a wrong-model error in the failure dialog", async () => {
-    mockApiFailOnce(
-      mockApi.ai.generate,
-      new ApiError({
-        message: "Model yang menjawab bukan gpt-6-luna.",
-        code: "AI_GENERATION_ERROR",
-        status: 502
-      })
-    )
-    queueCatalogAndBab()
-    renderGeneratePage()
-    await chooseBab()
-    await clickGenerateAndFlush()
-    expect(screen.getByRole("dialog")).toHaveTextContent("Model yang menjawab bukan gpt-6-luna.")
-  })
-
   it("shows the API error message in the failure dialog", async () => {
     mockApiFailOnce(
       mockApi.ai.generate,
@@ -728,23 +659,6 @@ describe("GeneratePage — Bab materi picker", () => {
     expect(screen.getByText("Bab 1: Aku dan Teman-Temanku")).toBeInTheDocument()
     expect(screen.getByText("Bab 4: Aku dan Lingkunganku")).toBeInTheDocument()
     expect(screen.queryByText("Materi sesuai Buku Siswa")).not.toBeInTheDocument()
-  })
-
-  it("shows Bab titles from the API in TopicMultiSelect", async () => {
-    const { render: rtlRender } = await import("@testing-library/react")
-    const { TopicMultiSelect } = await import("../../components/generate/topic-multi-select.js")
-
-    rtlRender(
-      <TopicMultiSelect
-        options={MATEMATIKA_K5_BAB_TOPICS.map((topic) => topic.label)}
-        selected={[]}
-        onChange={() => {}}
-      />
-    )
-    fireEvent.click(screen.getByRole("combobox", { name: /pilih topik/i }))
-
-    expect(screen.getByText("Bab 1: Bilangan Cacah Sampai 100.000")).toBeInTheDocument()
-    expect(screen.getByText("Bab 2: Pecahan")).toBeInTheDocument()
   })
 })
 

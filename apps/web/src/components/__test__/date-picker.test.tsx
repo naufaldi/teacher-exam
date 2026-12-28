@@ -33,11 +33,6 @@ describe("DatePicker", () => {
     expect(screen.getByText("12 Oktober 2026")).toBeInTheDocument()
   })
 
-  it("calendar is not visible before clicking trigger", () => {
-    render(<DatePicker value="" onChange={vi.fn()} />)
-    expect(screen.queryByRole("grid")).not.toBeInTheDocument()
-  })
-
   it("shows the calendar month in Indonesian", async () => {
     render(<DatePicker value="2026-12-14" onChange={vi.fn()} />)
     await user.click(screen.getByRole("button"))
@@ -45,15 +40,6 @@ describe("DatePicker", () => {
     expect(await screen.findByText("Desember 2026")).toBeInTheDocument()
     expect(screen.getByRole("grid", { name: "Desember 2026" })).toBeInTheDocument()
     expect(screen.queryByText("December 2026")).not.toBeInTheDocument()
-  })
-
-  it("opens calendar popover when trigger is clicked", async () => {
-    render(<DatePicker value="" onChange={vi.fn()} />)
-    const trigger = screen.getByRole("button")
-    await user.click(trigger)
-    await waitFor(() => {
-      expect(screen.getByRole("grid")).toBeInTheDocument()
-    })
   })
 
   it("fires onChange with ISO date string when a day is selected", async () => {

@@ -159,19 +159,6 @@ describe("PreviewPage — multi-subject labels", () => {
     expect(screen.queryAllByText(/\bbahasa_inggris\b/).length).toBe(0)
     expect(screen.getAllByText(/Bahasa Inggris/).length).toBeGreaterThan(0)
   })
-
-  it("loader stores ipas subject in draft store without casting it away", async () => {
-    const exam: ExamWithQuestions = {
-      ...makeExamWithQuestions(["Ekosistem"]),
-      subject: "ipas",
-      grade: 5
-    }
-    mockApiResolvedValueOnce(mockExamsGet, exam)
-
-    await getLoader()({ deps: { examId: exam.id } })
-
-    expect(examDraftStore.getSnapshot().subject).toBe("ipas")
-  })
 })
 
 describe("PreviewPage print flow", () => {

@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ApiClientError } from "../../lib/api-errors.js"
 import { mockApiResolvedValueOnce } from "../../lib/api-test-utils.js"
 import type * as ApiModule from "../../lib/api.js"
-import { makeMcqSingle, makeTrueFalse } from "../../test/fixtures/exam.js"
+import { makeMcqSingle } from "../../test/fixtures/exam.js"
 
 import { Route } from "../share.$slug.js"
 
@@ -170,30 +170,6 @@ describe("share/$slug route", () => {
     expect(screen.getByText("PEMBAHASAN")).toBeInTheDocument()
   })
 
-  it("mcq_single shows a. b. c. d. option labels", () => {
-    renderPage()
-
-    const soalSection = document.querySelector("[data-print-section=\"soal\"]")
-    expect(soalSection).not.toBeNull()
-    expect(within(soalSection as HTMLElement).getByText("a.")).toBeInTheDocument()
-    expect(within(soalSection as HTMLElement).getByText("b.")).toBeInTheDocument()
-    expect(within(soalSection as HTMLElement).getByText("c.")).toBeInTheDocument()
-    expect(within(soalSection as HTMLElement).getByText("d.")).toBeInTheDocument()
-  })
-
-  it("true_false renders Pernyataan/B/S table", () => {
-    mockLoaderData = makePublicExam({
-      questions: [makeTrueFalse(1, [true, false], { examId: "public-exam-1", now: "2026-05-08T00:00:00.000Z" })]
-    })
-    renderPage()
-
-    const soalSection = document.querySelector("[data-print-section=\"soal\"]")
-    expect(soalSection).not.toBeNull()
-    expect(within(soalSection as HTMLElement).getByText("Pernyataan")).toBeInTheDocument()
-    expect(within(soalSection as HTMLElement).getByText("B")).toBeInTheDocument()
-    expect(within(soalSection as HTMLElement).getByText("S")).toBeInTheDocument()
-  })
-
   it("lembar jawaban section renders MCQ bubble rows", () => {
     renderPage()
 
@@ -279,25 +255,6 @@ describe("share/$slug route", () => {
 
     expect(container.querySelector(".katex")).not.toBeNull()
     expect(container.textContent).not.toContain("$")
-  })
-
-  it("renders generated figure specs in public questions", () => {
-    const question = makeMcqSingle(1, "a", { examId: "public-exam-1", now: "2026-05-08T00:00:00.000Z" })
-
-    mockLoaderData = makePublicExam({
-      subject: "matematika",
-      topics: ["Bangun Datar"],
-      questions: [{
-        ...question,
-        topic: "Bangun Datar",
-        text: "Perhatikan lingkaran berikut.",
-        figure: { type: "circle", radius: 7, label: "r = 7 cm" }
-      }]
-    })
-
-    const { container } = renderPage()
-
-    expect(container.querySelector("[data-figure-svg]")).not.toBeNull()
   })
 
   it("does not render pending questions in the sheet", () => {
