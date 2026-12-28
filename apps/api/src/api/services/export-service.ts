@@ -97,25 +97,32 @@ const launchPlaywright = async (): Promise<BrowserHandle> => {
 
 type BrowserLease = {
   readonly browser: BrowserHandle
-  readonly release: () => void
+  readonly retire: () => Promise<void>
+  readonly release: () => Promise<void>
 }
 
 type BrowserLifecycle = {
   readonly acquireLease: () => Promise<BrowserLease>
-  readonly dropBrowser: (handle: BrowserHandle) => Promise<void>
   readonly dispose: () => Promise<void>
+}
+
+type BrowserRecord = {
+  readonly handle: BrowserHandle
+  active: number
+  retired: boolean
+  closing: Promise<void> | null
 }
 
 function createBrowserLifecycle(
   launchBrowser: () => Promise<BrowserHandle>,
   idleTimeoutMs: number
 ): BrowserLifecycle {
-  let browser: BrowserHandle | null = null
-  let launchPromise: Promise<BrowserHandle> | null = null
-  let closingPromise: Promise<void> | null = null
+  let current: BrowserRecord | null = null
+  let launchPromise: Promise<BrowserRecord> | null = null
   let idleTimer: ReturnType<typeof setTimeout> | null = null
-  let activeRenders = 0
+  let activeLeases = 0
   let disposed = false
+  const records = new Set<BrowserRecord>()
 
   const cancelIdleTimer = () => {
     if (idleTimer !== null) {
@@ -124,39 +131,47 @@ function createBrowserLifecycle(
     }
   }
 
-  const closeHandle = (handle: BrowserHandle): Promise<void> => {
-    const promise = Promise.resolve()
-      .then(() => handle.close())
-      .catch(() => {
-        // Closing a dead browser is best-effort; the cached handle is already dropped.
-      })
-    closingPromise = promise
-    void promise.then(() => {
-      if (closingPromise === promise) closingPromise = null
-    })
-    return promise
+  const closeRecord = (record: BrowserRecord): Promise<void> => {
+    if (record.closing !== null) return record.closing
+    const closing = (async () => {
+      try {
+        await Promise.resolve().then(() => record.handle.close())
+      } catch {
+        // Closing a dead browser is best-effort; the record is already detached.
+      } finally {
+        records.delete(record)
+      }
+    })()
+    record.closing = closing
+    return closing
   }
 
-  const dropBrowser = (handle: BrowserHandle): Promise<void> => {
-    if (browser !== handle) return Promise.resolve()
-    browser = null
-    cancelIdleTimer()
-    return closeHandle(handle)
+  const retireRecord = (record: BrowserRecord): Promise<void> => {
+    record.retired = true
+    if (current === record) {
+      current = null
+      cancelIdleTimer()
+    }
+    if (record.active === 0) return closeRecord(record)
+    return Promise.resolve()
   }
 
-  const startLaunch = (): Promise<BrowserHandle> => {
-    const promise = (async (): Promise<BrowserHandle> => {
+  const startLaunch = (): Promise<BrowserRecord> => {
+    const promise = (async (): Promise<BrowserRecord> => {
       try {
         const handle = await Promise.resolve().then(() => launchBrowser())
+        const record: BrowserRecord = { handle, active: 0, retired: false, closing: null }
         if (disposed) {
-          await closeHandle(handle)
+          record.retired = true
+          await closeRecord(record)
           throw new ExportError({ reason: "Export service is shutting down" })
         }
         handle.onDisconnect?.(() => {
-          if (browser === handle) void dropBrowser(handle)
+          void retireRecord(record)
         })
-        browser = handle
-        return handle
+        records.add(record)
+        current = record
+        return record
       } catch (error) {
         if (error instanceof ExportError) throw error
         throw new ExportError({ reason: "Failed to launch Chromium browser", cause: error })
@@ -170,58 +185,79 @@ function createBrowserLifecycle(
     return promise
   }
 
-  const getOrLaunch = async (): Promise<BrowserHandle> => {
+  const pendingClose = (): Promise<void> | null => {
+    for (const record of records) {
+      if (record.closing !== null) return record.closing
+    }
+    return null
+  }
+
+  const getOrLaunch = async (): Promise<BrowserRecord> => {
     for (;;) {
       if (disposed) throw new ExportError({ reason: "Export service is shutting down" })
-      if (closingPromise !== null) {
-        await closingPromise
+      const closing = pendingClose()
+      if (closing !== null) {
+        await closing
         continue
       }
       if (launchPromise !== null) return await launchPromise
-      if (browser !== null) {
-        if (browser.isConnected !== undefined && !browser.isConnected()) {
-          await dropBrowser(browser)
+      if (current !== null) {
+        if (current.handle.isConnected !== undefined && !current.handle.isConnected()) {
+          await retireRecord(current)
           continue
         }
-        return browser
+        return current
       }
       return await startLaunch()
     }
   }
 
-  const closeIdleBrowser = async () => {
-    const handle = browser
-    if (handle === null || activeRenders > 0 || disposed) return
-    browser = null
-    await closeHandle(handle)
-  }
-
   const scheduleIdleClose = () => {
     cancelIdleTimer()
-    if (disposed || activeRenders > 0 || browser === null) return
+    const record = current
+    if (disposed || activeLeases > 0 || record === null || record.retired || record.active > 0) return
     idleTimer = setTimeout(() => {
       idleTimer = null
-      void closeIdleBrowser()
+      const idle = current
+      if (idle === null || activeLeases > 0 || disposed || idle.retired || idle.active > 0) return
+      void retireRecord(idle)
     }, idleTimeoutMs)
   }
 
   const acquireLease = async (): Promise<BrowserLease> => {
     if (disposed) throw new ExportError({ reason: "Export service is shutting down" })
     cancelIdleTimer()
-    activeRenders += 1
+    activeLeases += 1
+    let record: BrowserRecord | null = null
     let released = false
-    const release = () => {
+    const release = async (): Promise<void> => {
       if (released) return
       released = true
-      activeRenders -= 1
-      if (activeRenders === 0) scheduleIdleClose()
+      activeLeases -= 1
+      if (record !== null) {
+        const held = record
+        held.active -= 1
+        if (held.active === 0 && held.retired) {
+          await closeRecord(held)
+        }
+      }
+      if (activeLeases === 0) scheduleIdleClose()
     }
     try {
-      const handle = await getOrLaunch()
-      if (disposed) throw new ExportError({ reason: "Export service is shutting down" })
-      return { browser: handle, release }
+      for (;;) {
+        const candidate = await getOrLaunch()
+        if (candidate.retired || candidate.closing !== null) continue
+        record = candidate
+        candidate.active += 1
+        if (disposed) throw new ExportError({ reason: "Export service is shutting down" })
+        return {
+          browser: candidate.handle,
+          retire: () => retireRecord(candidate),
+          release
+        }
+      }
     } catch (error) {
-      release()
+      await release()
       if (error instanceof ExportError) throw error
       throw new ExportError({ reason: "Failed to launch Chromium browser", cause: error })
     }
@@ -230,9 +266,10 @@ function createBrowserLifecycle(
   const dispose = async () => {
     disposed = true
     cancelIdleTimer()
-    const handle = browser
-    browser = null
-    if (handle !== null) await closeHandle(handle)
+    if (current !== null) {
+      current.retired = true
+      current = null
+    }
     if (launchPromise !== null) {
       try {
         await launchPromise
@@ -240,10 +277,15 @@ function createBrowserLifecycle(
         // The launch failure is already reported to its caller.
       }
     }
-    while (closingPromise !== null) await closingPromise
+    const pending: Array<Promise<void>> = []
+    for (const record of [...records]) {
+      record.retired = true
+      pending.push(closeRecord(record))
+    }
+    await Promise.all(pending)
   }
 
-  return { acquireLease, dropBrowser, dispose }
+  return { acquireLease, dispose }
 }
 
 export function makeExportServiceLive(options: ExportServiceOptions = {}) {
@@ -270,13 +312,6 @@ export function makeExportServiceLive(options: ExportServiceOptions = {}) {
             : new ExportError({ reason: "Failed to launch Chromium browser", cause: e })
       })
 
-      const dropIfDisconnected = (handle: BrowserHandle) =>
-        Effect.suspend(() =>
-          handle.isConnected !== undefined && !handle.isConnected()
-            ? Effect.promise(() => lifecycle.dropBrowser(handle))
-            : Effect.void
-        )
-
       const exportExamPdf = (
         exam: ExportExam,
         opts: ExportOptions
@@ -295,13 +330,13 @@ export function makeExportServiceLive(options: ExportServiceOptions = {}) {
               Effect.gen(function*() {
                 const lease = yield* Effect.acquireRelease(
                   acquireLeaseEffect,
-                  (acquired) => Effect.sync(() => acquired.release())
+                  (acquired) => Effect.promise(() => acquired.release())
                 )
                 const page = yield* Effect.acquireRelease(
                   Effect.tryPromise({
                     try: () => lease.browser.newPage(),
                     catch: (e) => new ExportError({ reason: "Failed to open browser page", cause: e })
-                  }).pipe(Effect.tapError(() => Effect.promise(() => lifecycle.dropBrowser(lease.browser)))),
+                  }).pipe(Effect.tapError(() => Effect.promise(() => lease.retire()))),
                   (opened) =>
                     Effect.tryPromise({ try: () => opened.close(), catch: () => undefined }).pipe(Effect.ignore)
                 )
@@ -311,7 +346,15 @@ export function makeExportServiceLive(options: ExportServiceOptions = {}) {
                     return page.pdf(PDF_OPTIONS)
                   },
                   catch: (e) => new ExportError({ reason: "Failed to render PDF from exam HTML", cause: e })
-                }).pipe(Effect.tapError(() => dropIfDisconnected(lease.browser)))
+                }).pipe(
+                  Effect.tapError(() =>
+                    Effect.suspend(() =>
+                      lease.browser.isConnected !== undefined && !lease.browser.isConnected()
+                        ? Effect.promise(() => lease.retire())
+                        : Effect.void
+                    )
+                  )
+                )
               })
             )
           })

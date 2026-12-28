@@ -827,6 +827,63 @@ describe("ExportService browser lifecycle", () => {
     }
   })
 
+  it("keeps a shared browser alive for a sibling export when opening a page fails", async () => {
+    const first = makeFakeBrowser()
+    const second = makeFakeBrowser()
+    const siblingGate = deferred<void>()
+    let siblingRendering = false
+    let pageOpens = 0
+    first.handle.newPage = async () => {
+      pageOpens += 1
+      if (pageOpens === 2) throw new Error("page open failed")
+      const page: FakePage = {
+        closed: false,
+        content: null,
+        setContent: async (html) => {
+          page.content = html
+        },
+        pdf: async () => {
+          siblingRendering = true
+          await siblingGate.promise
+          return new TextEncoder().encode("%PDF-fake")
+        },
+        close: async () => {
+          page.closed = true
+        }
+      }
+      first.state.pages.push(page)
+      return page
+    }
+    let launches = 0
+    const runtime = ManagedRuntime.make(makeExportServiceLive({
+      idleTimeoutMs: 60_000,
+      launchBrowser: async () => {
+        launches += 1
+        return launches === 1 ? first.handle : second.handle
+      }
+    }))
+    try {
+      const sibling = runtime.runPromise(exportPdf())
+      expect(await waitFor(() => siblingRendering)).toBe(true)
+      const failed = await runtime.runPromise(exportPdf().pipe(Effect.either))
+      expect(failed._tag).toBe("Left")
+      if (failed._tag === "Left") {
+        expect(failed.left).toMatchObject({ _tag: "ExportError", reason: "Failed to open browser page" })
+      }
+      expect(first.state.closeCalls).toBe(0)
+      siblingGate.resolve()
+      expect(pdfSignature(await sibling)).toBe("%PDF")
+      expect(first.state.closeCalls).toBe(1)
+      expect(first.state.pages[0]?.closed).toBe(true)
+      expect(pdfSignature(await runtime.runPromise(exportPdf()))).toBe("%PDF")
+      expect(launches).toBe(2)
+      expect(second.state.pages[0]?.closed).toBe(true)
+    } finally {
+      siblingGate.resolve()
+      await runtime.dispose()
+    }
+  })
+
   it("uses the Worker Browser Run binding without launching local Chromium", async () => {
     let launches = 0
     const runtime = ManagedRuntime.make(makeExportServiceLive({
