@@ -142,6 +142,7 @@ async function loadManage(file: string, beforeBatch?: (sqlite: Database.Database
   const storage = Layer.succeed(ObjectStorage, {
     putObject: () => Effect.void,
     getObject: () => Effect.die(new Error("not used")),
+    requireObject: () => Effect.void,
     deleteObject: (key: string) => Effect.sync(() => void deletedKeys.push(key))
   })
   const dbLayer = Layer.effect(

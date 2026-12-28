@@ -3,7 +3,7 @@ import { Effect } from "effect"
 import type { ApiDatabaseError } from "../../api/errors/http"
 import type { DbClient } from "../../api/services/db"
 import { formatChunkWithPage } from "../source-page"
-import { searchChunks } from "./search-chunks"
+import { type CandidateChunk, loadCandidateChunks, rankCandidateChunks } from "./search-chunks"
 
 const MAX_AGENTIC_STEPS = 3
 
@@ -30,16 +30,18 @@ export function agenticSearch(
       `${input.query} contoh soal latihan`
     ]
 
+    const candidates: ReadonlyArray<CandidateChunk> = yield* loadCandidateChunks({
+      docIds: input.docIds,
+      source: input.source,
+      ...(input.babNumbers !== undefined ? { babNumbers: input.babNumbers } : {})
+    }).pipe(Effect.catchAll(() => Effect.succeed([])))
+
     const seen = new Set<string>()
     const collected: Array<string> = []
 
     for (let step = 0; step < MAX_AGENTIC_STEPS; step++) {
       const stepQuery = queries[step] ?? input.query
-      const chunks = yield* searchChunks(stepQuery, {
-        docIds: input.docIds,
-        source: input.source,
-        ...(input.babNumbers !== undefined ? { babNumbers: input.babNumbers } : {})
-      }).pipe(Effect.catchAll(() => Effect.succeed([])))
+      const chunks = rankCandidateChunks(stepQuery, candidates)
 
       trace.push(`step${step + 1}:${stepQuery}:${chunks.length}`)
       for (const chunk of chunks) {
