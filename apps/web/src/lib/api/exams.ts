@@ -28,31 +28,16 @@ export const examsApi = {
     }),
   remove: (id: string) => apiFetchEither<void>(`/exams/${id}`, { method: "DELETE" }),
   duplicate: (id: string) => fetchDecoded(`/exams/${id}/duplicate`, ExamSchema, { method: "POST" }),
-  share: async (id: string): Promise<Either.Either<ExamShareResponse, ApiClientFailure>> => {
-    const raw = await apiFetchEither<unknown>(`/exams/${id}/share`, { method: "POST" })
-    if (Either.isLeft(raw)) {
-      return raw as Either.Either<ExamShareResponse, ApiClientFailure>
-    }
-    return decodeEither(ExamShareResponseSchema, raw.right)
-  },
+  share: (id: string): Promise<Either.Either<ExamShareResponse, ApiClientFailure>> =>
+    fetchDecoded(`/exams/${id}/share`, ExamShareResponseSchema, { method: "POST" }),
   unshare: (id: string) => apiFetchEither<void>(`/exams/${id}/unshare`, { method: "POST" }),
   finalize: (id: string) => fetchDecoded(`/exams/${id}/finalize`, ExamWithQuestionsSchema, { method: "POST" }),
-  validateCurriculum: async (id: string): Promise<Either.Either<ExamWithQuestions, ApiClientFailure>> => {
-    const raw = await apiFetchEither<unknown>(`/exams/${id}/validate-curriculum`, { method: "POST" })
-    if (Either.isLeft(raw)) {
-      return raw as Either.Either<ExamWithQuestions, ApiClientFailure>
-    }
-    return decodeEither(ExamWithQuestionsSchema, raw.right)
-  },
-  pollGenerateStream: async (
+  validateCurriculum: (id: string): Promise<Either.Either<ExamWithQuestions, ApiClientFailure>> =>
+    fetchDecoded(`/exams/${id}/validate-curriculum`, ExamWithQuestionsSchema, { method: "POST" }),
+  pollGenerateStream: (
     examId: string
-  ): Promise<Either.Either<GenerateStreamResponse, ApiClientFailure>> => {
-    const raw = await apiFetchEither<unknown>(`/exams/${examId}/generate-stream`)
-    if (Either.isLeft(raw)) {
-      return raw as Either.Either<GenerateStreamResponse, ApiClientFailure>
-    }
-    return decodeEither(GenerateStreamResponseSchema, raw.right)
-  },
+  ): Promise<Either.Either<GenerateStreamResponse, ApiClientFailure>> =>
+    fetchDecoded(`/exams/${examId}/generate-stream`, GenerateStreamResponseSchema),
   generateDiscussion: (id: string) =>
     fetchDecoded(`/exams/${id}/discussion`, ExamWithQuestionsSchema, { method: "POST" }),
   export: (id: string, format: ExportFormat, variant: ExportVariant) => {
