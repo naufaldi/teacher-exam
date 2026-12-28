@@ -187,6 +187,29 @@ describe("student answer submission against SQLite", () => {
     expect(finalRow?.submittedAt).toBe(firstRow?.submittedAt)
     expect(JSON.parse(finalRow?.answers ?? "null")).toEqual(MIXED_SUBMITTED)
   })
+
+  it("keeps the submitted answers when a stale autosave races the submit", async () => {
+    const { run } = await loadSessions(filename)
+    const started = Either.getOrThrow(await run((s) => s.startSession("ABC123", { studentName: "Budi" })))
+    const token = started.token
+    const stale = { "q-1": { _tag: "mcq_single", answer: "a" } }
+    const [saved, submitted] = Either.getOrThrow(
+      await run((s) =>
+        Effect.all([
+          Effect.either(s.saveAnswers("ABC123", { token, answers: stale })),
+          Effect.either(s.submitSession("ABC123", { token, answers: MIXED_SUBMITTED }))
+        ], { concurrency: "unbounded" })
+      )
+    )
+
+    expect(Either.isRight(submitted)).toBe(true)
+    if (Either.isLeft(saved)) {
+      expect(saved.left._tag).toBe("SessionAlreadySubmittedError")
+    }
+    const row = readAttemptRow(filename, token)
+    expect(row?.submittedAt).not.toBeNull()
+    expect(JSON.parse(row?.answers ?? "null")).toEqual(MIXED_SUBMITTED)
+  })
 })
 
 describe("creating an exam session against SQLite", () => {

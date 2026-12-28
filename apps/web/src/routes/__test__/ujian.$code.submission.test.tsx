@@ -453,4 +453,33 @@ describe("student answers that previously produced invalid payloads", () => {
     })
     expect(await screen.findByRole("heading", { name: /jawaban terkumpul/i })).toBeInTheDocument()
   })
+
+  it("resumes a saved partial true_false answer and submits it unchanged", async () => {
+    const user = userEvent.setup()
+    window.localStorage.setItem("ujian:ABC123", "tok-1")
+    getMock.mockResolvedValue(Either.right(makeDetail({ questions: [TRUE_FALSE] })))
+    startMock.mockResolvedValue(
+      Either.right(
+        makeAttempt({ answers: { "q-3": { _tag: "true_false", answers: [null, false, null] } } })
+      )
+    )
+    submitMock.mockResolvedValue(Either.right({ ok: true }))
+
+    renderRoute()
+    const trueFalse = await screen.findAllByRole("radio")
+    expect(trueFalse).toHaveLength(6)
+    expect(trueFalse[3]).toBeChecked()
+    expect(trueFalse[0]).not.toBeChecked()
+    await user.click(screen.getByRole("button", { name: /kumpulkan/i }))
+
+    await waitFor(() => expect(submitMock).toHaveBeenCalledTimes(1))
+    expect(submitMock).toHaveBeenCalledWith("ABC123", {
+      token: "tok-1",
+      answers: { "q-3": { _tag: "true_false", answers: [null, false, null] } }
+    })
+    expect(decodeSubmittedPayload()).toEqual({
+      token: "tok-1",
+      answers: { "q-3": { _tag: "true_false", answers: [null, false, null] } }
+    })
+  })
 })
