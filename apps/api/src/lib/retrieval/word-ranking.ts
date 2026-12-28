@@ -27,22 +27,19 @@ export function makeWordRanking(queries: ReadonlyArray<string>): WordRanking {
       for (const root of roots) termsByRoot.set(root, [...(termsByRoot.get(root) ?? []), id])
       return id
     })
-    return [...new Set(ids)]
+    return new Set(ids)
   })
-  const termCount = termIds.size
-  // A root is always part of its word, apart from a restored first letter, so most words can skip the stemmer.
-  const rootTails = [...new Set([...termsByRoot.keys()].map((root) => root.slice(1)))]
   const termsByToken = new Map<string, ReadonlyArray<number>>()
-  const textsWithTerm = new Array<number>(termCount).fill(0)
-  const texts: Array<{ readonly frequencies: ReadonlyArray<number>; readonly length: number }> = []
+  const textsWithTerm = new Array<number>(termIds.size).fill(0)
+  const texts: Array<
+    { readonly frequencies: ReadonlyArray<readonly [term: number, count: number]>; readonly length: number }
+  > = []
   let totalLength = 0
 
   function matchingTerms(token: string): ReadonlyArray<number> {
     const cached = termsByToken.get(token)
     if (cached !== undefined) return cached
-    const terms = rootTails.some((tail) => token.includes(tail))
-      ? [...new Set(indonesianRoots(token).flatMap((root) => termsByRoot.get(root) ?? []))]
-      : []
+    const terms = [...new Set(indonesianRoots(token).flatMap((root) => termsByRoot.get(root) ?? []))]
     termsByToken.set(token, terms)
     return terms
   }
@@ -55,13 +52,13 @@ export function makeWordRanking(queries: ReadonlyArray<string>): WordRanking {
   return {
     add: (text) => {
       const tokens = tokenize(text)
-      const frequencies = new Array<number>(termCount).fill(0)
+      const counts = new Map<number, number>()
       for (const token of tokens) {
-        for (const term of matchingTerms(token)) frequencies[term] = (frequencies[term] ?? 0) + 1
+        for (const term of matchingTerms(token)) counts.set(term, (counts.get(term) ?? 0) + 1)
       }
-      frequencies.forEach((frequency, term) => {
-        if (frequency > 0) textsWithTerm[term] = (textsWithTerm[term] ?? 0) + 1
-      })
+      for (const term of counts.keys()) textsWithTerm[term] = (textsWithTerm[term] ?? 0) + 1
+      // Fixed term order, so texts with equal counts add up to exactly equal scores.
+      const frequencies = [...counts].sort(([a], [b]) => a - b)
       texts.push({ frequencies, length: tokens.length })
       totalLength += tokens.length
     },
@@ -71,10 +68,10 @@ export function makeWordRanking(queries: ReadonlyArray<string>): WordRanking {
       return queryTerms.map((terms) =>
         texts.map(({ frequencies, length }) => {
           const lengthFactor = TERM_SATURATION * (1 - LENGTH_WEIGHT + LENGTH_WEIGHT * (length / averageLength))
-          return terms.reduce((sum, term) => {
-            const frequency = frequencies[term] ?? 0
-            return sum + (weights[term] ?? 0) * frequency * (TERM_SATURATION + 1) / (frequency + lengthFactor)
-          }, 0)
+          return frequencies.reduce((sum, [term, count]) =>
+            terms.has(term)
+              ? sum + (weights[term] ?? 0) * count * (TERM_SATURATION + 1) / (count + lengthFactor)
+              : sum, 0)
         })
       )
     }
