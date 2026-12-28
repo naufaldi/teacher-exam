@@ -141,6 +141,7 @@ type SessionRow = typeof examSessions.$inferSelect
 type SessionStudentRow = typeof sessionStudents.$inferSelect
 
 const SESSION_CODE_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+const SESSION_CODE_ATTEMPTS = 5
 
 function randomIndex(max: number): number {
   const bytes = new Uint32Array(1)
@@ -417,28 +418,31 @@ export const SessionServiceLive = Layer.effect(
           return yield* Effect.fail(new ClassNotFoundError({ classId: input.classId as string }))
         }
         const now = new Date()
-        const inserted = yield* runDb(
-          db
-            .insert(examSessions)
-            .values({
-              id: crypto.randomUUID(),
-              examId,
-              classId: input.classId as string,
-              sessionCode: makeSessionCode(),
-              opensAt,
-              closesAt,
-              durationMinutes: input.durationMinutes ?? null,
-              status: "scheduled",
-              createdAt: now,
-              updatedAt: now
-            })
-            .returning()
-        )
-        const row = inserted[0]
-        if (!row) {
-          return yield* Effect.fail(new SessionSaveError({ cause: "No row returned" }))
+        for (let attempt = 0; attempt < SESSION_CODE_ATTEMPTS; attempt++) {
+          const inserted = yield* runDb(
+            db
+              .insert(examSessions)
+              .values({
+                id: crypto.randomUUID(),
+                examId,
+                classId: input.classId as string,
+                sessionCode: makeSessionCode(),
+                opensAt,
+                closesAt,
+                durationMinutes: input.durationMinutes ?? null,
+                status: "scheduled",
+                createdAt: now,
+                updatedAt: now
+              })
+              .onConflictDoNothing({ target: examSessions.sessionCode })
+              .returning()
+          )
+          const row = inserted[0]
+          if (row) return toExamSession(row)
         }
-        return toExamSession(row)
+        return yield* Effect.fail(
+          new SessionSaveError({ cause: `No free session code after ${SESSION_CODE_ATTEMPTS} attempts` })
+        )
       }).pipe(Effect.provideService(DbClient, db))
 
     const listExamSessions: SessionServiceApi["listExamSessions"] = (userId, examId) =>

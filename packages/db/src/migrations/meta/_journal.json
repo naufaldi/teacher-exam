@@ -29,6 +29,13 @@
       "when": 1798420715008,
       "tag": "0003_generation_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798422389643,
+      "tag": "0004_session_code_unique_and_query_indexes",
+      "breakpoints": true
     }
   ]
 }

@@ -75,7 +75,9 @@ describe("POST /api/exams/:id/sessions (teacher)", () => {
     })
     ;(db.insert as Mock).mockReturnValue({
       values: vi.fn(() => ({
-        returning: vi.fn(() => makeChain([session]))
+        onConflictDoNothing: vi.fn(() => ({
+          returning: vi.fn(() => makeChain([session]))
+        }))
       }))
     })
 
