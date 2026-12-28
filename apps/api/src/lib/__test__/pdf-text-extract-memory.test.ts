@@ -59,7 +59,11 @@ const TEXT_FONTS = [
   StandardFonts.CourierBoldOblique
 ]
 
-async function pdfWithFonts(pageCount: number, fontsOnPage: (page: number) => ReadonlyArray<number>) {
+async function pdfWithFonts(
+  pageCount: number,
+  fontsOnPage: (page: number) => ReadonlyArray<number>,
+  options: { readonly descriptors: boolean } = { descriptors: true }
+) {
   const doc = await PDFDocument.create()
   const fonts = await Promise.all(TEXT_FONTS.map((name) => doc.embedFont(name)))
   for (let number = 1; number <= pageCount; number++) {
@@ -74,7 +78,7 @@ async function pdfWithFonts(pageCount: number, fontsOnPage: (page: number) => Re
     })
   }
   await doc.flush()
-  for (const font of fonts) {
+  for (const font of options.descriptors ? fonts : []) {
     const descriptor = doc.context.obj({ Type: "FontDescriptor", FontName: font.name, Flags: 32 })
     doc.context.lookup(font.ref, PDFDict).set(PDFName.of("FontDescriptor"), doc.context.register(descriptor))
   }
@@ -120,7 +124,7 @@ describe("extractPdfText memory", () => {
     expect(documents.cleanups).toBe(0)
   })
 
-  it("stops releasing fonts when the document keeps coming back to them", async () => {
+  it("does not release fonts on pages that use many of them", async () => {
     const bytes = await pdfWithFonts(60, (page) => page % 2 === 0 ? [0, 1, 2, 3, 4, 5] : [6, 7, 8, 9, 10, 11])
 
     const result = await extractPdfText(bytes)
@@ -129,8 +133,21 @@ describe("extractPdfText memory", () => {
     if (result._tag !== "ok") return
     expect(result.pages).toHaveLength(60)
     expect(result.pages[59]?.text).toContain("Halaman 60 memakai huruf 5 untuk materi pecahan")
-    expect(documents.cleanups).toBeGreaterThan(0)
-    expect(documents.cleanups).toBeLessThan(10)
+    expect(documents.cleanups).toBe(0)
+  })
+
+  it("releases fonts at most seven times when they cannot be recognised again", async () => {
+    const bytes = await pdfWithFonts(60, (page) => [0, 1, 2].map((font) => font + (page % 4) * 3), {
+      descriptors: false
+    })
+
+    const result = await extractPdfText(bytes)
+
+    expect(result._tag).toBe("ok")
+    if (result._tag !== "ok") return
+    expect(result.pages).toHaveLength(60)
+    expect(result.pages[59]?.text).toContain("Halaman 60 memakai huruf 2 untuk materi pecahan")
+    expect(documents.cleanups).toBeLessThanOrEqual(7)
   })
 
   it("closes the document and returns no partial pages when a later page fails", async () => {

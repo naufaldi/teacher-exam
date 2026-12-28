@@ -6,7 +6,8 @@ type PDFDocumentProxy = Awaited<ReturnType<typeof openPdf>>
 
 const MIN_PAGE_LETTERS = 20
 const MAX_UNUSED_FONTS = 4
-const MAX_REPARSED_FONTS = 8
+const MAX_FONTS_TO_REPARSE = 3
+const MAX_FONT_RELEASES = 7
 
 export interface PdfPageText {
   readonly page: number
@@ -61,23 +62,20 @@ function letterCount(text: string): number {
 
 async function readPageTexts(pdf: PDFDocumentProxy): Promise<ReadonlyArray<string>> {
   const texts: Array<string> = []
-  const seenFonts = new Set<string>()
   const heldFonts = new Set<string>()
-  let reparsedFonts = 0
+  let releases = 0
   for (let number = 1; number <= pdf.numPages; number++) {
     const page = await pdf.getPage(number)
     const content = await page.getTextContent()
     texts.push(content.items.map((item) => "str" in item ? item.str + (item.hasEOL ? "\n" : "") : "").join(""))
 
     const pageFonts = Object.keys(content.styles)
-    for (const font of pageFonts) {
-      if (seenFonts.has(font) && !heldFonts.has(font)) reparsedFonts += 1
-      seenFonts.add(font)
-      heldFonts.add(font)
-    }
-    if (heldFonts.size - pageFonts.length >= MAX_UNUSED_FONTS && reparsedFonts <= MAX_REPARSED_FONTS) {
+    for (const font of pageFonts) heldFonts.add(font)
+    const unusedFonts = heldFonts.size - pageFonts.length
+    if (unusedFonts >= MAX_UNUSED_FONTS && pageFonts.length <= MAX_FONTS_TO_REPARSE && releases < MAX_FONT_RELEASES) {
       await pdf.cleanup()
       heldFonts.clear()
+      releases += 1
     }
   }
   return texts
