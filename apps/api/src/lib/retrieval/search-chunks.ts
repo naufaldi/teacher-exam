@@ -14,16 +14,27 @@ export interface RetrievalChunk {
   readonly score: number
 }
 
+export interface ChunkFilters {
+  readonly docIds?: ReadonlyArray<string>
+  readonly source?: "corpus" | "teacher_pdf"
+  readonly babNumbers?: ReadonlyArray<string>
+}
+
+export interface CandidateChunk {
+  readonly id: string
+  readonly content: string
+  readonly metadata: Record<string, unknown>
+  readonly embedding: ReadonlyArray<number>
+}
+
 const TOP_K = 15
 
-export function searchChunks(
-  query: string,
-  filters: { docIds?: ReadonlyArray<string>; source?: "corpus" | "teacher_pdf"; babNumbers?: ReadonlyArray<string> },
+export function loadCandidateChunks(
+  filters: ChunkFilters,
   topK = TOP_K
-): Effect.Effect<ReadonlyArray<RetrievalChunk>, ApiDatabaseError, DbClient | SqlClient> {
+): Effect.Effect<ReadonlyArray<CandidateChunk>, ApiDatabaseError, DbClient | SqlClient> {
   return Effect.gen(function*() {
     const db = yield* DbClient
-    const queryVector = embedText(query)
 
     const conditions = []
     if (filters.source !== undefined) {
@@ -50,26 +61,44 @@ export function searchChunks(
       ? new Set(filters.babNumbers.map((bab) => String(bab)))
       : null
 
-    return rows
-      .map((row) => {
-        const metadata = (row.metadata ?? {}) as Record<string, unknown>
-        const babNumber = metadata["babNumber"] !== undefined ? String(metadata["babNumber"]) : null
-        if (babSet !== null && babNumber !== null && !babSet.has(babNumber)) {
-          return null
-        }
-        const stored = row.embedding ?? []
-        const score = stored.length > 0
-          ? cosineSimilarity(queryVector, stored)
-          : cosineSimilarity(queryVector, embedText(row.content))
-        return {
-          id: row.id,
-          content: row.content,
-          metadata,
-          score
-        }
+    const candidates: Array<CandidateChunk> = []
+    for (const row of rows) {
+      const metadata = (row.metadata ?? {}) as Record<string, unknown>
+      const babNumber = metadata["babNumber"] !== undefined ? String(metadata["babNumber"]) : null
+      if (babSet !== null && babNumber !== null && !babSet.has(babNumber)) continue
+      const stored = row.embedding ?? []
+      candidates.push({
+        id: row.id,
+        content: row.content,
+        metadata,
+        embedding: stored.length > 0 ? stored : embedText(row.content)
       })
-      .filter((row): row is RetrievalChunk => row !== null)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, topK)
+    }
+    return candidates
   })
+}
+
+export function rankCandidateChunks(
+  query: string,
+  candidates: ReadonlyArray<CandidateChunk>,
+  topK = TOP_K
+): ReadonlyArray<RetrievalChunk> {
+  const queryVector = embedText(query)
+  return candidates
+    .map((candidate) => ({
+      id: candidate.id,
+      content: candidate.content,
+      metadata: candidate.metadata,
+      score: cosineSimilarity(queryVector, candidate.embedding)
+    }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, topK)
+}
+
+export function searchChunks(
+  query: string,
+  filters: ChunkFilters,
+  topK = TOP_K
+): Effect.Effect<ReadonlyArray<RetrievalChunk>, ApiDatabaseError, DbClient | SqlClient> {
+  return Effect.map(loadCandidateChunks(filters, topK), (candidates) => rankCandidateChunks(query, candidates, topK))
 }

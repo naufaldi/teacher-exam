@@ -60,6 +60,7 @@ function buildTestLayer() {
     Layer.succeed(ObjectStorage, {
       putObject: () => Effect.void,
       getObject: () => Effect.succeed(pdfBytes),
+      requireObject: () => Effect.void,
       deleteObject: () => Effect.void
     }),
     Layer.succeed(SqlClient, {
@@ -89,6 +90,7 @@ describe("runIngestJob", () => {
       Layer.succeed(ObjectStorage, {
         putObject: () => Effect.void,
         getObject: () => Effect.succeed(blankBytes),
+        requireObject: () => Effect.void,
         deleteObject: () => Effect.void
       }),
       Layer.succeed(SqlClient, {

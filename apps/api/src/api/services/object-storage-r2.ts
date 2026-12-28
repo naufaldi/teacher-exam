@@ -1,4 +1,12 @@
-import { DeleteObjectCommand, GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client } from "@aws-sdk/client-s3"
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  NoSuchKey,
+  NotFound,
+  PutObjectCommand,
+  S3Client
+} from "@aws-sdk/client-s3"
 import { Effect, Layer } from "effect"
 import { ObjectStorage, ObjectStorageError, type ObjectStorageService } from "./object-storage"
 
@@ -14,7 +22,7 @@ export interface R2Credentials {
 }
 
 function mapS3Error(key: string, action: string, err: unknown): ObjectStorageError {
-  if (err instanceof NoSuchKey) {
+  if (err instanceof NoSuchKey || err instanceof NotFound) {
     return new ObjectStorageError({ message: `Object not found: ${key}`, cause: err })
   }
   return new ObjectStorageError({ message: `Failed to ${action} object in R2: ${key}`, cause: err })
@@ -88,6 +96,12 @@ export function createR2ObjectStorageService(
       return Buffer.from(bytes)
     })
 
+  const requireObject = (key: string) =>
+    Effect.tryPromise({
+      try: () => client.send(new HeadObjectCommand({ Bucket: config.bucketName, Key: key })),
+      catch: (err) => mapS3Error(key, "read", err)
+    }).pipe(Effect.asVoid)
+
   const deleteObject = (key: string) =>
     Effect.tryPromise({
       try: () =>
@@ -100,7 +114,7 @@ export function createR2ObjectStorageService(
       catch: (err) => mapS3Error(key, "delete", err)
     }).pipe(Effect.asVoid)
 
-  return { putObject, getObject, deleteObject }
+  return { putObject, getObject, requireObject, deleteObject }
 }
 
 export const R2ObjectStorageLive = Layer.effect(

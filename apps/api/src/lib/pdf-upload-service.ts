@@ -220,17 +220,12 @@ export function createPdfUpload(
   })
 }
 
-export function loadReadyPdfUpload(
+function findReadyPdfUpload(
   userId: string,
   pdfUploadId: string
-): Effect.Effect<
-  { bytes: Buffer; fileName: string },
-  PdfUploadValidationError | ObjectStorageError | ApiDatabaseError,
-  DbClient | ObjectStorage
-> {
+): Effect.Effect<typeof pdfUploads.$inferSelect, PdfUploadValidationError | ApiDatabaseError, DbClient> {
   return Effect.gen(function*() {
     const db = yield* DbClient
-    const storage = yield* ObjectStorage
 
     const rows = yield* runDb(
       db
@@ -263,7 +258,32 @@ export function loadReadyPdfUpload(
         new PdfUploadValidationError({ status: 409, message: "PDF masih diproses." })
       )
     }
+    return row
+  })
+}
 
+export function verifyReadyPdfUpload(
+  userId: string,
+  pdfUploadId: string
+): Effect.Effect<void, PdfUploadValidationError | ObjectStorageError | ApiDatabaseError, DbClient | ObjectStorage> {
+  return Effect.gen(function*() {
+    const row = yield* findReadyPdfUpload(userId, pdfUploadId)
+    const storage = yield* ObjectStorage
+    yield* storage.requireObject(row.storageKey)
+  })
+}
+
+export function loadReadyPdfUpload(
+  userId: string,
+  pdfUploadId: string
+): Effect.Effect<
+  { bytes: Buffer; fileName: string },
+  PdfUploadValidationError | ObjectStorageError | ApiDatabaseError,
+  DbClient | ObjectStorage
+> {
+  return Effect.gen(function*() {
+    const row = yield* findReadyPdfUpload(userId, pdfUploadId)
+    const storage = yield* ObjectStorage
     const bytes = yield* storage.getObject(row.storageKey)
     return { bytes, fileName: row.fileName }
   })

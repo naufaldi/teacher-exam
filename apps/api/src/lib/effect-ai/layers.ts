@@ -96,7 +96,24 @@ function unknownOpenAiError(method: string, cause: unknown): AiError.AiError {
   })
 }
 
+const openAiJsonSchemas = new WeakMap<object, Map<string, NonNullable<OpenAiCompletionRequest["jsonSchema"]>>>()
+
 function openAiJsonSchema(
+  schema: Schema.Schema.Any,
+  objectName: string
+): NonNullable<OpenAiCompletionRequest["jsonSchema"]> {
+  const byName = openAiJsonSchemas.get(schema) ?? new Map<string, NonNullable<OpenAiCompletionRequest["jsonSchema"]>>()
+  openAiJsonSchemas.set(schema, byName)
+  const cached = byName.get(objectName)
+  if (cached !== undefined) {
+    return cached
+  }
+  const built = buildOpenAiJsonSchema(schema, objectName)
+  byName.set(objectName, built)
+  return built
+}
+
+function buildOpenAiJsonSchema(
   schema: Schema.Schema.Any,
   objectName: string
 ): NonNullable<OpenAiCompletionRequest["jsonSchema"]> {
@@ -110,6 +127,25 @@ function openAiJsonSchema(
   return { name: objectName, schema: rest }
 }
 
+function isOpenAiPlatform(apiUrl: string | undefined): boolean {
+  if (apiUrl === undefined) {
+    return true
+  }
+  try {
+    return new URL(apiUrl).hostname === "api.openai.com"
+  } catch {
+    return false
+  }
+}
+
+function promptCacheKey(model: string, system: string): string {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < system.length; i++) {
+    hash = Math.imul(hash ^ system.charCodeAt(i), 0x01000193)
+  }
+  return `teacher-exam:${model}:${(hash >>> 0).toString(16)}:${system.length}`
+}
+
 function toOpenAiRequest(
   config: Pick<ModelLayerConfig, "apiKey" | "apiUrl">,
   model: string,
@@ -121,12 +157,14 @@ function toOpenAiRequest(
     ...(part.fileName !== undefined ? { fileName: part.fileName } : {}),
     data: part.data
   }))
+  const system = getPromptSystemContent(options.prompt) ?? ""
   const request: OpenAiCompletionRequest = {
     apiKey: config.apiKey,
     ...(config.apiUrl !== undefined ? { apiUrl: config.apiUrl } : {}),
+    ...(isOpenAiPlatform(config.apiUrl) ? { promptCacheKey: promptCacheKey(model, system) } : {}),
     model,
     maxOutputTokens: maxTokens,
-    system: getPromptSystemContent(options.prompt) ?? "",
+    system,
     userText: getPromptUserText(options.prompt),
     files
   }
@@ -172,7 +210,8 @@ function buildOpenAiModelLayer(
                 usage: {
                   inputTokens: part.usage.inputTokens,
                   outputTokens: part.usage.outputTokens,
-                  totalTokens: part.usage.totalTokens
+                  totalTokens: part.usage.totalTokens,
+                  cachedInputTokens: part.usage.cachedInputTokens
                 }
               }
             })
@@ -193,7 +232,8 @@ function buildOpenAiModelLayer(
                 usage: {
                   inputTokens: part.usage.inputTokens,
                   outputTokens: part.usage.outputTokens,
-                  totalTokens: part.usage.totalTokens
+                  totalTokens: part.usage.totalTokens,
+                  cachedInputTokens: part.usage.cachedInputTokens
                 }
               }
             }

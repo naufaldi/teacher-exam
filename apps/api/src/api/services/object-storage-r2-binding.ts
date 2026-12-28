@@ -9,6 +9,7 @@ export type R2BucketBinding = {
     options?: { readonly httpMetadata?: { readonly contentType?: string } }
   ) => Promise<unknown>
   get: (key: string) => Promise<{ arrayBuffer: () => Promise<ArrayBuffer> } | null>
+  head: (key: string) => Promise<unknown>
   delete: (key: string) => Promise<void>
 }
 
@@ -21,7 +22,7 @@ function storageError(key: string, action: string, cause: unknown): ObjectStorag
 export function createR2BindingObjectStorage(bucket: R2BucketBinding | undefined): ObjectStorageService {
   if (bucket === undefined) {
     const missing = () => Effect.fail(new ObjectStorageError({ message: missingR2BindingMessage }))
-    return { putObject: missing, getObject: missing, deleteObject: missing }
+    return { putObject: missing, getObject: missing, requireObject: missing, deleteObject: missing }
   }
   return {
     putObject: (key, data, contentType) =>
@@ -43,6 +44,16 @@ export function createR2BindingObjectStorage(bucket: R2BucketBinding | undefined
           catch: (cause) => storageError(key, "read", cause)
         })
         return Buffer.from(bytes)
+      }),
+    requireObject: (key) =>
+      Effect.gen(function*() {
+        const object = yield* Effect.tryPromise({
+          try: () => bucket.head(key),
+          catch: (cause) => storageError(key, "read", cause)
+        })
+        if (object === null) {
+          return yield* Effect.fail(new ObjectStorageError({ message: `Object not found: ${key}` }))
+        }
       }),
     deleteObject: (key) =>
       Effect.tryPromise({
