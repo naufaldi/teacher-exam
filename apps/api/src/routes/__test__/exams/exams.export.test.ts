@@ -259,6 +259,38 @@ describe("GET /api/exams/:id/export when the file cannot be built", () => {
     expect(body["code"]).toBe("EXPORT_FAILED")
     expect(body["error"]).toBe("Berkas gagal dibuat. Coba unduh lagi sebentar lagi.")
   })
+
+  it("reports an export failure for a public exam", async () => {
+    const examRow = makeExamRow({
+      isPublic: true,
+      publicShareSlug: "share-abc",
+      publishedAt: new Date("2026-05-08T09:00:00.000Z"),
+      status: "final"
+    })
+    const questionRow = makeQuestionRow({ examId: "exam-1", status: "accepted" })
+    let selectCount = 0
+    ;(db.select as Mock).mockImplementation(() => {
+      selectCount++
+      if (selectCount === 1) return makeChain([examRow])
+      return makeChain([questionRow])
+    })
+    const app = buildHttpApiTestApp({
+      authenticated: false,
+      exportServiceLayer: Layer.succeed(ExportService, {
+        exportExamPdf: () => Effect.fail(new ExportError({ reason: "Chromium crashed" })),
+        exportExamDocx: () => Effect.fail(new ExportError({ reason: "Chromium crashed" }))
+      })
+    })
+
+    const res = await app.request("/api/public/exams/share-abc/export?format=pdf&variant=soal")
+
+    expect(res.status).toBe(502)
+    expect(await res.json()).toEqual({
+      error: "Berkas gagal dibuat. Coba unduh lagi sebentar lagi.",
+      code: "EXPORT_FAILED",
+      _tag: "ApiExportFailed"
+    })
+  })
 })
 
 describe("GET /api/exams/:id/export file name", () => {
