@@ -1,6 +1,6 @@
 import type { SqlClient } from "@effect/sql/SqlClient"
 import { documentChunks, fileDeletions, pdfUploads, user } from "@teacher-exam/db"
-import { and, eq, inArray, isNull, lte, type SQL, sql } from "drizzle-orm"
+import { and, eq, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm"
 import { Effect, Exit } from "effect"
 import type { ApiDatabaseError } from "../api/errors/http"
 import { runDb } from "../api/lib/db-effect"
@@ -74,8 +74,9 @@ export function guardUploadedFile(storageKey: string): Effect.Effect<void, ApiDa
 }
 
 /**
- * Makes sure a file whose upload did not finish is still scheduled for removal, even if cleanup already ran while
- * the file was being stored. Does nothing for a saved upload, so a lost reply after the save is safe.
+ * Makes sure a file whose upload did not finish is still scheduled for removal, even if cleanup ran or is running
+ * while the file was being stored. Raising `attempts` voids that cleanup's claim and stops the upload being saved
+ * later. Does nothing for a saved upload, so a lost reply after the save is safe.
  */
 export function rescheduleUnsavedFile(pdfUploadId: string, storageKey: string): Effect.Effect<void, never, DbClient> {
   return Effect.gen(function*() {
@@ -83,9 +84,12 @@ export function rescheduleUnsavedFile(pdfUploadId: string, storageKey: string): 
     const now = Date.now()
     yield* runDb(
       db.insert(fileDeletions).select(sql`
-        select ${storageKey}, 0, ${now + ABANDONED_UPLOAD_MS}, ${now}
+        select ${storageKey}, 1, ${now + ABANDONED_UPLOAD_MS}, ${now}
         where not exists (select 1 from ${pdfUploads} where ${pdfUploads.id} = ${pdfUploadId})
-      `).onConflictDoNothing()
+      `).onConflictDoUpdate({
+        target: fileDeletions.storageKey,
+        set: { attempts: sql`${fileDeletions.attempts} + 1`, nextAttemptAt: new Date(now + ABANDONED_UPLOAD_MS) }
+      })
     )
   }).pipe(Effect.ignore)
 }
@@ -105,24 +109,27 @@ export function keepUploadedFile(
   })
 }
 
+/** `scheduled` matches the row to drop once the file is gone. */
+type Removal = { readonly storageKey: string; readonly scheduled: SQL | undefined }
+
 function removeFiles(
-  storageKeys: ReadonlyArray<string>
+  removals: ReadonlyArray<Removal>
 ): Effect.Effect<void, ApiDatabaseError, DbClient | ObjectStorage> {
   return Effect.gen(function*() {
     const db = yield* DbClient
     const storage = yield* ObjectStorage
     const exits = yield* Effect.forEach(
-      storageKeys,
-      (key) => Effect.exit(storage.deleteObject(key).pipe(Effect.timeout(REMOVAL_TIMEOUT))),
+      removals,
+      ({ storageKey }) => Effect.exit(storage.deleteObject(storageKey).pipe(Effect.timeout(REMOVAL_TIMEOUT))),
       { concurrency: REMOVAL_CONCURRENCY }
     )
-    const removed = storageKeys.filter((_, index) => Exit.isSuccess(exits[index]!))
+    const removed = removals.filter((_, index) => Exit.isSuccess(exits[index]!))
     if (removed.length > 0) {
-      yield* runDb(db.delete(fileDeletions).where(inArray(fileDeletions.storageKey, removed)))
+      yield* runDb(db.delete(fileDeletions).where(or(...removed.map(({ scheduled }) => scheduled))))
     }
-    if (removed.length < storageKeys.length) {
+    if (removed.length < removals.length) {
       yield* Effect.logWarning(
-        `file removal failed for ${storageKeys.length - removed.length} of ${storageKeys.length} files, will retry`
+        `file removal failed for ${removals.length - removed.length} of ${removals.length} files, will retry`
       )
     }
   })
@@ -130,7 +137,7 @@ function removeFiles(
 
 /** Removes a file whose deletion is already committed. Never fails: the scheduled removal covers any problem. */
 export function removeDeletedFileNow(storageKey: string): Effect.Effect<void, never, DbClient | ObjectStorage> {
-  return removeFiles([storageKey]).pipe(Effect.ignore)
+  return removeFiles([{ storageKey, scheduled: eq(fileDeletions.storageKey, storageKey) }]).pipe(Effect.ignore)
 }
 
 /**
@@ -149,8 +156,21 @@ export function processFileDeletions(): Effect.Effect<void, ApiDatabaseError, Db
       db.update(fileDeletions).set({
         attempts: sql`${fileDeletions.attempts} + 1`,
         nextAttemptAt: sql`${now} + (${FIRST_RETRY_MS} << min(${fileDeletions.attempts}, ${MAX_RETRY_DOUBLINGS}))`
-      }).where(inArray(fileDeletions.storageKey, due)).returning({ storageKey: fileDeletions.storageKey })
+      }).where(inArray(fileDeletions.storageKey, due)).returning({
+        storageKey: fileDeletions.storageKey,
+        attempts: fileDeletions.attempts,
+        nextAttemptAt: fileDeletions.nextAttemptAt
+      })
     )
-    if (claimed.length > 0) yield* removeFiles(claimed.map((row) => row.storageKey))
+    if (claimed.length > 0) {
+      yield* removeFiles(claimed.map((claim) => ({
+        storageKey: claim.storageKey,
+        scheduled: and(
+          eq(fileDeletions.storageKey, claim.storageKey),
+          eq(fileDeletions.attempts, claim.attempts),
+          eq(fileDeletions.nextAttemptAt, claim.nextAttemptAt)
+        )
+      })))
+    }
   })
 }

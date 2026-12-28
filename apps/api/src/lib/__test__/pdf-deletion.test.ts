@@ -159,6 +159,33 @@ describe.each(["Node SQLite", "D1"] as const)("permanent PDF deletion on %s", (a
     expect(t.files()).toEqual([`documents/${colleague}/pdf-3/original.pdf`])
   })
 
+  it("leaves no file behind when a slow upload finishes storing in the middle of its cleanup", async () => {
+    let resume = () => {}
+    const paused = new Promise<void>((resolve) => (resume = resolve))
+    let workers = Promise.resolve()
+    t.storage.beforeWrite = async () => {
+      await t.teacherDeletesAccount(owner)
+      t.makeRetriesDue()
+      await new Promise<void>((resolve) => {
+        t.storage.afterDelete = (key) => {
+          if (!key.includes("/pdf-")) resolve()
+          return paused
+        }
+        workers = t.runWorkers()
+      })
+    }
+    expect(await t.teacherUploads(owner)).toBe("ApiDatabaseError")
+    expect(t.files()).toHaveLength(2)
+    resume()
+    await workers
+    t.storage.afterDelete = undefined
+
+    t.makeRetriesDue()
+    await t.runWorkers()
+    expect(t.files()).toEqual([`documents/${colleague}/pdf-3/original.pdf`])
+    expect(t.pendingRemovals()).toBe(0)
+  })
+
   it.runIf(adapter === "D1")("keeps the file of an upload that was saved although D1 reported an error", async () => {
     t.faults.loseBatchReply = true
     expect(await t.teacherUploads(owner)).toBe("ApiDatabaseError")

@@ -63,6 +63,7 @@ export function deletionFixture(adapter: "Node SQLite" | "D1", filename: string)
     reads: 0,
     onRead: undefined as (() => Promise<unknown>) | undefined,
     beforeWrite: undefined as (() => Promise<unknown>) | undefined,
+    afterDelete: undefined as ((key: string) => Promise<unknown>) | undefined,
     onWrite: undefined as (() => Promise<unknown>) | undefined
   }
   const faults = { loseBatchReply: false }
@@ -96,7 +97,7 @@ export function deletionFixture(adapter: "Node SQLite" | "D1", filename: string)
           if (storage.crashing) return Effect.die("synthetic crash")
           if (storage.failing) return Effect.fail(new ObjectStorageError({ message: `Failed to delete ${key}` }))
           objects.delete(key)
-          return Effect.void
+          return Effect.promise(async () => void await storage.afterDelete?.(key))
         })
     }),
     Layer.succeed(CurriculumService, {
@@ -104,7 +105,10 @@ export function deletionFixture(adapter: "Node SQLite" | "D1", filename: string)
       listBabTopics: () => Effect.succeed([]),
       resetCache: () => Effect.void
     }),
-    Logger.replace(Logger.defaultLogger, Logger.map(Logger.stringLogger, (line) => void logs.push(line))),
+    Logger.replace(Logger.defaultLogger, Logger.map(Logger.stringLogger, (line) => void logs.push(line)))
+  )
+  const workerLayer = Layer.merge(
+    layer,
     Layer.scopedDiscard(
       Effect.acquireRelease(Effect.sync(() => void (active += 1)), () => Effect.sync(() => void (active -= 1)))
     )
@@ -160,12 +164,11 @@ export function deletionFixture(adapter: "Node SQLite" | "D1", filename: string)
     },
     pendingRemovals: () => (store.prepare("SELECT count(*) AS n FROM file_deletions").get() as { n: number }).n,
     async runWorkers() {
-      const others = active
-      const stop = startBackgroundWorkers({ layer, aiService: {} as AiService, intervalMs: 3_600_000 })
+      const stop = startBackgroundWorkers({ layer: workerLayer, aiService: {} as AiService, intervalMs: 3_600_000 })
       let quiet = 0
       while (quiet < 3) {
         await new Promise((resolve) => setTimeout(resolve, 10))
-        quiet = active <= others ? quiet + 1 : 0
+        quiet = active === 0 ? quiet + 1 : 0
       }
       stop()
     },
