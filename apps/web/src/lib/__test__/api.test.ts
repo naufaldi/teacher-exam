@@ -313,6 +313,53 @@ function makeQuestionResponse(
   })
 }
 
+describe("api.exams.get / getForCorrection", () => {
+  test("default get keeps all questions for Review and Preview", async () => {
+    const exam = toJson({
+      ...makeExamWithQuestions("exam_1"),
+      questions: [
+        makeMcqSingle(1, "a", { examId: "exam_1" }),
+        makeMcqSingle(2, "a", { examId: "exam_1" }),
+        makeMcqSingle(3, "b", { examId: "exam_1" })
+      ]
+    })
+    mockFetch.mockResolvedValueOnce(makeResponse(exam))
+
+    const result = unwrapApiEither(await api.exams.get("exam_1"))
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      "/api/exams/exam_1",
+      expect.objectContaining({ credentials: "include" })
+    )
+    expect(result.questions.map((q) => q.number)).toEqual([1, 2, 3])
+  })
+
+  test("getForCorrection requests includeInvalid and decodes invalidQuestions", async () => {
+    const exam = toJson({
+      ...makeExamWithQuestions("exam_1"),
+      questions: [
+        makeMcqSingle(1, "a", { examId: "exam_1" }),
+        makeMcqSingle(3, "b", { examId: "exam_1" })
+      ],
+      invalidQuestions: [
+        { id: "q-2", number: 2, reason: "Kunci pilihan ganda tunggal tidak valid" }
+      ]
+    })
+    mockFetch.mockResolvedValueOnce(makeResponse(exam))
+
+    const result = unwrapApiEither(await api.exams.getForCorrection("exam_1"))
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      "/api/exams/exam_1?includeInvalid=true",
+      expect.objectContaining({ credentials: "include" })
+    )
+    expect(result.questions.map((q) => q.number)).toEqual([1, 3])
+    expect(result.invalidQuestions).toEqual([
+      { id: "q-2", number: 2, reason: "Kunci pilihan ganda tunggal tidak valid" }
+    ])
+  })
+})
+
 describe("api.exams.finalize", () => {
   test("POSTs to /api/exams/:id/finalize with credentials", async () => {
     mockFetch.mockResolvedValue(

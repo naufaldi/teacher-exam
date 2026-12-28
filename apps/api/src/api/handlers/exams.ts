@@ -9,7 +9,7 @@ import { buildExamUpdateData, mapDuplicatedQuestionRows } from "../../lib/exams-
 import { examHasActiveSession, fetchExamWithQuestions, toExam } from "../../lib/exams-query"
 import { getGenerateStreamResponse } from "../../lib/generation-job-service"
 import { buildPembahasanPrompt } from "../../lib/pembahasan-prompt"
-import { rowToQuestion } from "../../lib/question-mapper"
+import { mapQuestionRow, rowToQuestion } from "../../lib/question-mapper"
 import { validateExamCurriculum } from "../../lib/validate-exam-curriculum"
 import { TeacherExamApi } from "../definition"
 import {
@@ -54,7 +54,7 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
           questionCount: counts.get(r.id) ?? 0
         }))
       }))
-    .handle("getExam", ({ path }) =>
+    .handle("getExam", ({ path, urlParams }) =>
       Effect.gen(function*() {
         const { userId } = yield* CurrentUser
         const { id } = path
@@ -91,12 +91,20 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
         )
 
         const exam = toExam(examRow)
-        const questionsForExam = questionRows.map((q) => rowToQuestion(q))
+        const includeInvalid = urlParams.includeInvalid === "true"
+        const mappedQuestions = includeInvalid ? questionRows.map((q) => mapQuestionRow(q)) : []
+        const questionsForExam = includeInvalid
+          ? mappedQuestions.flatMap((entry) => entry._tag === "question" ? [entry.question] : [])
+          : questionRows.map((q) => rowToQuestion(q))
+        const invalidQuestions = includeInvalid
+          ? mappedQuestions.flatMap((entry) => entry._tag === "invalid" ? [entry.invalid] : [])
+          : []
         if (!isOwner) {
           const { userId: _ownerId, ...redacted } = exam
           const result: ExamWithQuestions = {
             ...redacted,
-            questions: questionsForExam
+            questions: questionsForExam,
+            ...(invalidQuestions.length > 0 ? { invalidQuestions } : {})
           }
           return result
         }
@@ -106,6 +114,7 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
         const result: ExamWithQuestions = {
           ...exam,
           questions: questionsForExam,
+          ...(invalidQuestions.length > 0 ? { invalidQuestions } : {}),
           ...(failedQuestionNumbers.length > 0
             ? { generationIncomplete: true, failedQuestionNumbers }
             : {})

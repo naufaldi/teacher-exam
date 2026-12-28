@@ -2,10 +2,12 @@ import {
   ExamIdSchema,
   type FigureSpec,
   FigureSpecSchema,
+  type InvalidQuestion,
   type McqMultiQuestion,
   type McqSingleQuestion,
   type Question,
   QuestionIdSchema,
+  QuestionSchema,
   type SoalImage,
   SoalImageSchema,
   type TrueFalseQuestion
@@ -145,6 +147,92 @@ export function rowToQuestion(row: QuestionRow): Question {
       return q
     })
   )
+}
+
+function isAnswerLetter(value: unknown): value is "a" | "b" | "c" | "d" {
+  return value === "a" || value === "b" || value === "c" || value === "d"
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0
+}
+
+function hasCompleteOptions(options: Record<string, unknown>): boolean {
+  return isNonEmptyString(options["a"]) &&
+    isNonEmptyString(options["b"]) &&
+    isNonEmptyString(options["c"]) &&
+    isNonEmptyString(options["d"])
+}
+
+function isValidMultiKey(value: unknown): value is Array<"a" | "b" | "c" | "d"> {
+  return Array.isArray(value) &&
+    value.length >= 2 &&
+    value.length <= 3 &&
+    value.every(isAnswerLetter) &&
+    new Set(value).size === value.length
+}
+
+function isValidTrueFalseStatements(value: unknown): value is Array<{ text: string; answer: boolean }> {
+  return Array.isArray(value) &&
+    value.length >= 3 &&
+    value.length <= 4 &&
+    value.every((statement) => {
+      if (statement === null || typeof statement !== "object" || Array.isArray(statement)) return false
+      const record = statement as Record<string, unknown>
+      return isNonEmptyString(record["text"]) && typeof record["answer"] === "boolean"
+    })
+}
+
+export type MappedQuestionRow =
+  | { _tag: "question"; question: Question }
+  | { _tag: "invalid"; invalid: InvalidQuestion }
+
+function invalidQuestionRow(row: QuestionRow, reason: string): MappedQuestionRow {
+  return {
+    _tag: "invalid",
+    invalid: {
+      id: Schema.decodeSync(QuestionIdSchema)(row.id),
+      number: row.number,
+      reason
+    }
+  }
+}
+
+export function mapQuestionRow(row: QuestionRow): MappedQuestionRow {
+  if (row.type === "mcq_single") {
+    if (!isAnswerLetter(row.correctAnswer)) {
+      return invalidQuestionRow(row, "Kunci pilihan ganda tunggal tidak valid")
+    }
+    if (!hasCompleteOptions({ a: row.optionA, b: row.optionB, c: row.optionC, d: row.optionD })) {
+      return invalidQuestionRow(row, "Pilihan jawaban pilihan ganda tunggal tidak lengkap")
+    }
+  } else if (row.type === "mcq_multi") {
+    const payload = payloadObject(row.payload)
+    const options = payload["options"]
+    if (options === null || typeof options !== "object" || Array.isArray(options)) {
+      return invalidQuestionRow(row, "Pilihan jawaban pilihan ganda kompleks tidak lengkap")
+    }
+    if (!hasCompleteOptions(options as Record<string, unknown>)) {
+      return invalidQuestionRow(row, "Pilihan jawaban pilihan ganda kompleks tidak lengkap")
+    }
+    if (!isValidMultiKey(payload["correct"])) {
+      return invalidQuestionRow(row, "Kunci pilihan ganda kompleks tidak valid")
+    }
+  } else if (row.type === "true_false") {
+    const payload = payloadObject(row.payload)
+    if (!isValidTrueFalseStatements(payload["statements"])) {
+      return invalidQuestionRow(row, "Kunci benar/salah tidak valid")
+    }
+  } else {
+    return invalidQuestionRow(row, "Jenis soal tidak dikenal")
+  }
+
+  const question = rowToQuestion(row)
+  const decoded = Schema.decodeUnknownEither(QuestionSchema)(question)
+  if (Either.isLeft(decoded)) {
+    return invalidQuestionRow(row, "Data soal tidak lengkap")
+  }
+  return { _tag: "question", question: decoded.right }
 }
 
 function payloadWithFigure(

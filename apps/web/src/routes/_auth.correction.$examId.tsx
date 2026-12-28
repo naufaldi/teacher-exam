@@ -13,22 +13,27 @@ import {
   TableHeader,
   TableRow
 } from "@teacher-exam/ui"
-import { Either } from "effect"
+import { Either, Match } from "effect"
 import { ArrowLeft, Printer, Users } from "lucide-react"
 import { memo, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
 import { api, unwrapApiEither } from "../lib/api.js"
 import {
+  type AnswerKeyEntry,
   calcScore,
+  type CorrectionAnswer,
   correctionReducer,
   dispatchSelectAnswer,
+  formatAnswerKey,
+  gradeAnswer,
+  invalidQuestionNumbers,
   makeInitialState,
+  resolveAnswerKey,
   type StudentResult
 } from "../lib/correction-state.js"
 import { DELIVERY_ENABLED } from "../lib/feature-flags.js"
-import { matchQuestion } from "../lib/question-render.js"
 
 export const Route = createFileRoute("/_auth/correction/$examId")({
-  loader: async ({ params }) => unwrapApiEither(await api.exams.get(params.examId)),
+  loader: async ({ params }) => unwrapApiEither(await api.exams.getForCorrection(params.examId)),
   component: CorrectionPage
 })
 
@@ -37,25 +42,198 @@ export const Route = createFileRoute("/_auth/correction/$examId")({
 type AnswerRowProps = {
   questionIndex: number
   isActive: boolean
-  selectedAnswer: Answer | null
-  correctAnswer: Answer | undefined
-  onSelect: (questionIndex: number, answer: Answer) => void
+  selectedAnswer: CorrectionAnswer | null
+  answerKey: AnswerKeyEntry
+  onSelectSingle: (questionIndex: number, answer: Answer) => void
+  onToggleMulti: (questionIndex: number, letter: Answer) => void
+  onSetTrueFalse: (questionIndex: number, statementIndex: number, value: boolean) => void
   onActivate: (questionIndex: number) => void
 }
 
 const ANSWER_OPTIONS: Array<Answer> = ["a", "b", "c", "d"]
+const ANSWER_BUTTON_BASE = "w-10 h-10 sm:w-11 sm:h-11 rounded text-sm font-semibold uppercase transition-colors"
+const ANSWER_BUTTON_SELECTED = "bg-primary-600 text-white"
+const ANSWER_BUTTON_IDLE = "bg-kertas-50 border border-border-ui text-text-secondary hover:bg-kertas-200"
+
+type SingleChoiceProps = {
+  questionIndex: number
+  selectedAnswer: CorrectionAnswer | null
+  onSelectSingle: (questionIndex: number, answer: Answer) => void
+}
+
+function SingleChoice({ onSelectSingle, questionIndex, selectedAnswer }: SingleChoiceProps) {
+  const selectedLetter = selectedAnswer?._tag === "mcq_single" ? selectedAnswer.answer : null
+  return (
+    <div className="flex gap-1">
+      {ANSWER_OPTIONS.map((opt) => (
+        <button
+          key={opt}
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            onSelectSingle(questionIndex, opt)
+          }}
+          className={[
+            ANSWER_BUTTON_BASE,
+            selectedLetter === opt ? ANSWER_BUTTON_SELECTED : ANSWER_BUTTON_IDLE
+          ].join(" ")}
+          aria-label={`Jawaban ${opt.toUpperCase()} untuk soal ${questionIndex + 1}`}
+          aria-pressed={selectedLetter === opt}
+        >
+          {opt.toUpperCase()}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+type MultiChoiceProps = {
+  questionIndex: number
+  selectedAnswer: CorrectionAnswer | null
+  onToggleMulti: (questionIndex: number, letter: Answer) => void
+}
+
+function MultiChoice({ onToggleMulti, questionIndex, selectedAnswer }: MultiChoiceProps) {
+  const selectedLetters = selectedAnswer?._tag === "mcq_multi" ? selectedAnswer.answers : []
+  return (
+    <div className="space-y-1">
+      <div className="flex gap-1">
+        {ANSWER_OPTIONS.map((opt) => {
+          const isSelected = selectedLetters.includes(opt)
+          return (
+            <button
+              key={opt}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onToggleMulti(questionIndex, opt)
+              }}
+              className={[
+                ANSWER_BUTTON_BASE,
+                isSelected ? ANSWER_BUTTON_SELECTED : ANSWER_BUTTON_IDLE
+              ].join(" ")}
+              aria-label={`Jawaban ${opt.toUpperCase()} untuk soal ${questionIndex + 1}`}
+              aria-pressed={isSelected}
+            >
+              {opt.toUpperCase()}
+            </button>
+          )
+        })}
+      </div>
+      <p className="text-xs text-text-tertiary">Pilih semua yang benar</p>
+    </div>
+  )
+}
+
+type TrueFalseChoiceProps = {
+  questionIndex: number
+  selectedAnswer: CorrectionAnswer | null
+  statementCount: number
+  onSetTrueFalse: (questionIndex: number, statementIndex: number, value: boolean) => void
+}
+
+function TrueFalseChoice({
+  onSetTrueFalse,
+  questionIndex,
+  selectedAnswer,
+  statementCount
+}: TrueFalseChoiceProps) {
+  const answers = selectedAnswer?._tag === "true_false" ? selectedAnswer.answers : []
+  return (
+    <div className="space-y-1">
+      <p className="text-xs text-text-tertiary">Tandai B/S tiap pernyataan</p>
+      <div className="flex flex-col gap-1">
+        {Array.from({ length: statementCount }, (_, statementIndex) => {
+          const value = answers[statementIndex] ?? null
+          return (
+            <div key={statementIndex} className="flex items-center gap-1">
+              <span className="w-4 text-xs text-text-tertiary tabular-nums">{statementIndex + 1}.</span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onSetTrueFalse(questionIndex, statementIndex, true)
+                }}
+                className={[
+                  ANSWER_BUTTON_BASE,
+                  value === true ? ANSWER_BUTTON_SELECTED : ANSWER_BUTTON_IDLE
+                ].join(" ")}
+                aria-label={`Pernyataan ${statementIndex + 1} Benar untuk soal ${questionIndex + 1}`}
+                aria-pressed={value === true}
+              >
+                B
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onSetTrueFalse(questionIndex, statementIndex, false)
+                }}
+                className={[
+                  ANSWER_BUTTON_BASE,
+                  value === false ? ANSWER_BUTTON_SELECTED : ANSWER_BUTTON_IDLE
+                ].join(" ")}
+                aria-label={`Pernyataan ${statementIndex + 1} Salah untuk soal ${questionIndex + 1}`}
+                aria-pressed={value === false}
+              >
+                S
+              </button>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function InvalidKeyNotice({ reason }: { reason: string }) {
+  return (
+    <div className="space-y-0.5">
+      <p className="text-body-sm font-medium text-warning-700">Kunci tidak valid — periksa soal</p>
+      <p className="text-xs text-text-tertiary">{reason}</p>
+    </div>
+  )
+}
+
+function AnswerResult({
+  answerKey,
+  selectedAnswer
+}: {
+  answerKey: AnswerKeyEntry
+  selectedAnswer: CorrectionAnswer | null
+}) {
+  const verdict = gradeAnswer(selectedAnswer, answerKey)
+  if (verdict === "invalid") {
+    return <span className="text-warning-700 text-body-sm font-medium">Tidak dinilai</span>
+  }
+  if (verdict === "unanswered") {
+    return <span className="text-text-disabled text-body-sm">—</span>
+  }
+  if (verdict === "correct") {
+    return (
+      <span className="inline-flex items-center gap-1 text-success-700 text-body-sm font-medium">
+        <span aria-hidden="true">&#10003;</span> Benar
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex items-start gap-1 text-danger-700 text-body-sm font-medium">
+      <span aria-hidden="true">&#10007;</span>
+      <span className="text-text-tertiary">(kunci: {formatAnswerKey(answerKey)})</span>
+    </span>
+  )
+}
 
 const AnswerRow = memo(function AnswerRow({
-  correctAnswer,
+  answerKey,
   isActive,
   onActivate,
-  onSelect,
+  onSelectSingle,
+  onSetTrueFalse,
+  onToggleMulti,
   questionIndex,
   selectedAnswer
 }: AnswerRowProps) {
-  const isAnswered = selectedAnswer !== null
-  const isCorrect = isAnswered && selectedAnswer === correctAnswer
-
   return (
     <TableRow
       className={[
@@ -64,50 +242,39 @@ const AnswerRow = memo(function AnswerRow({
       ].join(" ")}
       onClick={() => onActivate(questionIndex)}
     >
-      <TableCell className="py-2 px-3 text-body-sm text-text-tertiary font-medium w-8 tabular-nums">
+      <TableCell className="py-2 px-1.5 sm:px-3 text-body-sm text-text-tertiary font-medium w-6 sm:w-8 tabular-nums">
         {questionIndex + 1}.
       </TableCell>
-      <TableCell className="py-2 px-3">
-        <div className="flex gap-1">
-          {ANSWER_OPTIONS.map((opt) => (
-            <button
-              key={opt}
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                onSelect(questionIndex, opt)
-              }}
-              className={[
-                "w-8 h-8 rounded text-sm font-semibold uppercase transition-colors",
-                selectedAnswer === opt
-                  ? "bg-primary-600 text-white"
-                  : "bg-kertas-50 border border-border-ui text-text-secondary hover:bg-kertas-200"
-              ].join(" ")}
-              aria-label={`Jawaban ${opt.toUpperCase()} untuk soal ${questionIndex + 1}`}
-              aria-pressed={selectedAnswer === opt}
-            >
-              {opt.toUpperCase()}
-            </button>
-          ))}
-        </div>
+      <TableCell className="py-2 px-1.5 sm:px-3">
+        {Match.value(answerKey).pipe(
+          Match.tag("mcq_single", () => (
+            <SingleChoice
+              questionIndex={questionIndex}
+              selectedAnswer={selectedAnswer}
+              onSelectSingle={onSelectSingle}
+            />
+          )),
+          Match.tag("mcq_multi", () => (
+            <MultiChoice
+              questionIndex={questionIndex}
+              selectedAnswer={selectedAnswer}
+              onToggleMulti={onToggleMulti}
+            />
+          )),
+          Match.tag("true_false", (key) => (
+            <TrueFalseChoice
+              questionIndex={questionIndex}
+              selectedAnswer={selectedAnswer}
+              statementCount={key.answers.length}
+              onSetTrueFalse={onSetTrueFalse}
+            />
+          )),
+          Match.tag("invalid", (key) => <InvalidKeyNotice reason={key.reason} />),
+          Match.exhaustive
+        )}
       </TableCell>
-      <TableCell className="py-2 px-3 w-28">
-        {isAnswered && correctAnswer != null ?
-          (
-            isCorrect ?
-              (
-                <span className="inline-flex items-center gap-1 text-success-700 text-body-sm font-medium">
-                  <span aria-hidden="true">&#10003;</span> Benar
-                </span>
-              ) :
-              (
-                <span className="inline-flex items-center gap-1 text-danger-700 text-body-sm font-medium">
-                  <span aria-hidden="true">&#10007;</span>{" "}
-                  <span className="text-text-tertiary">(kunci: {correctAnswer.toUpperCase()})</span>
-                </span>
-              )
-          ) :
-          <span className="text-text-disabled text-body-sm">—</span>}
+      <TableCell className="py-2 px-1.5 sm:px-3 w-20 sm:w-36">
+        <AnswerResult answerKey={answerKey} selectedAnswer={selectedAnswer} />
       </TableCell>
     </TableRow>
   )
@@ -115,11 +282,12 @@ const AnswerRow = memo(function AnswerRow({
 
 type ScoreDisplayProps = {
   correct: number
+  invalidKeys: number
+  score: number
   total: number
 }
 
-function ScoreDisplay({ correct, total }: ScoreDisplayProps) {
-  const score = correct * 5
+function ScoreDisplay({ correct, invalidKeys, score, total }: ScoreDisplayProps) {
   const percentage = total > 0 ? (correct / total) * 100 : 0
 
   return (
@@ -133,6 +301,11 @@ function ScoreDisplay({ correct, total }: ScoreDisplayProps) {
           Nilai: <span className="font-semibold text-text-primary tabular-nums text-lg">{score}</span> / 100
         </span>
       </div>
+      {invalidKeys > 0 && (
+        <p className="text-xs text-warning-700">
+          {invalidKeys} soal dengan kunci tidak valid tidak dihitung dalam nilai.
+        </p>
+      )}
     </div>
   )
 }
@@ -263,42 +436,51 @@ function SessionResultsPanel({ data }: SessionResultsPanelProps) {
 
 function CorrectionPage() {
   const exam = Route.useLoaderData()
-  const answerKey: Array<Answer> = useMemo(
-    () =>
-      [...exam.questions]
-        .sort((a, b) => a.number - b.number)
-        .map((q) =>
-          matchQuestion(q, {
-            mcq_single: (x) => x.correct as Answer,
-            mcq_multi: (x) => x.correct[0] ?? "a",
-            true_false: () => "a" as Answer
-          })
-        ),
-    [exam.questions]
+  const answerKey: Array<AnswerKeyEntry> = useMemo(
+    () => resolveAnswerKey(exam.questions, exam.invalidQuestions ?? []),
+    [exam.questions, exam.invalidQuestions]
   )
 
   const [state, dispatch] = useReducer(correctionReducer, answerKey, makeInitialState)
   const nameInputRef = useRef<HTMLInputElement>(null)
 
   const totalQuestions = state.answerKey.length
+  const invalidNumbers = useMemo(() => invalidQuestionNumbers(state.answerKey), [state.answerKey])
 
-  // Fix 5: memoize calcScore call
-  const { correct, score, wrong } = useMemo(
+  const { correct, invalidKeys, score, total, wrong } = useMemo(
     () => calcScore(state.currentAnswers, state.answerKey),
     [state.currentAnswers, state.answerKey]
   )
 
-  // Fix 7: memoize name input onChange
   const handleNameChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => dispatch({ type: "SET_STUDENT_NAME", name: e.target.value }),
     [dispatch]
   )
 
-  const handleSelectAnswer = useCallback(
+  const handleSelectSingle = useCallback(
     (questionIndex: number, answer: Answer) => {
-      dispatchSelectAnswer(dispatch, questionIndex, answer, questionIndex, totalQuestions)
+      dispatchSelectAnswer(
+        dispatch,
+        questionIndex,
+        { _tag: "mcq_single", answer },
+        questionIndex,
+        totalQuestions
+      )
     },
     [totalQuestions]
+  )
+
+  const handleToggleMulti = useCallback((questionIndex: number, letter: Answer) => {
+    dispatch({ type: "SET_ACTIVE_INDEX", index: questionIndex })
+    dispatch({ type: "TOGGLE_MULTI_ANSWER", questionIndex, letter })
+  }, [])
+
+  const handleSetTrueFalse = useCallback(
+    (questionIndex: number, statementIndex: number, value: boolean) => {
+      dispatch({ type: "SET_ACTIVE_INDEX", index: questionIndex })
+      dispatch({ type: "SET_TRUE_FALSE_ANSWER", questionIndex, statementIndex, value })
+    },
+    []
   )
 
   const handleActivate = useCallback((questionIndex: number) => {
@@ -317,7 +499,6 @@ function CorrectionPage() {
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Fix 1: bail out entirely when focus is in any text input
       const target = e.target as HTMLElement
       const isTextInput = target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
@@ -326,10 +507,22 @@ function CorrectionPage() {
       if (isTextInput) return
 
       const key = e.key.toLowerCase()
+      const activeKey = state.answerKey[state.activeIndex]
 
       if (key === "a" || key === "b" || key === "c" || key === "d") {
-        e.preventDefault()
-        dispatchSelectAnswer(dispatch, state.activeIndex, key as Answer, state.activeIndex, totalQuestions)
+        if (activeKey?._tag === "mcq_single") {
+          e.preventDefault()
+          dispatchSelectAnswer(
+            dispatch,
+            state.activeIndex,
+            { _tag: "mcq_single", answer: key as Answer },
+            state.activeIndex,
+            totalQuestions
+          )
+        } else if (activeKey?._tag === "mcq_multi") {
+          e.preventDefault()
+          dispatch({ type: "TOGGLE_MULTI_ANSWER", questionIndex: state.activeIndex, letter: key as Answer })
+        }
       } else if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) {
         if (state.activeIndex < totalQuestions - 1) {
           e.preventDefault()
@@ -355,7 +548,7 @@ function CorrectionPage() {
 
     document.addEventListener("keydown", handleKeyDown)
     return () => document.removeEventListener("keydown", handleKeyDown)
-  }, [state.activeIndex, totalQuestions])
+  }, [state.activeIndex, state.answerKey, totalQuestions])
 
   const handlePrintStudent = useCallback(() => {
     document.body.dataset["printMode"] = "student"
@@ -402,6 +595,16 @@ function CorrectionPage() {
         </p>
       </div>
 
+      {invalidNumbers.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-sm border border-warning-200 bg-warning-50 px-4 py-3 text-body-sm text-warning-700"
+        >
+          Kunci jawaban tidak valid untuk soal{" "}
+          {invalidNumbers.join(", ")}. Soal tersebut tidak dinilai otomatis; periksa kembali kunci di lembar soal.
+        </div>
+      )}
+
       {/* Warning banner — manual/offline mode only */}
       {!DELIVERY_ENABLED && (
         <div className="rounded-sm border border-warning-200 bg-warning-50 px-4 py-3 text-body-sm text-warning-700">
@@ -430,27 +633,29 @@ function CorrectionPage() {
           </div>
 
           {/* Score display */}
-          <ScoreDisplay correct={correct} total={totalQuestions} />
+          <ScoreDisplay correct={correct} total={total} score={score} invalidKeys={invalidKeys} />
 
           {/* Answer grid — Fix 6: use UI Table components */}
           <div className="rounded-sm border border-border-ui overflow-hidden">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="py-2 px-3 text-xs w-8">No</TableHead>
-                  <TableHead className="py-2 px-3 text-xs">Pilihan</TableHead>
-                  <TableHead className="py-2 px-3 text-xs w-28">Hasil</TableHead>
+                  <TableHead className="py-2 px-1.5 sm:px-3 text-xs w-6 sm:w-8">No</TableHead>
+                  <TableHead className="py-2 px-1.5 sm:px-3 text-xs">Pilihan</TableHead>
+                  <TableHead className="py-2 px-1.5 sm:px-3 text-xs w-20 sm:w-36">Hasil</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {state.currentAnswers.map((ans, idx) => (
+                {state.answerKey.map((key, idx) => (
                   <AnswerRow
                     key={idx}
                     questionIndex={idx}
                     isActive={state.activeIndex === idx}
-                    selectedAnswer={ans}
-                    correctAnswer={state.answerKey[idx]}
-                    onSelect={handleSelectAnswer}
+                    selectedAnswer={state.currentAnswers[idx] ?? null}
+                    answerKey={key}
+                    onSelectSingle={handleSelectSingle}
+                    onToggleMulti={handleToggleMulti}
+                    onSetTrueFalse={handleSetTrueFalse}
                     onActivate={handleActivate}
                   />
                 ))}

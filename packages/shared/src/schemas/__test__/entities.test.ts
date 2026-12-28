@@ -1,6 +1,6 @@
 import { Either, Schema } from "effect"
 import { describe, expect, it, test } from "vitest"
-import { ExamSchema, GeneratedQuestionSchema, QuestionSchema } from "../entities.js"
+import { ExamSchema, ExamWithQuestionsSchema, GeneratedQuestionSchema, QuestionSchema } from "../entities.js"
 
 const baseQuestion = {
   id: "q_1",
@@ -319,5 +319,37 @@ describe("ExamSchema.semester", () => {
   it("rejects invalid semester", () => {
     const result = Schema.decodeUnknownEither(ExamSchema)({ ...VALID_EXAM, semester: "tengah" })
     expect(Either.isLeft(result)).toBe(true)
+  })
+})
+
+describe("ExamWithQuestionsSchema invalidQuestions", () => {
+  it("round-trips invalid question descriptors beside valid questions", () => {
+    const exam = {
+      ...VALID_EXAM,
+      questions: [
+        {
+          ...baseQuestion,
+          _tag: "mcq_single",
+          options: { a: "A", b: "B", c: "C", d: "D" },
+          correct: "a"
+        }
+      ],
+      invalidQuestions: [
+        { id: "q_2", number: 2, reason: "Kunci pilihan ganda kompleks tidak valid" }
+      ]
+    }
+    const decoded = Schema.decodeUnknownEither(ExamWithQuestionsSchema)(exam)
+    expect(Either.isRight(decoded)).toBe(true)
+    if (Either.isRight(decoded)) {
+      const encoded = Schema.encodeSync(ExamWithQuestionsSchema)(decoded.right)
+      const roundTripped = Schema.decodeUnknownEither(ExamWithQuestionsSchema)(encoded)
+      expect(Either.isRight(roundTripped)).toBe(true)
+      if (Either.isRight(roundTripped)) {
+        expect(roundTripped.right.questions).toHaveLength(1)
+        expect(roundTripped.right.invalidQuestions).toEqual([
+          { id: "q_2", number: 2, reason: "Kunci pilihan ganda kompleks tidak valid" }
+        ])
+      }
+    }
   })
 })
