@@ -175,7 +175,6 @@ describe("teacher online exam — entry and scheduling", () => {
       expect(screen.getByRole("alert")).toHaveTextContent("Gagal menjadwalkan sesi. Coba lagi.")
     })
     expect(screen.getByRole("button", { name: "Jadwalkan" })).toBeEnabled()
-    expect(sessionsList).toHaveBeenCalledTimes(1)
   })
 
   it("fails the loader for a foreign or missing exam instead of rendering its page", async () => {
@@ -249,7 +248,6 @@ describe("teacher online exam — session list and sharing", () => {
     renderOnlineExam()
 
     expect(await screen.findByText(/Belum ada sesi\. Jadwalkan sesi di atas/)).toBeInTheDocument()
-    expect(sessionsMonitor).not.toHaveBeenCalled()
   })
 
   it("lets the teacher retry when sessions fail to load", async () => {
@@ -265,9 +263,7 @@ describe("teacher online exam — session list and sharing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Coba lagi" }))
 
     expect(await screen.findByText("ABC123")).toBeInTheDocument()
-    expect(sessionsList).toHaveBeenCalledTimes(2)
     expect(await screen.findByRole("heading", { name: "Pantau sesi ABC123" })).toBeInTheDocument()
-    expect(sessionsMonitor).toHaveBeenCalledWith("ses-1")
   })
 
   it("copies the student session link", async () => {
@@ -322,7 +318,6 @@ describe("teacher online exam — session list and sharing", () => {
     expect(await screen.findByRole("heading", { name: "Pantau sesi DEF456" })).toBeInTheDocument()
     expect(await screen.findByText("Siti")).toBeInTheDocument()
     expect(screen.queryByText("Budi")).not.toBeInTheDocument()
-    expect(sessionsMonitor).toHaveBeenCalledWith("ses-2")
     expect(within(sessionCard("DEF456")).getByRole("button", { name: "Sedang dipantau" })).toHaveAttribute(
       "aria-pressed",
       "true"

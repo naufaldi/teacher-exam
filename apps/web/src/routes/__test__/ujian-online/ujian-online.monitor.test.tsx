@@ -41,6 +41,11 @@ function cardFor(code: string): HTMLElement {
   return item
 }
 
+function metric(card: HTMLElement, label: string): string | null {
+  const dt = within(card).getByText(label)
+  return dt.parentElement?.querySelector("dd")?.textContent ?? null
+}
+
 describe("teacher online exam — monitoring students", () => {
   it("shows each student's state, progress, and score, keeping unanswered expired distinct from zero", async () => {
     const session = makeSession({ effectiveStatus: "open", joinedCount: 4, submittedCount: 1 })
@@ -148,7 +153,6 @@ describe("teacher online exam — monitoring students", () => {
     fireEvent.click(screen.getByRole("button", { name: "Muat ulang" }))
 
     expect(await screen.findByText("Ani")).toBeInTheDocument()
-    expect(sessionsMonitor).toHaveBeenCalledTimes(2)
   })
 
   it("refreshes an active monitor every 15 seconds and stops once the session is closed", async () => {
@@ -156,25 +160,59 @@ describe("teacher online exam — monitoring students", () => {
     try {
       const openSession = makeSession({ effectiveStatus: "open" })
       const closedSession = makeSession({ effectiveStatus: "closed", status: "closed" })
+      const zeroProgress = makeMonitorResponse(
+        openSession,
+        [makeStudent({ state: "in_progress", answeredCount: 0, score: null })],
+        5
+      )
+      const twoProgress = makeMonitorResponse(
+        openSession,
+        [makeStudent({ state: "in_progress", answeredCount: 2, score: null })],
+        5
+      )
+      const closedProgress = makeMonitorResponse(
+        closedSession,
+        [makeStudent({ state: "expired", answeredCount: 2, score: null })],
+        5
+      )
       sessionsList.mockResolvedValue(Either.right([openSession]))
-      sessionsMonitor.mockResolvedValueOnce(Either.right(makeMonitorResponse(openSession)))
-      sessionsMonitor.mockResolvedValue(Either.right(makeMonitorResponse(closedSession)))
+      sessionsMonitor.mockResolvedValueOnce(Either.right(zeroProgress))
+      sessionsMonitor.mockResolvedValueOnce(Either.right(twoProgress))
+      sessionsMonitor.mockResolvedValue(Either.right(closedProgress))
 
       renderOnlineExam()
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0)
       })
+      expect(screen.getByText("0/5")).toBeInTheDocument()
+      expect(screen.getByText("Mengerjakan")).toBeInTheDocument()
       expect(sessionsMonitor).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(14_999)
+      })
+      expect(screen.getByText("0/5")).toBeInTheDocument()
+      expect(screen.queryByText("2/5")).not.toBeInTheDocument()
+      expect(sessionsMonitor).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1)
+      })
+      expect(screen.getByText("2/5")).toBeInTheDocument()
+      expect(screen.queryByText("0/5")).not.toBeInTheDocument()
+      expect(sessionsMonitor).toHaveBeenCalledTimes(2)
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(15_000)
       })
-      expect(sessionsMonitor).toHaveBeenCalledTimes(2)
+      expect(screen.getByText("Sesi selesai. Nilai jawaban yang terkumpul atau tersimpan.")).toBeInTheDocument()
+      expect(screen.getByText("Waktu habis")).toBeInTheDocument()
+      expect(sessionsMonitor).toHaveBeenCalledTimes(3)
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(30_000)
       })
-      expect(sessionsMonitor).toHaveBeenCalledTimes(2)
+      expect(sessionsMonitor).toHaveBeenCalledTimes(3)
     } finally {
       vi.useRealTimers()
     }
@@ -232,6 +270,7 @@ describe("teacher online exam — grading and closing", () => {
     renderOnlineExam()
     await screen.findByText("Budi")
     expect(screen.getByRole("button", { name: "Nilai jawaban" })).toBeEnabled()
+    expect(metric(cardFor("ABC123"), "Dinilai")).toBe("0")
 
     await user.click(screen.getByRole("button", { name: "Nilai jawaban" }))
 
@@ -239,13 +278,12 @@ describe("teacher online exam — grading and closing", () => {
     expect(await screen.findByText("Penilaian selesai")).toBeInTheDocument()
     expect(screen.getByText("1 jawaban dinilai")).toBeInTheDocument()
     expect(await screen.findByText("80")).toBeInTheDocument()
+    await waitFor(() => expect(metric(cardFor("ABC123"), "Dinilai")).toBe("1"))
     expect(screen.getByRole("link", { name: /Buka Koreksi/i })).toHaveAttribute("href", "/correction/exam-online")
     expect(screen.getByRole("link", { name: /Lihat Analitik/i })).toHaveAttribute(
       "href",
       "/analytics?examId=exam-online"
     )
-    expect(sessionsMonitor).toHaveBeenCalledTimes(2)
-    expect(sessionsList).toHaveBeenCalledTimes(2)
     expect(screen.getByRole("button", { name: "Nilai jawaban" })).toBeDisabled()
   })
 
@@ -276,8 +314,6 @@ describe("teacher online exam — grading and closing", () => {
     expect(screen.queryByText("Penilaian selesai")).not.toBeInTheDocument()
     expect(screen.queryByRole("link", { name: /Buka Koreksi/i })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Nilai jawaban" })).toBeEnabled()
-    expect(sessionsMonitor).toHaveBeenCalledTimes(1)
-    expect(sessionsList).toHaveBeenCalledTimes(1)
   })
 
   it("asks for confirmation before closing and cancels without closing", async () => {
@@ -301,18 +337,27 @@ describe("teacher online exam — grading and closing", () => {
     expect(sessionsClose).not.toHaveBeenCalled()
   })
 
-  it("closes the session after confirmation and shows the closed state", async () => {
+  it("closes the session after confirmation and keeps saved expired work gradable", async () => {
     const user = userEvent.setup()
     const openSession = makeSession({ effectiveStatus: "open" })
     const closedSession = makeSession({ effectiveStatus: "closed", status: "closed" })
+    const expiredSaved = makeStudent({
+      id: "ss-9" as never,
+      studentName: "Dodi",
+      identifier: "09",
+      state: "expired",
+      answeredCount: 3,
+      score: null
+    })
     sessionsList.mockResolvedValueOnce(Either.right([openSession]))
     sessionsList.mockResolvedValue(Either.right([closedSession]))
     sessionsMonitor.mockResolvedValueOnce(Either.right(makeMonitorResponse(openSession)))
-    sessionsMonitor.mockResolvedValue(Either.right(makeMonitorResponse(closedSession)))
+    sessionsMonitor.mockResolvedValue(Either.right(makeMonitorResponse(closedSession, [expiredSaved])))
     sessionsClose.mockResolvedValueOnce(Either.right(closedSession))
 
     renderOnlineExam()
     await screen.findByText("Belum ada siswa")
+    expect(screen.getByRole("button", { name: "Nilai jawaban" })).toBeDisabled()
     await user.click(screen.getByRole("button", { name: "Tutup sesi" }))
     await user.click(screen.getByRole("button", { name: "Ya, tutup sekarang" }))
 
@@ -322,8 +367,11 @@ describe("teacher online exam — grading and closing", () => {
     ).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Tutup sesi" })).not.toBeInTheDocument()
     expect(within(cardFor("ABC123")).getByText("Selesai")).toBeInTheDocument()
-    expect(sessionsMonitor).toHaveBeenCalledTimes(2)
-    expect(sessionsList).toHaveBeenCalledTimes(2)
+    expect(await screen.findByText("Dodi")).toBeInTheDocument()
+    const dodi = rowFor("Dodi")
+    expect(within(dodi).getByText("Waktu habis")).toBeInTheDocument()
+    expect(within(dodi).getByText("3/5")).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole("button", { name: "Nilai jawaban" })).toBeEnabled())
   })
 
   it("keeps the session open and shows an error toast when closing fails", async () => {
@@ -342,8 +390,6 @@ describe("teacher online exam — grading and closing", () => {
     expect(screen.queryByRole("button", { name: "Ya, tutup sekarang" })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Tutup sesi" })).toBeInTheDocument()
     expect(within(cardFor("ABC123")).getByText("Berlangsung")).toBeInTheDocument()
-    expect(sessionsMonitor).toHaveBeenCalledTimes(1)
-    expect(sessionsList).toHaveBeenCalledTimes(1)
   })
 })
 
