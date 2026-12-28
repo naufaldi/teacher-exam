@@ -2,7 +2,7 @@ import * as HttpApiBuilder from "@effect/platform/HttpApiBuilder"
 import { exams, questions } from "@teacher-exam/db"
 import { RegenerateQuestionInputSchema, resolveExamSubjectLabel, UpdateQuestionInputSchema } from "@teacher-exam/shared"
 import { and, eq, ne } from "drizzle-orm"
-import { Effect, Either, Schema } from "effect"
+import { Effect, Either } from "effect"
 import { selectChosenBabText } from "../../curriculum/bab-index.js"
 import { validateGeneratedQuestionLatex } from "../../lib/latex-validator.js"
 import { normalizeMatematikaLatexField } from "../../lib/normalize-matematika-latex.js"
@@ -10,14 +10,9 @@ import { buildRegeneratePrompt } from "../../lib/prompt"
 import { rowToQuestion } from "../../lib/question-mapper"
 import { buildQuestionUpdate, hasQuestionChanges } from "../../lib/question-update"
 import { TeacherExamApi } from "../definition"
-import {
-  ApiAiError,
-  ApiDatabaseError,
-  ApiNotFound,
-  ApiValidationError422,
-  ApiValidationError422NoDetails
-} from "../errors/http"
+import { ApiAiError, ApiDatabaseError, ApiNotFound, ApiValidationError422NoDetails } from "../errors/http"
 import { runDb } from "../lib/db-effect"
+import { decodeOrFail422 } from "../lib/validate-payload"
 import { CurrentUser } from "../middleware/auth"
 import { AiClient } from "../services/ai"
 import { CurriculumService } from "../services/curriculum-service"
@@ -34,18 +29,7 @@ export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (
         const { id } = path
         const db = yield* DbClient
 
-        const decode = Schema.decodeUnknownEither(UpdateQuestionInputSchema)
-        const parsed = decode(payload)
-        if (parsed._tag === "Left") {
-          return yield* Effect.fail(
-            new ApiValidationError422({
-              error: "Validation failed",
-              code: "VALIDATION_ERROR",
-              details: String(parsed.left)
-            })
-          )
-        }
-        const input = parsed.right
+        const input = yield* decodeOrFail422(UpdateQuestionInputSchema, payload)
 
         const hasChanges = hasQuestionChanges(input)
 
@@ -108,18 +92,7 @@ export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (
         const aiService = yield* AiClient
         const db = yield* DbClient
 
-        const decode = Schema.decodeUnknownEither(RegenerateQuestionInputSchema)
-        const parsed = decode(payload)
-        if (parsed._tag === "Left") {
-          return yield* Effect.fail(
-            new ApiValidationError422({
-              error: "Validation failed",
-              code: "VALIDATION_ERROR",
-              details: String(parsed.left)
-            })
-          )
-        }
-        const input = parsed.right
+        const input = yield* decodeOrFail422(RegenerateQuestionInputSchema, payload)
         const hint = input.hint
 
         const ownerRows = yield* runDb(

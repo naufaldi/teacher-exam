@@ -8,16 +8,14 @@ import {
   type UserProfile
 } from "@teacher-exam/shared"
 import { Button, Input, Label, PaperCard } from "@teacher-exam/ui"
-import { BookOpen, GraduationCap, MapPin } from "lucide-react"
+import { MapPin } from "lucide-react"
 import { useEffect, useState } from "react"
+import { ProfileAudienceFields, ProfileErrorAlert } from "../components/profile/profile-form-fields.js"
 import { api, unwrapApiEither } from "../lib/api"
-import { SUBJECT_OPTIONS } from "../lib/subjects"
 
 export const Route = createFileRoute("/_auth/profile")({
   component: ProfilePage
 })
-
-const ALL_GRADES: ReadonlyArray<Grade> = [1, 2, 3, 4, 5, 6] as const
 
 function readSchoolLogo(file: File): Promise<string> {
   if (file.type !== "image/png" && file.type !== "image/jpeg") {
@@ -75,13 +73,6 @@ function ProfilePage() {
       setError(e instanceof Error ? e.message : "Gagal memuat profil")
     })
   }, [])
-
-  const toggleGrade = (g: Grade) => {
-    setGrades((cur) => (cur.includes(g) ? cur.filter((x) => x !== g) : [...cur, g].sort()))
-  }
-  const toggleSubject = (s: ExamSubject) => {
-    setSubjects((cur) => (cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s]))
-  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -224,68 +215,14 @@ function ProfilePage() {
               : null}
           </div>
 
-          <fieldset className="flex flex-col gap-3">
-            <legend className="text-body-sm font-medium text-text-secondary inline-flex items-center gap-2">
-              <GraduationCap size={16} aria-hidden="true" /> Kelas yang diajar
-            </legend>
-            <div className="flex flex-wrap gap-2">
-              {ALL_GRADES.map((g) => {
-                const active = grades.includes(g)
-                return (
-                  <button
-                    key={g}
-                    type="button"
-                    onClick={() => toggleGrade(g)}
-                    aria-pressed={active}
-                    className={`rounded-pill border px-4 py-1.5 text-body-sm font-medium transition-colors ${
-                      active
-                        ? "border-primary-600 bg-primary-50 text-primary-700"
-                        : "border-border-default bg-bg-surface text-text-tertiary hover:border-kertas-300 hover:bg-kertas-50"
-                    }`}
-                  >
-                    Kelas {g}
-                  </button>
-                )
-              })}
-            </div>
-          </fieldset>
+          <ProfileAudienceFields
+            grades={grades}
+            subjects={subjects}
+            setGrades={setGrades}
+            setSubjects={setSubjects}
+          />
 
-          <fieldset className="flex flex-col gap-3">
-            <legend className="text-body-sm font-medium text-text-secondary inline-flex items-center gap-2">
-              <BookOpen size={16} aria-hidden="true" /> Mata pelajaran
-            </legend>
-            <div className="flex flex-wrap gap-2">
-              {SUBJECT_OPTIONS.map((opt) => {
-                const active = subjects.includes(opt.value)
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => toggleSubject(opt.value)}
-                    aria-pressed={active}
-                    className={`rounded-pill border px-4 py-1.5 text-body-sm font-medium transition-colors ${
-                      active
-                        ? "border-primary-600 bg-primary-50 text-primary-700"
-                        : "border-border-default bg-bg-surface text-text-tertiary hover:border-kertas-300 hover:bg-kertas-50"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                )
-              })}
-            </div>
-          </fieldset>
-
-          {error ?
-            (
-              <div
-                role="alert"
-                className="rounded-sm border border-amber-200 bg-amber-50 px-3 py-2 text-body-sm text-amber-800"
-              >
-                {error}
-              </div>
-            ) :
-            null}
+          <ProfileErrorAlert error={error} />
 
           <div className="flex items-center justify-between gap-4 pt-2">
             <p className="text-caption text-text-tertiary">

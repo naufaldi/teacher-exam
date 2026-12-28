@@ -57,7 +57,7 @@ export const ClassWithStudentsSchema = Schema.Struct({
 export type ClassWithStudents = typeof ClassWithStudentsSchema.Type
 
 // ── API input schemas ──────────────────────────────────────
-export const CreateClassInputSchema = Schema.Struct({
+const ClassTemplateInputFields = {
   name: NonEmptyTrimmedString,
   schoolName: NonEmptyTrimmedString,
   academicYear: AcademicYearSchema,
@@ -68,21 +68,12 @@ export const CreateClassInputSchema = Schema.Struct({
   defaultDurationMinutes: Schema.optional(Schema.Int),
   defaultInstructions: Schema.optional(Schema.String),
   semester: Schema.optional(SemesterSchema)
-})
+} as const
+
+export const CreateClassInputSchema = Schema.Struct(ClassTemplateInputFields)
 export type CreateClassInput = typeof CreateClassInputSchema.Type
 
-export const UpdateClassInputSchema = Schema.Struct({
-  name: NonEmptyTrimmedString,
-  schoolName: NonEmptyTrimmedString,
-  academicYear: AcademicYearSchema,
-  defaultExamType: ExamTypeSchema,
-  grade: Schema.optional(GradeSchema),
-  subject: Schema.optional(ExamSubjectSchema),
-  defaultExamDate: Schema.optional(Schema.String),
-  defaultDurationMinutes: Schema.optional(Schema.Int),
-  defaultInstructions: Schema.optional(Schema.String),
-  semester: Schema.optional(SemesterSchema)
-})
+export const UpdateClassInputSchema = Schema.Struct(ClassTemplateInputFields)
 export type UpdateClassInput = typeof UpdateClassInputSchema.Type
 
 export const CreateStudentInputSchema = Schema.Struct({

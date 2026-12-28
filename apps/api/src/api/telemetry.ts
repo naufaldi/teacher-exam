@@ -2,7 +2,7 @@ import { NodeSdk } from "@effect/opentelemetry"
 import { trace } from "@opentelemetry/api"
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http"
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-base"
-import { Effect, Layer, Option } from "effect"
+import { Effect, Layer } from "effect"
 import { AppConfig } from "./services/app-config"
 
 export function createTelemetryLayer(): Layer.Layer<never, never, AppConfig> {
@@ -65,13 +65,3 @@ export function getActiveTraceId(): string | undefined {
   }
   return traceId
 }
-
-export function optionalSpanAttribute(
-  key: string,
-  value: string | undefined
-): Record<string, string> {
-  if (value === undefined) return {}
-  return { [key]: value }
-}
-
-export { Option }

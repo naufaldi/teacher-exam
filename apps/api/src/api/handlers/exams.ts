@@ -4,7 +4,7 @@ import { exams, questions, user } from "@teacher-exam/db"
 import { formatExamTitle, resolveExamSubjectLabel, UpdateExamInputSchema } from "@teacher-exam/shared"
 import type { ExamShareResponse, ExamWithQuestions } from "@teacher-exam/shared"
 import { and, desc, eq, inArray, sql } from "drizzle-orm"
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { buildExamUpdateData, mapDuplicatedQuestionRows } from "../../lib/exams-mutations"
 import { examHasActiveSession, fetchExamWithQuestions, toExam } from "../../lib/exams-query"
 import { getGenerateStreamResponse } from "../../lib/generation-job-service"
@@ -17,14 +17,33 @@ import {
   ApiDiscussionExists,
   ApiExamNotFinal,
   ApiFinalizeNotAllowed,
-  ApiNotFound,
-  ApiValidationError422
+  ApiNotFound
 } from "../errors/http"
 import { runDb } from "../lib/db-effect"
 import { runDiscussionSse } from "../lib/sse-discussion"
+import { decodeOrFail422 } from "../lib/validate-payload"
 import { CurrentUser } from "../middleware/auth"
 import { AiClient } from "../services/ai"
 import { DbClient } from "../services/db"
+
+const requireOwnedExam = (id: string, userId: string) =>
+  Effect.gen(function*() {
+    const db = yield* DbClient
+    const examRows = yield* runDb(
+      db
+        .select()
+        .from(exams)
+        .where(and(eq(exams.id, id), eq(exams.userId, userId)))
+        .limit(1)
+    )
+    const examRow = examRows[0]
+    if (!examRow) {
+      return yield* Effect.fail(
+        new ApiNotFound({ error: "Exam not found", code: "NOT_FOUND" })
+      )
+    }
+    return examRow
+  })
 
 export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers) =>
   handlers
@@ -127,32 +146,9 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
         const { id } = path
         const db = yield* DbClient
 
-        const decode = Schema.decodeUnknownEither(UpdateExamInputSchema)
-        const parsed = decode(payload)
-        if (parsed._tag === "Left") {
-          return yield* Effect.fail(
-            new ApiValidationError422({
-              error: "Validation failed",
-              code: "VALIDATION_ERROR",
-              details: String(parsed.left)
-            })
-          )
-        }
-        const input = parsed.right
+        const input = yield* decodeOrFail422(UpdateExamInputSchema, payload)
 
-        const examRows = yield* runDb(
-          db
-            .select()
-            .from(exams)
-            .where(and(eq(exams.id, id), eq(exams.userId, userId)))
-            .limit(1)
-        )
-
-        if (!examRows[0]) {
-          return yield* Effect.fail(
-            new ApiNotFound({ error: "Exam not found", code: "NOT_FOUND" })
-          )
-        }
+        yield* requireOwnedExam(id, userId)
 
         const updateData: Record<string, unknown> = { updatedAt: new Date(), ...buildExamUpdateData(input) }
 
@@ -190,19 +186,7 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
         const { id } = path
         const db = yield* DbClient
 
-        const examRows = yield* runDb(
-          db
-            .select()
-            .from(exams)
-            .where(and(eq(exams.id, id), eq(exams.userId, userId)))
-            .limit(1)
-        )
-
-        if (!examRows[0]) {
-          return yield* Effect.fail(
-            new ApiNotFound({ error: "Exam not found", code: "NOT_FOUND" })
-          )
-        }
+        yield* requireOwnedExam(id, userId)
 
         yield* runDb(
           db.delete(exams).where(and(eq(exams.id, id), eq(exams.userId, userId)))
@@ -216,20 +200,7 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
         const db = yield* DbClient
         const sql = yield* SqlClient
 
-        const examRows = yield* runDb(
-          db
-            .select()
-            .from(exams)
-            .where(and(eq(exams.id, id), eq(exams.userId, userId)))
-            .limit(1)
-        )
-
-        const examRow = examRows[0]
-        if (!examRow) {
-          return yield* Effect.fail(
-            new ApiNotFound({ error: "Exam not found", code: "NOT_FOUND" })
-          )
-        }
+        const examRow = yield* requireOwnedExam(id, userId)
 
         const sourceQuestions = yield* runDb(
           db.select().from(questions).where(eq(questions.examId, id)).orderBy(questions.number)
@@ -309,20 +280,7 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
         const { id } = path
         const db = yield* DbClient
 
-        const examRows = yield* runDb(
-          db
-            .select()
-            .from(exams)
-            .where(and(eq(exams.id, id), eq(exams.userId, userId)))
-            .limit(1)
-        )
-
-        const examRow = examRows[0]
-        if (!examRow) {
-          return yield* Effect.fail(
-            new ApiNotFound({ error: "Exam not found", code: "NOT_FOUND" })
-          )
-        }
+        const examRow = yield* requireOwnedExam(id, userId)
 
         const slug = examRow.publicShareSlug ?? crypto.randomUUID()
         const publishedAt = examRow.publishedAt ?? new Date()
@@ -352,20 +310,7 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
         const { id } = path
         const db = yield* DbClient
 
-        const examRows = yield* runDb(
-          db
-            .select()
-            .from(exams)
-            .where(and(eq(exams.id, id), eq(exams.userId, userId)))
-            .limit(1)
-        )
-
-        const examRow = examRows[0]
-        if (!examRow) {
-          return yield* Effect.fail(
-            new ApiNotFound({ error: "Exam not found", code: "NOT_FOUND" })
-          )
-        }
+        yield* requireOwnedExam(id, userId)
 
         yield* runDb(
           db
@@ -498,21 +443,7 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
         const aiService = yield* AiClient
         const db = yield* DbClient
 
-        const examRows = yield* runDb(
-          db
-            .select()
-            .from(exams)
-            .where(and(eq(exams.id, id), eq(exams.userId, userId)))
-            .limit(1)
-        )
-
-        if (!examRows[0]) {
-          return yield* Effect.fail(
-            new ApiNotFound({ error: "Exam not found", code: "NOT_FOUND" })
-          )
-        }
-
-        const exam = examRows[0]
+        const exam = yield* requireOwnedExam(id, userId)
 
         if (exam.status !== "final") {
           return yield* Effect.fail(

@@ -198,6 +198,196 @@ function validateTemplateForm(
   return Either.left(errors)
 }
 
+function TemplateTextField({
+  autoComplete,
+  error,
+  errorId,
+  id,
+  label,
+  onChange,
+  placeholder,
+  value
+}: {
+  autoComplete?: string | undefined
+  error?: string | undefined
+  errorId?: string | undefined
+  id: string
+  label: string
+  onChange: (value: string) => void
+  placeholder?: string | undefined
+  value: string
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Input
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        {...(autoComplete === undefined ? {} : { autoComplete })}
+        {...(placeholder === undefined ? {} : { placeholder })}
+        {...(errorId === undefined ? {} : {
+          "aria-invalid": error !== undefined,
+          "aria-describedby": error !== undefined ? errorId : undefined
+        })}
+      />
+      {error === undefined || errorId === undefined ?
+        null :
+        (
+          <p id={errorId} className="text-caption text-danger-600" role="alert">
+            {error}
+          </p>
+        )}
+    </div>
+  )
+}
+
+function TemplateSemesterSelect({
+  id,
+  label,
+  onChange,
+  value
+}: {
+  id: string
+  label: string
+  onChange: (value: Semester) => void
+  value: Semester | ""
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Select
+        value={value}
+        onValueChange={(next) => onChange(next as Semester)}
+      >
+        <SelectTrigger id={id}>
+          <SelectValue placeholder="Pilih semester" />
+        </SelectTrigger>
+        <SelectContent>
+          {SEMESTER_OPTIONS.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  )
+}
+
+function TemplateExamTypeSelect({
+  error,
+  id,
+  label,
+  onChange,
+  value
+}: {
+  error: string | undefined
+  id: string
+  label: string
+  onChange: (value: ClassTemplateForm["defaultExamType"]) => void
+  value: ClassTemplateForm["defaultExamType"]
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Select
+        value={value}
+        onValueChange={(next) => onChange(next as ClassTemplateForm["defaultExamType"])}
+      >
+        <SelectTrigger id={id} aria-invalid={error !== undefined}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {EXAM_TYPE_OPTIONS.map((option) => (
+            <SelectItem key={option.value} value={option.value}>
+              {option.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {error === undefined ? null : <p className="text-caption text-danger-600" role="alert">{error}</p>}
+    </div>
+  )
+}
+
+function TemplateDurationField({
+  id,
+  label,
+  onChange,
+  value
+}: {
+  id: string
+  label: string
+  onChange: (value: string) => void
+  value: string
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Input
+        id={id}
+        type="number"
+        min={1}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="60"
+      />
+    </div>
+  )
+}
+
+function TemplateExamDateField({
+  id,
+  label,
+  onChange,
+  value
+}: {
+  id: string
+  label: string
+  onChange: (value: string) => void
+  value: string
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Input
+        id={id}
+        type="date"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </div>
+  )
+}
+
+function TemplateInstructionsField({
+  className = "space-y-1.5",
+  id,
+  label,
+  onChange,
+  value
+}: {
+  className?: string
+  id: string
+  label: string
+  onChange: (value: string) => void
+  value: string
+}) {
+  return (
+    <div className={className}>
+      <Label htmlFor={id}>{label}</Label>
+      <Textarea
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Kerjakan dengan teliti."
+        rows={3}
+      />
+    </div>
+  )
+}
+
 function KelasPage() {
   return <KelasPageImpl />
 }
@@ -216,6 +406,8 @@ function KelasPageImpl() {
   const [savingTemplate, setSavingTemplate] = useState(false)
   const [pendingDeleteClass, setPendingDeleteClass] = useState<ClassEntity | null>(null)
   const [deletingClass, setDeletingClass] = useState(false)
+  const updateCreate = (patch: Partial<ClassTemplateForm>) => setCreateForm((prev) => ({ ...prev, ...patch }))
+  const updateEdit = (patch: Partial<ClassTemplateForm>) => setEditForm((prev) => ({ ...prev, ...patch }))
 
   useEffect(() => {
     void loadClasses()
@@ -336,165 +528,69 @@ function KelasPageImpl() {
             className="rounded-lg border border-border-default bg-bg-surface p-4 space-y-3"
             noValidate
           >
-            <div className="space-y-1.5">
-              <Label htmlFor="class-name">Nama kelas</Label>
-              <Input
-                id="class-name"
-                value={createForm.name}
-                onChange={(e) => setCreateForm((prev) => ({ ...prev, name: e.target.value }))}
-                placeholder="mis. Kelas 5A"
-                autoComplete="off"
-                aria-invalid={createErrors.name !== undefined}
-                aria-describedby={createErrors.name !== undefined ? "class-name-error" : undefined}
-              />
-              {createErrors.name !== undefined ?
-                (
-                  <p id="class-name-error" className="text-caption text-danger-600" role="alert">
-                    {createErrors.name}
-                  </p>
-                ) :
-                null}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="class-school">Nama Sekolah</Label>
-              <Input
-                id="class-school"
-                value={createForm.schoolName}
-                onChange={(e) => setCreateForm((prev) => ({ ...prev, schoolName: e.target.value }))}
-                placeholder="SD Negeri ..."
-                aria-invalid={createErrors.schoolName !== undefined}
-                aria-describedby={createErrors.schoolName !== undefined
-                  ? "class-school-error"
-                  : undefined}
-              />
-              {createErrors.schoolName !== undefined ?
-                (
-                  <p id="class-school-error" className="text-caption text-danger-600" role="alert">
-                    {createErrors.schoolName}
-                  </p>
-                ) :
-                null}
-            </div>
+            <TemplateTextField
+              id="class-name"
+              label="Nama kelas"
+              value={createForm.name}
+              onChange={(value) => updateCreate({ name: value })}
+              placeholder="mis. Kelas 5A"
+              autoComplete="off"
+              error={createErrors.name}
+              errorId="class-name-error"
+            />
+            <TemplateTextField
+              id="class-school"
+              label="Nama Sekolah"
+              value={createForm.schoolName}
+              onChange={(value) => updateCreate({ schoolName: value })}
+              placeholder="SD Negeri ..."
+              error={createErrors.schoolName}
+              errorId="class-school-error"
+            />
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="class-year">Tahun Pelajaran</Label>
-                <Input
-                  id="class-year"
-                  value={createForm.academicYear}
-                  onChange={(e) => setCreateForm((prev) => ({ ...prev, academicYear: e.target.value }))}
-                  placeholder="2025/2026"
-                  aria-invalid={createErrors.academicYear !== undefined}
-                  aria-describedby={createErrors.academicYear !== undefined
-                    ? "class-year-error"
-                    : undefined}
-                />
-                {createErrors.academicYear !== undefined ?
-                  (
-                    <p id="class-year-error" className="text-caption text-danger-600" role="alert">
-                      {createErrors.academicYear}
-                    </p>
-                  ) :
-                  null}
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="class-semester">Semester</Label>
-                <Select
-                  value={createForm.semester}
-                  onValueChange={(value) =>
-                    setCreateForm((prev) => ({
-                      ...prev,
-                      semester: value as Semester
-                    }))}
-                >
-                  <SelectTrigger id="class-semester">
-                    <SelectValue placeholder="Pilih semester" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SEMESTER_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="class-exam-type">Jenis Ujian</Label>
-              <Select
-                value={createForm.defaultExamType}
-                onValueChange={(value) =>
-                  setCreateForm((prev) => ({
-                    ...prev,
-                    defaultExamType: value as ClassTemplateForm["defaultExamType"]
-                  }))}
-              >
-                <SelectTrigger
-                  id="class-exam-type"
-                  aria-invalid={createErrors.defaultExamType !== undefined}
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {EXAM_TYPE_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {createErrors.defaultExamType !== undefined ?
-                (
-                  <p className="text-caption text-danger-600" role="alert">
-                    {createErrors.defaultExamType}
-                  </p>
-                ) :
-                null}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="class-duration">Durasi default (menit)</Label>
-                <Input
-                  id="class-duration"
-                  type="number"
-                  min={1}
-                  value={createForm.defaultDurationMinutes}
-                  onChange={(e) =>
-                    setCreateForm((prev) => ({
-                      ...prev,
-                      defaultDurationMinutes: e.target.value
-                    }))}
-                  placeholder="60"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="class-exam-date">Tanggal ujian default</Label>
-                <Input
-                  id="class-exam-date"
-                  type="date"
-                  value={createForm.defaultExamDate}
-                  onChange={(e) =>
-                    setCreateForm((prev) => ({
-                      ...prev,
-                      defaultExamDate: e.target.value
-                    }))}
-                />
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="class-instructions">Petunjuk default</Label>
-              <Textarea
-                id="class-instructions"
-                value={createForm.defaultInstructions}
-                onChange={(e) =>
-                  setCreateForm((prev) => ({
-                    ...prev,
-                    defaultInstructions: e.target.value
-                  }))}
-                placeholder="Kerjakan dengan teliti."
-                rows={3}
+              <TemplateTextField
+                id="class-year"
+                label="Tahun Pelajaran"
+                value={createForm.academicYear}
+                onChange={(value) => updateCreate({ academicYear: value })}
+                placeholder="2025/2026"
+                error={createErrors.academicYear}
+                errorId="class-year-error"
+              />
+              <TemplateSemesterSelect
+                id="class-semester"
+                label="Semester"
+                value={createForm.semester}
+                onChange={(value) => updateCreate({ semester: value })}
               />
             </div>
+            <TemplateExamTypeSelect
+              id="class-exam-type"
+              label="Jenis Ujian"
+              value={createForm.defaultExamType}
+              onChange={(value) => updateCreate({ defaultExamType: value })}
+              error={createErrors.defaultExamType}
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <TemplateDurationField
+                id="class-duration"
+                label="Durasi default (menit)"
+                value={createForm.defaultDurationMinutes}
+                onChange={(value) => updateCreate({ defaultDurationMinutes: value })}
+              />
+              <TemplateExamDateField
+                id="class-exam-date"
+                label="Tanggal ujian default"
+                value={createForm.defaultExamDate}
+                onChange={(value) => updateCreate({ defaultExamDate: value })}
+              />
+            </div>
+            <TemplateInstructionsField
+              id="class-instructions"
+              label="Petunjuk default"
+              value={createForm.defaultInstructions}
+              onChange={(value) => updateCreate({ defaultInstructions: value })}
+            />
             <Button type="submit" size="sm" className="w-full">
               <Plus size={14} />
               Tambah kelas
@@ -598,172 +694,63 @@ function KelasPageImpl() {
                     ) :
                     null}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="edit-class-name">Nama kelas template</Label>
-                      <Input
-                        id="edit-class-name"
-                        value={editForm.name}
-                        onChange={(e) => setEditForm((prev) => ({ ...prev, name: e.target.value }))}
-                        aria-invalid={editErrors.name !== undefined}
-                        aria-describedby={editErrors.name !== undefined
-                          ? "edit-class-name-error"
-                          : undefined}
-                      />
-                      {editErrors.name !== undefined ?
-                        (
-                          <p
-                            id="edit-class-name-error"
-                            className="text-caption text-danger-600"
-                            role="alert"
-                          >
-                            {editErrors.name}
-                          </p>
-                        ) :
-                        null}
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="edit-school-name">Nama sekolah template</Label>
-                      <Input
-                        id="edit-school-name"
-                        value={editForm.schoolName}
-                        onChange={(e) => setEditForm((prev) => ({ ...prev, schoolName: e.target.value }))}
-                        aria-invalid={editErrors.schoolName !== undefined}
-                        aria-describedby={editErrors.schoolName !== undefined
-                          ? "edit-school-name-error"
-                          : undefined}
-                      />
-                      {editErrors.schoolName !== undefined ?
-                        (
-                          <p
-                            id="edit-school-name-error"
-                            className="text-caption text-danger-600"
-                            role="alert"
-                          >
-                            {editErrors.schoolName}
-                          </p>
-                        ) :
-                        null}
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="edit-academic-year">Tahun pelajaran default</Label>
-                      <Input
-                        id="edit-academic-year"
-                        value={editForm.academicYear}
-                        onChange={(e) => setEditForm((prev) => ({ ...prev, academicYear: e.target.value }))}
-                        placeholder="2025/2026"
-                        aria-invalid={editErrors.academicYear !== undefined}
-                        aria-describedby={editErrors.academicYear !== undefined
-                          ? "edit-academic-year-error"
-                          : undefined}
-                      />
-                      {editErrors.academicYear !== undefined ?
-                        (
-                          <p
-                            id="edit-academic-year-error"
-                            className="text-caption text-danger-600"
-                            role="alert"
-                          >
-                            {editErrors.academicYear}
-                          </p>
-                        ) :
-                        null}
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="edit-semester">Semester template</Label>
-                      <Select
-                        value={editForm.semester}
-                        onValueChange={(value) =>
-                          setEditForm((prev) => ({
-                            ...prev,
-                            semester: value as Semester
-                          }))}
-                      >
-                        <SelectTrigger id="edit-semester">
-                          <SelectValue placeholder="Pilih semester" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {SEMESTER_OPTIONS.map((option) => (
-                            <SelectItem key={option.value} value={option.value}>
-                              {option.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="edit-exam-type">Jenis ujian template</Label>
-                      <Select
-                        value={editForm.defaultExamType}
-                        onValueChange={(value) =>
-                          setEditForm((prev) => ({
-                            ...prev,
-                            defaultExamType: value as ClassTemplateForm["defaultExamType"]
-                          }))}
-                      >
-                        <SelectTrigger
-                          id="edit-exam-type"
-                          aria-invalid={editErrors.defaultExamType !== undefined}
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {EXAM_TYPE_OPTIONS.map((option) => (
-                            <SelectItem key={option.value} value={option.value}>
-                              {option.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {editErrors.defaultExamType !== undefined ?
-                        (
-                          <p className="text-caption text-danger-600" role="alert">
-                            {editErrors.defaultExamType}
-                          </p>
-                        ) :
-                        null}
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="edit-duration">Durasi default template</Label>
-                      <Input
-                        id="edit-duration"
-                        type="number"
-                        min={1}
-                        value={editForm.defaultDurationMinutes}
-                        onChange={(e) =>
-                          setEditForm((prev) => ({
-                            ...prev,
-                            defaultDurationMinutes: e.target.value
-                          }))}
-                        placeholder="60"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="edit-exam-date">Tanggal ujian default</Label>
-                      <Input
-                        id="edit-exam-date"
-                        type="date"
-                        value={editForm.defaultExamDate}
-                        onChange={(e) =>
-                          setEditForm((prev) => ({
-                            ...prev,
-                            defaultExamDate: e.target.value
-                          }))}
-                      />
-                    </div>
-                    <div className="space-y-1.5 md:col-span-2">
-                      <Label htmlFor="edit-instructions">Petunjuk default template</Label>
-                      <Textarea
-                        id="edit-instructions"
-                        value={editForm.defaultInstructions}
-                        onChange={(e) =>
-                          setEditForm((prev) => ({
-                            ...prev,
-                            defaultInstructions: e.target.value
-                          }))}
-                        placeholder="Kerjakan dengan teliti."
-                        rows={3}
-                      />
-                    </div>
+                    <TemplateTextField
+                      id="edit-class-name"
+                      label="Nama kelas template"
+                      value={editForm.name}
+                      onChange={(value) => updateEdit({ name: value })}
+                      error={editErrors.name}
+                      errorId="edit-class-name-error"
+                    />
+                    <TemplateTextField
+                      id="edit-school-name"
+                      label="Nama sekolah template"
+                      value={editForm.schoolName}
+                      onChange={(value) => updateEdit({ schoolName: value })}
+                      error={editErrors.schoolName}
+                      errorId="edit-school-name-error"
+                    />
+                    <TemplateTextField
+                      id="edit-academic-year"
+                      label="Tahun pelajaran default"
+                      value={editForm.academicYear}
+                      onChange={(value) => updateEdit({ academicYear: value })}
+                      placeholder="2025/2026"
+                      error={editErrors.academicYear}
+                      errorId="edit-academic-year-error"
+                    />
+                    <TemplateSemesterSelect
+                      id="edit-semester"
+                      label="Semester template"
+                      value={editForm.semester}
+                      onChange={(value) => updateEdit({ semester: value })}
+                    />
+                    <TemplateExamTypeSelect
+                      id="edit-exam-type"
+                      label="Jenis ujian template"
+                      value={editForm.defaultExamType}
+                      onChange={(value) => updateEdit({ defaultExamType: value })}
+                      error={editErrors.defaultExamType}
+                    />
+                    <TemplateDurationField
+                      id="edit-duration"
+                      label="Durasi default template"
+                      value={editForm.defaultDurationMinutes}
+                      onChange={(value) => updateEdit({ defaultDurationMinutes: value })}
+                    />
+                    <TemplateExamDateField
+                      id="edit-exam-date"
+                      label="Tanggal ujian default"
+                      value={editForm.defaultExamDate}
+                      onChange={(value) => updateEdit({ defaultExamDate: value })}
+                    />
+                    <TemplateInstructionsField
+                      className="space-y-1.5 md:col-span-2"
+                      id="edit-instructions"
+                      label="Petunjuk default template"
+                      value={editForm.defaultInstructions}
+                      onChange={(value) => updateEdit({ defaultInstructions: value })}
+                    />
                   </div>
                 </div>
 

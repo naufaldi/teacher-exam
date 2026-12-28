@@ -9,6 +9,7 @@ import type {
 } from "@teacher-exam/shared"
 import { eq, inArray } from "drizzle-orm"
 import { Context, Data, Effect, Layer, Match } from "effect"
+import { ExamNotFoundError } from "../../errors"
 import { toExam } from "../../lib/exams-query"
 import { rowToQuestion } from "../../lib/question-mapper"
 import type { ApiDatabaseError } from "../errors/http"
@@ -22,10 +23,6 @@ export class ResultNotFoundError extends Data.TaggedError("ResultNotFoundError")
 
 export class SessionNotFoundError extends Data.TaggedError("SessionNotFoundError")<{
   sessionId: string
-}> {}
-
-export class ExamNotFoundError extends Data.TaggedError("ExamNotFoundError")<{
-  examId: string
 }> {}
 
 export class GradingSaveError extends Data.TaggedError("GradingSaveError")<{
@@ -238,6 +235,26 @@ export const GradingServiceLive = Layer.effect(
         return { id: row.id, title: exam.title }
       })
 
+    const fetchResultForUser = (resultId: string, userId: string) =>
+      Effect.gen(function*() {
+        const resultRows = yield* runDb(
+          db.select().from(sessionResults).where(eq(sessionResults.id, resultId)).limit(1)
+        )
+        const resultRow = resultRows[0]
+        if (!resultRow) {
+          return yield* Effect.fail(new ResultNotFoundError({ resultId }))
+        }
+        const sessionRows = yield* runDb(
+          db.select().from(examSessions).where(eq(examSessions.id, resultRow.sessionId)).limit(1)
+        )
+        const session = sessionRows[0]
+        if (!session) {
+          return yield* Effect.fail(new ExamNotFoundError({ examId: resultRow.examId }))
+        }
+        yield* fetchOwnedExam(session.examId, userId)
+        return resultRow
+      })
+
     const gradeSession: GradingServiceApi["gradeSession"] = (userId, sessionId) =>
       Effect.gen(function*() {
         const session = yield* fetchSession(sessionId)
@@ -358,41 +375,13 @@ export const GradingServiceLive = Layer.effect(
 
     const getResult: GradingServiceApi["getResult"] = (userId, resultId) =>
       Effect.gen(function*() {
-        const resultRows = yield* runDb(
-          db.select().from(sessionResults).where(eq(sessionResults.id, resultId)).limit(1)
-        )
-        const resultRow = resultRows[0]
-        if (!resultRow) {
-          return yield* Effect.fail(new ResultNotFoundError({ resultId }))
-        }
-        const sessionRows = yield* runDb(
-          db.select().from(examSessions).where(eq(examSessions.id, resultRow.sessionId)).limit(1)
-        )
-        const session = sessionRows[0]
-        if (!session) {
-          return yield* Effect.fail(new ExamNotFoundError({ examId: resultRow.examId }))
-        }
-        yield* fetchOwnedExam(session.examId, userId)
+        const resultRow = yield* fetchResultForUser(resultId, userId)
         return toSessionResult(resultRow)
       }).pipe(Effect.provideService(DbClient, db))
 
     const gradeResult: GradingServiceApi["gradeResult"] = (userId, resultId, input) =>
       Effect.gen(function*() {
-        const resultRows = yield* runDb(
-          db.select().from(sessionResults).where(eq(sessionResults.id, resultId)).limit(1)
-        )
-        const resultRow = resultRows[0]
-        if (!resultRow) {
-          return yield* Effect.fail(new ResultNotFoundError({ resultId }))
-        }
-        const sessionRows = yield* runDb(
-          db.select().from(examSessions).where(eq(examSessions.id, resultRow.sessionId)).limit(1)
-        )
-        const session = sessionRows[0]
-        if (!session) {
-          return yield* Effect.fail(new ExamNotFoundError({ examId: resultRow.examId }))
-        }
-        yield* fetchOwnedExam(session.examId, userId)
+        yield* fetchResultForUser(resultId, userId)
         const now = new Date()
         yield* runDb(
           db

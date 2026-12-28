@@ -1,7 +1,7 @@
 import type { ExamSubject } from "@teacher-exam/shared"
-import { ArrowUpDown, Search, X } from "lucide-react"
+import { ArrowUpDown } from "lucide-react"
 import { SUBJECT_OPTIONS } from "../../lib/subjects"
-import { FILTER_SEARCH_CLASS, SELECT_CHEVRON, SELECT_CLASS } from "../shared/filter-select-styles.js"
+import { FilterSearchInput, FilterSegmentedTabs, FilterSelect, FilterToolbar } from "../shared/filter-toolbar.js"
 
 export type StatusFilter = "all" | "final" | "draft"
 export type SubjectFilter = "all" | ExamSubject
@@ -81,130 +81,58 @@ function HistoryToolbar({
   totalCount
 }: HistoryToolbarProps) {
   return (
-    <div className="rounded-md border border-border-default bg-bg-surface">
-      <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-border-default">
-        <div className="inline-flex items-center rounded-pill border border-border-default bg-kertas-50 p-1">
-          {STATUS_TABS.map((tab) => {
-            const active = status === tab.id
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => onStatusChange(tab.id)}
-                className={[
-                  "h-7 px-3 rounded-pill text-body-sm font-medium transition-colors duration-[120ms]",
-                  active
-                    ? "bg-bg-surface text-primary-700 shadow-xs border border-border-default"
-                    : "text-text-tertiary hover:text-text-primary"
-                ].join(" ")}
-                aria-pressed={active}
-              >
-                {tab.label}
-              </button>
-            )
-          })}
-        </div>
+    <FilterToolbar
+      isFiltered={isFiltered}
+      itemLabel="lembar"
+      matchCount={matchCount}
+      onReset={onReset}
+      totalCount={totalCount}
+    >
+      <FilterSegmentedTabs options={STATUS_TABS} value={status} onChange={onStatusChange} />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={subject}
-            onChange={(e) => onSubjectChange(e.target.value as SubjectFilter)}
-            className={SELECT_CLASS}
-            style={{ backgroundImage: SELECT_CHEVRON }}
-            aria-label="Filter mata pelajaran"
-          >
-            {SUBJECT_FILTER_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={grade}
-            onChange={(e) => onGradeChange(e.target.value as GradeFilter)}
-            className={SELECT_CLASS}
-            style={{ backgroundImage: SELECT_CHEVRON }}
-            aria-label="Filter kelas"
-          >
-            {GRADE_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={period}
-            onChange={(e) => onPeriodChange(e.target.value as PeriodFilter)}
-            className={SELECT_CLASS}
-            style={{ backgroundImage: SELECT_CHEVRON }}
-            aria-label="Filter periode"
-          >
-            {PERIOD_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="ml-auto flex items-center gap-2">
-          <div className="relative">
-            <Search
-              size={14}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary pointer-events-none"
-            />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => onQueryChange(e.target.value)}
-              placeholder="Cari judul atau topik…"
-              className={FILTER_SEARCH_CLASS}
-            />
-          </div>
-
-          <div className="relative">
-            <ArrowUpDown
-              size={14}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary pointer-events-none"
-            />
-            <select
-              value={sort}
-              onChange={(e) => onSortChange(e.target.value as SortOrder)}
-              className={`${SELECT_CLASS} pl-8`}
-              style={{ backgroundImage: SELECT_CHEVRON }}
-              aria-label="Urutkan"
-            >
-              {SORT_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <FilterSelect
+          value={subject}
+          onChange={onSubjectChange}
+          options={SUBJECT_FILTER_OPTIONS}
+          ariaLabel="Filter mata pelajaran"
+        />
+        <FilterSelect
+          value={grade}
+          onChange={onGradeChange}
+          options={GRADE_OPTIONS}
+          ariaLabel="Filter kelas"
+        />
+        <FilterSelect
+          value={period}
+          onChange={onPeriodChange}
+          options={PERIOD_OPTIONS}
+          ariaLabel="Filter periode"
+        />
       </div>
 
-      <div className="flex items-center justify-between px-4 py-2 bg-kertas-50">
-        <span className="text-body-sm text-text-tertiary">
-          Menampilkan <span className="text-text-primary font-semibold tabular-nums">{matchCount}</span> dari{" "}
-          <span className="tabular-nums">{totalCount}</span> lembar
-        </span>
-        {isFiltered ?
-          (
-            <button
-              type="button"
-              onClick={onReset}
-              className="inline-flex items-center gap-1.5 text-body-sm font-medium text-text-secondary hover:text-text-primary transition-colors duration-[120ms]"
-            >
-              <X size={13} />
-              Reset filter
-            </button>
-          ) :
-          null}
+      <div className="ml-auto flex items-center gap-2">
+        <FilterSearchInput
+          value={query}
+          onChange={onQueryChange}
+          placeholder="Cari judul atau topik…"
+        />
+
+        <div className="relative">
+          <ArrowUpDown
+            size={14}
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-text-tertiary pointer-events-none"
+          />
+          <FilterSelect
+            value={sort}
+            onChange={onSortChange}
+            options={SORT_OPTIONS}
+            ariaLabel="Urutkan"
+            className="pl-8"
+          />
+        </div>
       </div>
-    </div>
+    </FilterToolbar>
   )
 }
 

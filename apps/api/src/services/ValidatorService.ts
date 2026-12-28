@@ -113,24 +113,3 @@ export function validateQuestionBatch(
     })
   })
 }
-
-export function validateSingleQuestion(
-  params: Omit<ValidateBatchParams, "questions"> & { question: Question }
-): Effect.Effect<QuestionValidationUpdate> {
-  return Effect.gen(function*() {
-    const updates = yield* validateQuestionBatch({
-      ...params,
-      questions: [params.question]
-    })
-    const update = updates[0]
-    if (!update) {
-      const fallback = validationFailureFallback("empty validation result")
-      return {
-        id: params.question.id,
-        validationStatus: fallback.validationStatus,
-        validationReason: fallback.validationReason
-      }
-    }
-    return update
-  })
-}
