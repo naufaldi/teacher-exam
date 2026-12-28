@@ -29,6 +29,7 @@ import { EXAM_SUBJECT_ENUM_MIGRATE_MESSAGE, isExamSubjectEnumMismatch } from "./
 import { EXAM_TYPE_PROFILE, resolveComposition } from "./exam-type-profile"
 import { fetchExamWithQuestions } from "./exams-query"
 import { createGenerationJob, type GenerationLease, ownsGenerationJob } from "./generation-job-service"
+import { trackDirectGeneration, trackQueuedGenerationRequest } from "./generation-outcomes"
 import { type LatexValidationResult, validateGeneratedQuestionLatex } from "./latex-validator"
 import { normalizeGeneratedQuestionLatexFields } from "./normalize-matematika-latex.js"
 import { type ParsedItemFailure, parseGeneratedQuestions } from "./parse-generated-questions"
@@ -225,9 +226,9 @@ export function generateExam(
   DbClient | SqlClient | CurriculumService | ObjectStorage
 > {
   if (input.asyncJob === true) {
-    return startAsyncGenerateExam(userId, input)
+    return trackQueuedGenerationRequest(input, startAsyncGenerateExam(userId, input))
   }
-  return executeGenerateExam(userId, input, aiService)
+  return trackDirectGeneration(input, executeGenerateExam(userId, input, aiService))
 }
 
 function startAsyncGenerateExam(

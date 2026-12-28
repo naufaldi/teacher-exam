@@ -6,6 +6,7 @@ import type { ApiDatabaseError } from "../api/errors/http"
 import { runDb } from "../api/lib/db-effect"
 import { DbClient } from "../api/services/db"
 import { fetchExamWithQuestions } from "../lib/exams-query"
+import { recordQueuedGenerationRequeued, recordQueuedGenerationTimedOut } from "./generation-outcomes"
 
 export const DEFAULT_STALE_RUNNING_JOB_MS = 30 * 60 * 1000
 
@@ -138,6 +139,7 @@ export function reclaimStaleRunningJobs(
       const reclaimCount = readReclaimCount(inputJson)
       if (reclaimCount >= 1) {
         yield* failGenerationJob(lease, "Worker timeout after retry", job.questionsDone)
+        yield* recordQueuedGenerationTimedOut(job.id, job.startedAt)
       } else {
         yield* runDb(
           db
@@ -149,6 +151,7 @@ export function reclaimStaleRunningJobs(
             })
             .where(ownsGenerationJob(lease))
         )
+        yield* recordQueuedGenerationRequeued(job.id)
       }
       reclaimed += 1
     }

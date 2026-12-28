@@ -12,9 +12,15 @@ import { executeGenerateExam, type GenerateExamResult } from "../lib/ai-generate
 import {
   DEFAULT_STALE_RUNNING_JOB_MS,
   failGenerationJob,
+  type GenerationLease,
   listQueuedGenerationJobs,
   reclaimStaleRunningJobs
 } from "../lib/generation-job-service"
+import {
+  pruneGenerationOutcomes,
+  recordQueuedGenerationFinished,
+  recordQueuedGenerationStarted
+} from "../lib/generation-outcomes"
 import type { AiService } from "../services/AiService"
 
 type StoredJobInput = GenerateExamInput & { userId?: string }
@@ -41,6 +47,24 @@ export function runGenerationJobById(
     const job = jobRows[0]
     if (!job) return null
     const stored = job.inputJson as StoredJobInput | null | undefined
+    yield* recordQueuedGenerationStarted(job, stored ?? undefined, lease.startedAt)
+    const exit = yield* Effect.exit(runClaimedGenerationJob(lease, examId, stored, aiService))
+    yield* recordQueuedGenerationFinished(jobId, lease.startedAt, exit)
+    return yield* exit
+  })
+}
+
+function runClaimedGenerationJob(
+  lease: GenerationLease,
+  examId: string,
+  stored: StoredJobInput | null | undefined,
+  aiService: AiService
+): Effect.Effect<
+  GenerateExamResult,
+  ApiDatabaseError,
+  DbClient | SqlClient | CurriculumService | ObjectStorage
+> {
+  return Effect.gen(function*() {
     if (!stored?.userId) {
       yield* failGenerationJob(lease, "Job input missing", 0)
       return { _tag: "database_error", message: "Job input missing" } as const
@@ -81,6 +105,7 @@ export function processQueuedGenerationJobs(
   limit = 2
 ): Effect.Effect<number, ApiDatabaseError, DbClient | SqlClient | CurriculumService | ObjectStorage> {
   return Effect.gen(function*() {
+    yield* pruneGenerationOutcomes()
     yield* reclaimStaleRunningJobs(DEFAULT_STALE_RUNNING_JOB_MS)
     const queued = yield* listQueuedGenerationJobs(limit)
     let processed = 0

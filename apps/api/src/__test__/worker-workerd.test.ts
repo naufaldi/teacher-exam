@@ -1,28 +1,10 @@
-import { hashPassword } from "better-auth/crypto"
 import type { Miniflare } from "miniflare"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
-import { dryRunWorker, migrationStatements, startWorker, workerVars } from "./fixtures/workerd"
+import { dryRunWorker, seedDevGuru, startWorker, workerVars } from "./fixtures/workerd"
 
 const origin = "http://localhost:8787"
-
-async function seedDevGuru(mf: Miniflare): Promise<void> {
-  const db = await mf.getD1Database("DB")
-  for (const statement of migrationStatements()) {
-    await db.prepare(statement).run()
-  }
-  const now = Date.now()
-  const password = await hashPassword(workerVars["DEV_AUTH_PASSWORD"]!)
-  await db.batch([
-    db.prepare(
-      "INSERT INTO user (id, name, email, email_verified, username, profile_completed, created_at, updated_at) VALUES (?, ?, ?, 1, ?, 1, ?, ?)"
-    ).bind("user-workerd", "Guru Workerd", workerVars["DEV_AUTH_EMAIL"], "guru.workerd", now, now),
-    db.prepare(
-      "INSERT INTO account (id, account_id, provider_id, user_id, password, created_at, updated_at) VALUES (?, ?, 'credential', ?, ?, ?, ?)"
-    ).bind("account-workerd", "user-workerd", "user-workerd", password, now, now)
-  ])
-}
 
 async function devLoginCookie(mf: Miniflare): Promise<string> {
   const login = await mf.dispatchFetch(`${origin}/api/dev/login`, { method: "POST", headers: { origin } })
