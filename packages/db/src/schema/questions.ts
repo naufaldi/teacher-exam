@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
 import { createdAtMs, idText, jsonText } from "./columns"
 import { answerEnum, questionStatusEnum } from "./enums"
 import { exams } from "./exams"
@@ -22,4 +22,4 @@ export const questions = sqliteTable("questions", {
   validationStatus: text("validation_status"),
   validationReason: text("validation_reason"),
   createdAt: createdAtMs()
-})
+}, (t) => [index("questions_exam_id_number_idx").on(t.examId, t.number)])

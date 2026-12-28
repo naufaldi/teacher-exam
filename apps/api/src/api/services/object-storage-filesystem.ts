@@ -41,6 +41,16 @@ export const FilesystemObjectStorageLive = Layer.effect(
         return bytes
       })
 
+    const requireObject = (key: string) =>
+      Effect.gen(function*() {
+        const exists = yield* fs.exists(join(root, key)).pipe(
+          Effect.mapError((err) => new ObjectStorageError({ message: "Failed to check upload file", cause: err }))
+        )
+        if (!exists) {
+          return yield* Effect.fail(new ObjectStorageError({ message: `Object not found: ${key}` }))
+        }
+      })
+
     const deleteObject = (key: string) =>
       Effect.gen(function*() {
         const fullPath = join(root, key)
@@ -53,6 +63,6 @@ export const FilesystemObjectStorageLive = Layer.effect(
         )
       })
 
-    return { putObject, getObject, deleteObject } satisfies ObjectStorageService
+    return { putObject, getObject, requireObject, deleteObject } satisfies ObjectStorageService
   })
 )

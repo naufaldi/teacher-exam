@@ -1,32 +1,60 @@
 import { NodeContext } from "@effect/platform-node"
+import type { SqlClient } from "@effect/sql/SqlClient"
 import { Effect, Layer } from "effect"
 import { getSharedDatabaseLayer } from "../api/services/bootstrap-db"
-import { CurriculumServiceLive } from "../api/services/curriculum-service"
+import { type CurriculumService, CurriculumServiceLive } from "../api/services/curriculum-service"
+import type { DbClient } from "../api/services/db"
+import type { ObjectStorage } from "../api/services/object-storage"
 import { ObjectStorageLive } from "../api/services/object-storage-live"
 import { processQueuedGenerationJobs } from "../jobs/generation-worker"
 import { processQueuedIngestJobs } from "../jobs/ingest-worker"
-import { createDefaultAiService } from "../services/AiService"
+import { type AiService, createDefaultAiService } from "../services/AiService"
 
 const WORKER_INTERVAL_MS = 2000
+const MAX_GENERATION_TICKS = 4
+const MAX_INGEST_TICKS = 1
 
-export function startBackgroundWorkers(): () => void {
-  const aiService = createDefaultAiService()
-  const layer = Layer.mergeAll(
+type WorkerServices = DbClient | SqlClient | CurriculumService | ObjectStorage
+
+export interface BackgroundWorkerOptions {
+  readonly layer?: Layer.Layer<WorkerServices>
+  readonly aiService?: AiService
+  readonly intervalMs?: number
+}
+
+function boundedTick(limit: number, run: () => Promise<unknown>): () => void {
+  let active = 0
+  return () => {
+    if (active >= limit) return
+    active += 1
+    void run().finally(() => {
+      active -= 1
+    })
+  }
+}
+
+export function startBackgroundWorkers(options: BackgroundWorkerOptions = {}): () => void {
+  const aiService = options.aiService ?? createDefaultAiService()
+  const layer = options.layer ?? Layer.mergeAll(
     getSharedDatabaseLayer(),
     CurriculumServiceLive,
     ObjectStorageLive
   ).pipe(Layer.provide(NodeContext.layer))
 
+  const ingestTick = boundedTick(
+    MAX_INGEST_TICKS,
+    () => Effect.runPromise(processQueuedIngestJobs(3).pipe(Effect.provide(layer), Effect.ignore))
+  )
+  const generationTick = boundedTick(
+    MAX_GENERATION_TICKS,
+    () => Effect.runPromise(processQueuedGenerationJobs(aiService, 2).pipe(Effect.provide(layer), Effect.ignore))
+  )
   const tick = () => {
-    void Effect.runPromise(
-      processQueuedIngestJobs(3).pipe(Effect.provide(layer), Effect.ignore)
-    )
-    void Effect.runPromise(
-      processQueuedGenerationJobs(aiService, 2).pipe(Effect.provide(layer), Effect.ignore)
-    )
+    ingestTick()
+    generationTick()
   }
 
   tick()
-  const handle = setInterval(tick, WORKER_INTERVAL_MS)
+  const handle = setInterval(tick, options.intervalMs ?? WORKER_INTERVAL_MS)
   return () => clearInterval(handle)
 }

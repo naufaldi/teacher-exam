@@ -63,7 +63,12 @@ function fixture(filename = ":memory:") {
       listBabTopics: () => Effect.succeed([]),
       resetCache: () => Effect.void
     }),
-    Layer.succeed(ObjectStorage, { getObject, putObject: () => Effect.void, deleteObject: () => Effect.void })
+    Layer.succeed(ObjectStorage, {
+      getObject,
+      requireObject: () => Effect.void,
+      putObject: () => Effect.void,
+      deleteObject: () => Effect.void
+    })
   )
   return { store, binds, layer, getObject }
 }

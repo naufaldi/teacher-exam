@@ -31,7 +31,8 @@ vi.mock("../../../lib/pdf-upload-service.js", () => ({
       bytes: Buffer.from("fake-pdf"),
       filename: "worksheet.pdf"
     })
-  )
+  ),
+  verifyReadyPdfUpload: vi.fn(() => Effect.void)
 }))
 
 vi.mock("../../../lib/retrieval/retrieval-service.js", () => ({

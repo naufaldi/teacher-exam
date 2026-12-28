@@ -111,6 +111,7 @@ function buildObjectStorageLayer() {
   return Layer.succeed(ObjectStorage, {
     putObject: () => Effect.void,
     getObject: () => Effect.succeed(pdfBytes),
+    requireObject: () => Effect.void,
     deleteObject: () => Effect.void
   })
 }
@@ -123,9 +124,9 @@ function mockPdfGuruDbSelects(opts: {
   let selectCount = 0
   ;(db.select as Mock).mockImplementation(() => {
     selectCount++
-    if (selectCount <= 3) return makeChain([...opts.chunkRows])
-    if (selectCount === 4) return makeChain([readyUploadRow])
-    if (selectCount === 5) return makeChain([opts.examRow])
+    if (selectCount === 1) return makeChain([...opts.chunkRows])
+    if (selectCount === 2) return makeChain([readyUploadRow])
+    if (selectCount === 3) return makeChain([opts.examRow])
     return makeChain([...opts.questionRows])
   })
 }
