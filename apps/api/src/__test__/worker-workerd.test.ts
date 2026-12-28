@@ -1,6 +1,7 @@
 import type { Miniflare } from "miniflare"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { PDFDocument } from "pdf-lib"
 import { afterAll, beforeAll, describe, expect, test } from "vitest"
 import { dryRunWorker, seedDevGuru, startWorker, workerVars } from "./fixtures/workerd"
 
@@ -22,6 +23,47 @@ async function postPdf(mf: Miniflare, cookie: string): Promise<Response> {
     headers: { cookie, origin, "content-type": encoded.headers.get("content-type")! },
     body: await encoded.arrayBuffer()
   })
+}
+
+const MAX_PDF_BYTES = 10 * 1024 * 1024
+const tooLargeBody = { error: "Ukuran PDF maksimal 10 MB." }
+
+async function pdfOfExactSize(size: number): Promise<Uint8Array> {
+  let padding = size
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const doc = await PDFDocument.create()
+    doc.addPage()
+    doc.context.register(doc.context.stream(new Uint8Array(padding)))
+    const bytes = await doc.save({ useObjectStreams: false })
+    if (bytes.length === size) return bytes
+    padding += size - bytes.length
+  }
+  throw new Error(`could not build a PDF of exactly ${size} bytes`)
+}
+
+async function multipart(bytes: Uint8Array, name = "materi.pdf"): Promise<{ contentType: string; body: Uint8Array }> {
+  const form = new FormData()
+  form.append("file", new File([bytes], name, { type: "application/pdf" }))
+  const encoded = new Response(form)
+  return { contentType: encoded.headers.get("content-type")!, body: new Uint8Array(await encoded.arrayBuffer()) }
+}
+
+function neverEndingAfter(prefix: Uint8Array, filler: number): ReadableStream<Uint8Array> {
+  let sent = false
+  return new ReadableStream({
+    pull(controller) {
+      if (sent) return new Promise(() => undefined)
+      sent = true
+      controller.enqueue(prefix)
+      controller.enqueue(new Uint8Array(filler))
+      return undefined
+    }
+  })
+}
+
+async function storedPdfKeys(mf: Miniflare): Promise<Array<string>> {
+  const listed = await (await mf.getR2Bucket("FILES")).list({ prefix: "documents/user-workerd/" })
+  return listed.objects.map((object) => object.key)
 }
 
 describe("Worker bundle in workerd", () => {
@@ -88,6 +130,93 @@ describe("Worker bundle in workerd", () => {
     const list = await mf.dispatchFetch(`${origin}/api/pdf-uploads`, { headers: { cookie, origin } })
     expect(list.status).toBe(200)
     expect(JSON.stringify(await list.json())).toContain(created.id)
+  })
+
+  test("accepts a PDF of exactly 10 MB and stores every byte", async () => {
+    const cookie = await devLoginCookie(mf)
+    const pdf = await pdfOfExactSize(MAX_PDF_BYTES)
+    const { body, contentType } = await multipart(pdf, "batas.pdf")
+    const upload = await mf.dispatchFetch(`${origin}/api/pdf-uploads`, {
+      method: "POST",
+      headers: { cookie, origin, "content-type": contentType },
+      body
+    })
+    expect(upload.status).toBe(201)
+    const created = await upload.json() as { id: string }
+    const stored = await (await mf.getR2Bucket("FILES")).get(`documents/user-workerd/${created.id}/original.pdf`)
+    expect(stored!.size).toBe(MAX_PDF_BYTES)
+    expect(Buffer.from(await stored!.arrayBuffer()).equals(Buffer.from(pdf))).toBe(true)
+  }, 60_000)
+
+  test("rejects a PDF one byte over 10 MB without storing it", async () => {
+    const cookie = await devLoginCookie(mf)
+    const before = await storedPdfKeys(mf)
+    const { body, contentType } = await multipart(await pdfOfExactSize(MAX_PDF_BYTES + 1))
+    const upload = await mf.dispatchFetch(`${origin}/api/pdf-uploads`, {
+      method: "POST",
+      headers: { cookie, origin, "content-type": contentType },
+      body
+    })
+    expect(upload.status).toBe(413)
+    expect(await upload.json()).toEqual(tooLargeBody)
+    expect(await storedPdfKeys(mf)).toEqual(before)
+  }, 60_000)
+
+  test("rejects an oversized upload without a Content-Length once it passes the limit", async () => {
+    const cookie = await devLoginCookie(mf)
+    const before = await storedPdfKeys(mf)
+    const { body, contentType } = await multipart(new Uint8Array(0))
+    const head = body.subarray(0, Buffer.from(body).indexOf("\r\n\r\n") + 4)
+    const upload = await mf.dispatchFetch(`${origin}/api/pdf-uploads`, {
+      method: "POST",
+      headers: { cookie, origin, "content-type": contentType },
+      body: neverEndingAfter(head, MAX_PDF_BYTES + 128 * 1024),
+      duplex: "half"
+    })
+    expect(upload.status).toBe(413)
+    expect(await upload.json()).toEqual(tooLargeBody)
+    expect(await storedPdfKeys(mf)).toEqual(before)
+  }, 20_000)
+
+  test("rejects an upload whose Content-Length is over the limit before reading the body", async () => {
+    const cookie = await devLoginCookie(mf)
+    const { contentType } = await multipart(new Uint8Array(0))
+    const upload = await mf.dispatchFetch(`${origin}/api/pdf-uploads`, {
+      method: "POST",
+      headers: { cookie, origin, "content-type": contentType, "content-length": String(50 * 1024 * 1024) },
+      body: neverEndingAfter(new Uint8Array(0), 1024),
+      duplex: "half"
+    })
+    expect(upload.status).toBe(413)
+    expect(await upload.json()).toEqual(tooLargeBody)
+  }, 20_000)
+
+  test("keeps rejecting malformed upload bodies as before", async () => {
+    const cookie = await devLoginCookie(mf)
+    const post = (headers: Record<string, string>, body?: BodyInit) =>
+      mf.dispatchFetch(`${origin}/api/pdf-uploads`, {
+        method: "POST",
+        headers: { cookie, origin, ...headers },
+        ...(body === undefined ? {} : { body })
+      })
+
+    const notMultipart = await post({ "content-type": "application/pdf" }, "%PDF-1.4")
+    expect(notMultipart.status).toBe(400)
+    expect(await notMultipart.json()).toEqual({ error: "Invalid multipart body" })
+
+    const form = new FormData()
+    form.append("judul", "materi")
+    const encoded = new Response(form)
+    const noFile = await post(
+      { "content-type": encoded.headers.get("content-type")! },
+      await encoded.arrayBuffer()
+    )
+    expect(noFile.status).toBe(400)
+    expect(await noFile.json()).toEqual({ error: "Field file wajib berisi PDF." })
+
+    const empty = await post({ "content-type": "multipart/form-data; boundary=kosong" })
+    expect(empty.status).toBe(400)
+    expect(await empty.json()).toEqual({ error: "Invalid multipart body" })
   })
 
   test("fails PDF uploads with an explicit error when the R2 binding is missing", async () => {

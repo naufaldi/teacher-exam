@@ -18,8 +18,17 @@ export type PdfExtractResult =
   | { readonly _tag: "too_many_pages"; readonly pageCount: number }
   | { readonly _tag: "scanned"; readonly pageCount: number }
 
+const ENCRYPT_KEY = Buffer.from("/Encrypt", "latin1")
+const ENCRYPT_KEY_DELIMITERS = new Set([0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0x2f, 0x3c, 0xa0])
+
 function pdfHasEncryptDictionary(bytes: Buffer): boolean {
-  return /\/Encrypt[\s/<]/.test(bytes.toString("latin1"))
+  let at = bytes.indexOf(ENCRYPT_KEY)
+  while (at !== -1) {
+    const next = bytes[at + ENCRYPT_KEY.length]
+    if (next !== undefined && ENCRYPT_KEY_DELIMITERS.has(next)) return true
+    at = bytes.indexOf(ENCRYPT_KEY, at + 1)
+  }
+  return false
 }
 
 export async function readPdfPageCount(bytes: Buffer): Promise<number> {
