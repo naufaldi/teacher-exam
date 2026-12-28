@@ -123,6 +123,18 @@ describe("sessions schemas", () => {
     expect(Either.isRight(decoded)).toBe(true)
   })
 
+  it("decodes a partially answered true_false answer with null for unanswered statements", () => {
+    const decoded = Schema.decodeUnknownEither(SubmitSessionInputSchema)({
+      token: "tok-abc",
+      answers: {
+        "q-1": { _tag: "mcq_single", answer: "a" },
+        "q-2": { _tag: "mcq_multi", answers: ["a", "c"] },
+        "q-3": { _tag: "true_false", answers: [null, false, null] }
+      }
+    })
+    expect(Either.isRight(decoded)).toBe(true)
+  })
+
   it("decodes SessionDetailResponseSchema without leaking correct answers", () => {
     const decoded = Schema.decodeUnknownEither(SessionDetailResponseSchema)({
       sessionCode: "ABC123",

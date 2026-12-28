@@ -273,7 +273,7 @@ describe("POST /api/sessions/:code/submit (public)", () => {
     vi.clearAllMocks()
   })
 
-  it("stores answers and marks the student submitted", async () => {
+  it("stores answers for every supported question type and marks the student submitted", async () => {
     const session = makeSessionRow()
     const student = makeSessionStudentRow({ submittedAt: null, answers: null })
     let selectCount = 0
@@ -282,19 +282,49 @@ describe("POST /api/sessions/:code/submit (public)", () => {
       if (selectCount === 1) return makeChain([session])
       return makeChain([student])
     })
-    ;(db.update as Mock).mockReturnValue(makeChain([{ id: "ss-1" }]))
+    const update = makeChain([{ id: "ss-1" }])
+    ;(db.update as Mock).mockReturnValue(update)
+    const answers = {
+      "q-1": { _tag: "mcq_single", answer: "a" },
+      "q-2": { _tag: "mcq_multi", answers: ["a", "c"] },
+      "q-3": { _tag: "true_false", answers: [true, false, true] }
+    }
 
     const app = publicApp()
     const res = await app.request("/api/sessions/ABC123/submit", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        token: "tok-abc",
-        answers: { "q-1": { _tag: "mcq_single", answer: "a" } }
-      })
+      body: JSON.stringify({ token: "tok-abc", answers })
     })
     expect(res.status).toBe(200)
-    expect(db.update).toHaveBeenCalled()
+    expect(await res.json()).toEqual({ ok: true })
+    expect(update.set).toHaveBeenCalledWith({ submittedAt: expect.any(Date), answers })
+  })
+
+  it("accepts a partially answered true_false answer with null for unanswered statements", async () => {
+    const session = makeSessionRow()
+    const student = makeSessionStudentRow({ submittedAt: null, answers: null })
+    let selectCount = 0
+    ;(db.select as Mock).mockImplementation(() => {
+      selectCount++
+      if (selectCount === 1) return makeChain([session])
+      return makeChain([student])
+    })
+    const update = makeChain([{ id: "ss-1" }])
+    ;(db.update as Mock).mockReturnValue(update)
+    const answers = {
+      "q-1": { _tag: "mcq_single", answer: "a" },
+      "q-3": { _tag: "true_false", answers: [null, false, null] }
+    }
+
+    const app = publicApp()
+    const res = await app.request("/api/sessions/ABC123/submit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: "tok-abc", answers })
+    })
+    expect(res.status).toBe(200)
+    expect(update.set).toHaveBeenCalledWith({ submittedAt: expect.any(Date), answers })
   })
 
   it("returns 404 when session code not found", async () => {
@@ -326,5 +356,6 @@ describe("POST /api/sessions/:code/submit (public)", () => {
       body: JSON.stringify({ token: "tok-abc", answers: {} })
     })
     expect(res.status).toBe(409)
+    expect(db.update).not.toHaveBeenCalled()
   })
 })

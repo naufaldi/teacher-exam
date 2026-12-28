@@ -15,7 +15,7 @@ type AnswerByQuestion = Record<
   string,
   | { _tag: "mcq_single"; answer: "a" | "b" | "c" | "d" }
   | { _tag: "mcq_multi"; answers: Array<"a" | "b" | "c" | "d"> }
-  | { _tag: "true_false"; answers: Array<boolean> }
+  | { _tag: "true_false"; answers: Array<boolean | null> }
 >
 
 type SaveState = "idle" | "saving" | "saved" | "error"
@@ -274,7 +274,19 @@ function UjianTakeExamPage() {
   const handleAnswer = (questionId: string, answer: AnswerByQuestion[string]): void => {
     dirtyRef.current = true
     setSaveState("idle")
-    setAnswers((prev) => ({ ...prev, [questionId]: answer }))
+    setAnswers((prev) =>
+      Match.value(answer).pipe(
+        Match.tag("mcq_single", (single) => ({ ...prev, [questionId]: single })),
+        Match.tag("mcq_multi", (multi) => {
+          if (multi.answers.length > 0) return { ...prev, [questionId]: multi }
+          const next = { ...prev }
+          delete next[questionId]
+          return next
+        }),
+        Match.tag("true_false", (trueFalse) => ({ ...prev, [questionId]: trueFalse })),
+        Match.exhaustive
+      )
+    )
   }
 
   if (loadError) {
@@ -519,6 +531,15 @@ function QuestionCard({
         Match.tag("true_false", (q) => (
           <div className="space-y-2">
             {q.statements.map((statement, i) => {
+              const answerAt = (value: boolean): void => {
+                const currentArr = answer?._tag === "true_false" ? answer.answers : []
+                const next = Array.from(
+                  { length: q.statements.length },
+                  (_, idx) => currentArr[idx] ?? null
+                )
+                next[i] = value
+                onAnswer({ _tag: "true_false", answers: next })
+              }
               const currentArr = answer?._tag === "true_false" ? answer.answers : []
               return (
                 <div key={i} className="space-y-1">
@@ -532,11 +553,7 @@ function QuestionCard({
                         type="radio"
                         name={`${q.id}-${i}`}
                         checked={currentArr[i] === true}
-                        onChange={() => {
-                          const next = [...currentArr]
-                          next[i] = true
-                          onAnswer({ _tag: "true_false", answers: next })
-                        }}
+                        onChange={() => answerAt(true)}
                       />
                       <span className="text-body-sm text-text-secondary">Benar</span>
                     </label>
@@ -546,11 +563,7 @@ function QuestionCard({
                         type="radio"
                         name={`${q.id}-${i}`}
                         checked={currentArr[i] === false}
-                        onChange={() => {
-                          const next = [...currentArr]
-                          next[i] = false
-                          onAnswer({ _tag: "true_false", answers: next })
-                        }}
+                        onChange={() => answerAt(false)}
                       />
                       <span className="text-body-sm text-text-secondary">Salah</span>
                     </label>

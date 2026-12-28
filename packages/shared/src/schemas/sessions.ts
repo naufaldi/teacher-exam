@@ -81,7 +81,7 @@ export type McqMultiAnswer = typeof McqMultiAnswerSchema.Type
 
 export const TrueFalseAnswerSchema = Schema.Struct({
   _tag: Schema.Literal("true_false"),
-  answers: Schema.Array(Schema.Boolean).pipe(Schema.minItems(1))
+  answers: Schema.Array(Schema.NullOr(Schema.Boolean)).pipe(Schema.minItems(1))
 })
 export type TrueFalseAnswer = typeof TrueFalseAnswerSchema.Type
 
