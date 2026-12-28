@@ -9,6 +9,7 @@ import {
 } from "@teacher-exam/shared"
 import { and, desc, eq, isNull, sql } from "drizzle-orm"
 import { Data, Effect, Schema } from "effect"
+import { ParseSpeeds } from "pdf-lib"
 import type { ApiDatabaseError } from "../api/errors/http"
 import { runDb } from "../api/lib/db-effect"
 import { DbClient } from "../api/services/db"
@@ -37,19 +38,30 @@ export class PdfUploadValidationError extends Data.TaggedError("PdfUploadValidat
   message: string
 }> {}
 
-export function validatePdfUploadFile(file: File): Effect.Effect<Buffer, PdfUploadValidationError> {
+/** A PDF whose bytes are already in memory. `content` is stored as is, so it must not be modified afterwards. */
+export type ReceivedPdf = {
+  readonly name: string
+  readonly type: string
+  readonly content: Buffer
+}
+
+export function validatePdfUploadFile(
+  file: File | ReceivedPdf,
+  pageCountSpeed: ParseSpeeds = ParseSpeeds.Slow
+): Effect.Effect<Buffer, PdfUploadValidationError> {
   return Effect.gen(function*() {
     if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
       return yield* Effect.fail(
         new PdfUploadValidationError({ status: 415, message: "Hanya file PDF yang didukung." })
       )
     }
-    if (file.size > MAX_PDF_BYTES) {
+    const size = "content" in file ? file.content.length : file.size
+    if (size > MAX_PDF_BYTES) {
       return yield* Effect.fail(
         new PdfUploadValidationError({ status: 413, message: PDF_TOO_LARGE_MESSAGE })
       )
     }
-    const bytes = Buffer.from(yield* Effect.promise(() => file.arrayBuffer()))
+    const bytes = "content" in file ? file.content : Buffer.from(yield* Effect.promise(() => file.arrayBuffer()))
     if (bytes.length === 0) {
       return yield* Effect.fail(
         new PdfUploadValidationError({ status: 415, message: "File PDF kosong." })
@@ -61,7 +73,7 @@ export function validatePdfUploadFile(file: File): Effect.Effect<Buffer, PdfUplo
       )
     }
     const pageCount = yield* Effect.tryPromise({
-      try: () => readPdfPageCount(bytes),
+      try: () => readPdfPageCount(bytes, pageCountSpeed),
       catch: () => new PdfUploadValidationError({ status: 415, message: "File bukan PDF yang valid." })
     })
     if (pageCount > PDF_PAGE_CAP) {
@@ -182,14 +194,15 @@ export function softDeletePdfUpload(
 
 export function createPdfUpload(
   userId: string,
-  file: File
+  file: File | ReceivedPdf,
+  pageCountSpeed: ParseSpeeds = ParseSpeeds.Slow
 ): Effect.Effect<
   PdfUploadResponse,
   PdfUploadValidationError | ObjectStorageError | ApiDatabaseError,
   DbClient | ObjectStorage | SqlClient
 > {
   return Effect.gen(function*() {
-    const bytes = yield* validatePdfUploadFile(file)
+    const bytes = yield* validatePdfUploadFile(file, pageCountSpeed)
     const db = yield* DbClient
     const storage = yield* ObjectStorage
     const docId = crypto.randomUUID()

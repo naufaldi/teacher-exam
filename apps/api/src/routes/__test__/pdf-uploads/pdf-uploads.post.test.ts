@@ -3,7 +3,7 @@ import { File } from "node:buffer"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { PDFDocument } from "pdf-lib"
+import { ParseSpeeds, PDFDocument } from "pdf-lib"
 import { describe, expect, it } from "vitest"
 import { validatePdfUploadFile } from "../../../lib/pdf-upload-service.js"
 
@@ -40,6 +40,31 @@ describe("validatePdfUploadFile", () => {
       expect(result.left.status).toBe(413)
       expect(result.left.message).toBe("PDF maksimal 60 halaman.")
     }
+  })
+
+  it.each([
+    ["lets other work run while counting pages by default, as the Node server needs", undefined, true],
+    [
+      "counts pages without a pause at Fastest, so Worker uploads never hold two parsed PDFs",
+      ParseSpeeds.Fastest,
+      false
+    ]
+  ])("%s", async (_label, speed, expected) => {
+    const doc = await PDFDocument.create()
+    for (let i = 0; i < 60; i++) doc.addPage()
+    for (let i = 0; i < 500; i++) doc.context.register(doc.context.obj({ Nomor: i }))
+    const content = Buffer.from(await doc.save({ useObjectStreams: false }))
+
+    let otherWorkRan = false
+    setTimeout(() => {
+      otherWorkRan = true
+    }, 0)
+    const stored = await Effect.runPromise(
+      validatePdfUploadFile({ name: "materi.pdf", type: "application/pdf", content }, speed)
+    )
+
+    expect(otherWorkRan).toBe(expected)
+    expect(stored).toBe(content)
   })
 
   it("rejects a .pdf filename when bytes are not a PDF magic header", async () => {

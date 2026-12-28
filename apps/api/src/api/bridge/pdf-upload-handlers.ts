@@ -1,6 +1,7 @@
 import type { SqlClient } from "@effect/sql/SqlClient"
 import { Effect } from "effect"
-import type { PdfUploadValidationError } from "../../lib/pdf-upload-service"
+import { ParseSpeeds } from "pdf-lib"
+import type { PdfUploadValidationError, ReceivedPdf } from "../../lib/pdf-upload-service"
 import {
   createPdfUpload,
   getPdfUploadDetail,
@@ -14,6 +15,7 @@ import { createRateLimitChecker, PDF_UPLOAD_RATE_WINDOWS } from "../lib/rate-lim
 import { AuthService } from "../services/auth-service"
 import type { DbClient } from "../services/db"
 import type { ObjectStorage, ObjectStorageError } from "../services/object-storage"
+import { formBoundary, readSingleFileForm } from "./single-file-form"
 
 const pdfUploadRateLimit = createRateLimitChecker(PDF_UPLOAD_RATE_WINDOWS)
 
@@ -79,36 +81,52 @@ function declaredContentLength(request: Request): number | null {
   return Number(header.trim())
 }
 
-type BoundedFormData =
-  | { readonly _tag: "Parsed"; readonly formData: FormData }
+type UploadedFile =
+  | { readonly _tag: "Received"; readonly file: File | ReceivedPdf }
+  | { readonly _tag: "Missing" }
   | { readonly _tag: "TooLarge" }
   | { readonly _tag: "Invalid" }
 
-async function parseFormData(
-  body: Pick<Request, "formData">,
-  onError: () => BoundedFormData
-): Promise<BoundedFormData> {
+type RequestBody = Pick<Request, "arrayBuffer" | "formData">
+
+async function parseWithNativeParser(body: RequestBody): Promise<UploadedFile> {
+  const file = (await body.formData()).get("file")
+  return file instanceof File ? { _tag: "Received", file } : { _tag: "Missing" }
+}
+
+/**
+ * The native parser copies the PDF out of the body and `File` copies it again on read. The body our web
+ * client sends is read into one buffer and used in place; every other body goes to the native parser.
+ */
+async function parseUploadedFile(
+  body: RequestBody,
+  contentType: string | null,
+  onError: () => UploadedFile
+): Promise<UploadedFile> {
   try {
-    return { _tag: "Parsed", formData: await body.formData() }
+    const boundary = formBoundary(contentType)
+    if (contentType === null || boundary === null) return await parseWithNativeParser(body)
+    const bytes = Buffer.from(await body.arrayBuffer())
+    const file = readSingleFileForm(bytes, boundary)
+    if (file !== null) return { _tag: "Received", file }
+    return await parseWithNativeParser(new Response(bytes, { headers: { "content-type": contentType } }))
   } catch {
     return onError()
   }
 }
 
 /**
- * Parses the multipart body without ever buffering more than the PDF limit plus multipart overhead.
+ * Reads the uploaded file without ever buffering a body over the PDF limit plus multipart overhead.
  * A decimal Content-Length frames the body (workerd and Node's HTTP parser deliver exactly that many
- * bytes), so it is checked up front and the native parser reads it. A body without one (chunked) is
- * counted as it streams and abandoned once it passes the limit.
+ * bytes), so it is checked up front. A body without one (chunked) is counted as it streams and
+ * abandoned once it passes the limit.
  */
-function readFormDataWithinLimit(request: Request): Promise<BoundedFormData> {
+function readUploadedFileWithinLimit(request: Request): Promise<UploadedFile> {
+  const contentType = request.headers.get("content-type")
   const declared = declaredContentLength(request)
-  if (declared !== null) {
-    if (declared > MAX_UPLOAD_BODY_BYTES) return Promise.resolve({ _tag: "TooLarge" })
-    return parseFormData(request, () => ({ _tag: "Invalid" }))
-  }
-  if (request.body === null) {
-    return parseFormData(request, () => ({ _tag: "Invalid" }))
+  if (declared !== null && declared > MAX_UPLOAD_BODY_BYTES) return Promise.resolve({ _tag: "TooLarge" })
+  if (declared !== null || request.body === null) {
+    return parseUploadedFile(request, contentType, () => ({ _tag: "Invalid" }))
   }
   let tooLarge = false
   let received = 0
@@ -125,12 +143,18 @@ function readFormDataWithinLimit(request: Request): Promise<BoundedFormData> {
       }
     })
   )
-  const contentType = request.headers.get("content-type")
   const bounded = new Response(counted, contentType === null ? {} : { headers: { "content-type": contentType } })
-  return parseFormData(bounded, () => (tooLarge ? { _tag: "TooLarge" } : { _tag: "Invalid" }))
+  return parseUploadedFile(bounded, contentType, () => (tooLarge ? { _tag: "TooLarge" } : { _tag: "Invalid" }))
 }
 
-export function makePdfUploadHandlers(run: PdfUploadRunner): PdfUploadHandlers {
+/**
+ * `pageCountSpeed` is `Fastest` on Workers, where an isolate has 128 MB and overlapping parses add up. The
+ * Node server keeps the yielding default, so a PDF with many objects does not stall its other requests.
+ */
+export function makePdfUploadHandlers(
+  run: PdfUploadRunner,
+  pageCountSpeed: ParseSpeeds = ParseSpeeds.Slow
+): PdfUploadHandlers {
   async function getList(request: Request): Promise<Response> {
     const userId = await getUserIdFromRequest(run, request)
     if (!userId) {
@@ -202,21 +226,19 @@ export function makePdfUploadHandlers(run: PdfUploadRunner): PdfUploadHandlers {
       return rateLimited
     }
 
-    const parsed = await readFormDataWithinLimit(request)
-    if (parsed._tag === "TooLarge") {
+    const uploaded = await readUploadedFileWithinLimit(request)
+    if (uploaded._tag === "TooLarge") {
       return pdfTooLargeResponse()
     }
-    if (parsed._tag === "Invalid") {
+    if (uploaded._tag === "Invalid") {
       return Response.json({ error: "Invalid multipart body" }, { status: 400 })
     }
-
-    const file = parsed.formData.get("file")
-    if (!(file instanceof File)) {
+    if (uploaded._tag === "Missing") {
       return Response.json({ error: "Field file wajib berisi PDF." }, { status: 400 })
     }
 
     const result = await run(
-      createPdfUpload(userId, file).pipe(Effect.either)
+      createPdfUpload(userId, uploaded.file, pageCountSpeed).pipe(Effect.either)
     )
 
     if (result._tag === "Left") {

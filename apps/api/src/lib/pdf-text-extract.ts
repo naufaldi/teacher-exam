@@ -1,4 +1,4 @@
-import { PDFDocument } from "pdf-lib"
+import { ParseSpeeds, PDFDocument } from "pdf-lib"
 import { PDF_PAGE_CAP } from "./pdf-limits"
 
 const MIN_PAGE_LETTERS = 20
@@ -31,12 +31,19 @@ function pdfHasEncryptDictionary(bytes: Buffer): boolean {
   return false
 }
 
-export async function readPdfPageCount(bytes: Buffer): Promise<number> {
+/**
+ * `ParseSpeeds.Fastest` parses without yielding, so concurrent callers never hold more than one parsed
+ * document at a time. Slower speeds let other work run between batches of objects.
+ */
+export async function readPdfPageCount(
+  bytes: Buffer,
+  parseSpeed: ParseSpeeds = ParseSpeeds.Slow
+): Promise<number> {
   if (pdfHasEncryptDictionary(bytes)) {
     throw new Error("Encrypted PDF files are not supported")
   }
   try {
-    const doc = await PDFDocument.load(bytes)
+    const doc = await PDFDocument.load(bytes, { parseSpeed })
     if (doc.isEncrypted) {
       throw new Error("Encrypted PDF files are not supported")
     }
