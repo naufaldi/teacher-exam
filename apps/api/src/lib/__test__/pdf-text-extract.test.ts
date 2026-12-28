@@ -92,12 +92,13 @@ describe("extractPdfText", () => {
     ["form feed", "/Encrypt\f5 0 R"],
     ["no-break space", "/Encrypt\u00a05 0 R"],
     ["name", "/Encrypt/Standard"],
-    ["dictionary", "/Encrypt<< /Filter /Standard >>"]
-  ])("fails closed when an /Encrypt key is followed by a %s", async (_label, trailer) => {
+    ["dictionary", "/Encrypt<< /Filter /Standard >>"],
+    ["delimiter after an earlier longer name", "/EncryptX /Encrypt/Standard"]
+  ])("fails closed when an /Encrypt key is followed by a %s", async (_label, marker) => {
     const doc = await PDFDocument.create()
     doc.addPage()
     const plain = Buffer.from(await doc.save())
-    const bytes = Buffer.concat([plain, Buffer.from(`\ntrailer\n<< ${trailer} >>\n`, "latin1")])
+    const bytes = Buffer.concat([plain, Buffer.from(`\n% ${marker}\n`, "latin1")])
 
     await expect(readPdfPageCount(bytes)).rejects.toThrow("Encrypted PDF files are not supported")
   })

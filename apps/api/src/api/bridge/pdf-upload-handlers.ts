@@ -75,9 +75,8 @@ function pdfTooLargeResponse(): Response {
 
 function declaredContentLength(request: Request): number | null {
   const header = request.headers.get("content-length")
-  if (header === null) return null
-  const length = Number(header)
-  return Number.isFinite(length) ? length : null
+  if (header === null || !/^\d+$/.test(header.trim())) return null
+  return Number(header.trim())
 }
 
 type BoundedFormData =
@@ -98,8 +97,9 @@ async function parseFormData(
 
 /**
  * Parses the multipart body without ever buffering more than the PDF limit plus multipart overhead.
- * A declared Content-Length frames the body, so it is checked up front and the native parser reads it;
- * a body without one (chunked) is counted as it streams and abandoned once it passes the limit.
+ * A decimal Content-Length frames the body (workerd and Node's HTTP parser deliver exactly that many
+ * bytes), so it is checked up front and the native parser reads it. A body without one (chunked) is
+ * counted as it streams and abandoned once it passes the limit.
  */
 function readFormDataWithinLimit(request: Request): Promise<BoundedFormData> {
   const declared = declaredContentLength(request)
