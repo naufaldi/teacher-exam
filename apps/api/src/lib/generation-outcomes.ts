@@ -1,7 +1,7 @@
 import { examSubjects, generationOutcomes } from "@teacher-exam/db"
 import type { GenerateExamInput } from "@teacher-exam/shared"
 import { normalizeExamType } from "@teacher-exam/shared"
-import { eq, lt, sql } from "drizzle-orm"
+import { and, eq, lt, sql } from "drizzle-orm"
 import { Cause, Effect, Exit, Match, Option } from "effect"
 import { runDb } from "../api/lib/db-effect"
 import { DbClient } from "../api/services/db"
@@ -205,6 +205,14 @@ export function recordQueuedGenerationTimedOut(jobId: string, startedAt: Date): 
   return recordQueuedOutcome(jobId, startedAt, failed("timeout"))
 }
 
+function ownsQueuedOutcome(jobId: string, startedAt: Date) {
+  return and(
+    eq(generationOutcomes.id, jobId),
+    eq(generationOutcomes.status, "running"),
+    eq(generationOutcomes.startedAt, startedAt)
+  )
+}
+
 function recordQueuedOutcome(
   jobId: string,
   startedAt: Date,
@@ -215,18 +223,21 @@ function recordQueuedOutcome(
     yield* runDb(
       db.update(generationOutcomes)
         .set(finishFields(outcome, startedAt, new Date()))
-        .where(eq(generationOutcomes.id, jobId))
+        .where(ownsQueuedOutcome(jobId, startedAt))
     )
   }).pipe((write) => bestEffort(write))
 }
 
-export function recordQueuedGenerationRequeued(jobId: string): Effect.Effect<void, never, DbClient> {
+export function recordQueuedGenerationRequeued(
+  jobId: string,
+  startedAt: Date
+): Effect.Effect<void, never, DbClient> {
   return Effect.gen(function*() {
     const db = yield* DbClient
     yield* runDb(
       db.update(generationOutcomes)
-        .set({ status: "queued", retryCount: sql`${generationOutcomes.retryCount} + 1` })
-        .where(eq(generationOutcomes.id, jobId))
+        .set({ status: "queued", startedAt: null, retryCount: sql`${generationOutcomes.retryCount} + 1` })
+        .where(ownsQueuedOutcome(jobId, startedAt))
     )
   }).pipe((write) => bestEffort(write))
 }

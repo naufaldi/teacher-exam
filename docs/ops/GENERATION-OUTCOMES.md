@@ -18,6 +18,8 @@ The API writes one row per exam generation attempt to the `generation_outcomes` 
 
 The table never stores user ids, names, emails, topics, free-text topics, class context, question text, prompts, PDFs, storage keys, secrets or error messages. The failure stage comes from the result type, not from error text.
 
+The rows are not anonymous on their own. A queued row's `id` is the generation job id, and `generation_jobs.input_json` holds that teacher's user id and request, so anyone with database access can join the two. Share query results (counts and rates), not raw rows.
+
 Rows older than 90 days are deleted by the scheduled handler, which runs every minute.
 
 Writes are best effort. If an outcome write fails (for example, the table is missing), generation goes ahead unchanged and the API logs `generation outcome not recorded`.
@@ -123,5 +125,7 @@ A successful call logs a line like this:
 
 Where to read them:
 
-- **Node (VPS):** `docker compose -f docker-compose.prod.yml logs api | grep '^\[ai\]'`, with `AI_LOG=1` in `.env.production`.
-- **Worker:** Workers Logs is already on (`observability.enabled` in `wrangler.jsonc`). Set an `AI_LOG = "1"` var for the environment, then filter the Workers Logs view for messages that start with `[ai]`, or stream them with `pnpm exec wrangler tail --env production --search "[ai]"`. Workers Logs keeps lines for a few days only, so use it for spot checks, not trends.
+Only lines with a `usage` field hold token counts. Other `[ai]` lines are not content-free: generation and failure lines can carry exam ids and provider error messages. Filter for `"usage"` and keep the rest out of anything you share.
+
+- **Node (VPS):** `docker compose -f docker-compose.prod.yml logs api | grep '^\[ai\]' | grep '"usage"'`, with `AI_LOG=1` in `.env.production`.
+- **Worker:** Workers Logs is already on (`observability.enabled` in `wrangler.jsonc`). Set an `AI_LOG = "1"` var for the environment, then filter the Workers Logs view for messages that start with `[ai]` and contain `"usage"`, or stream them with `pnpm exec wrangler tail --env production --search '"usage"'`. Workers Logs keeps lines for a few days only, so use it for spot checks, not trends.

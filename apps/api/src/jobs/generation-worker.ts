@@ -2,7 +2,7 @@ import type { SqlClient } from "@effect/sql/SqlClient"
 import { generationJobs } from "@teacher-exam/db"
 import type { GenerateExamInput } from "@teacher-exam/shared"
 import { and, eq } from "drizzle-orm"
-import { Effect } from "effect"
+import { Effect, Exit } from "effect"
 import type { ApiDatabaseError } from "../api/errors/http"
 import { runDb } from "../api/lib/db-effect"
 import type { CurriculumService } from "../api/services/curriculum-service"
@@ -48,9 +48,7 @@ export function runGenerationJobById(
     if (!job) return null
     const stored = job.inputJson as StoredJobInput | null | undefined
     yield* recordQueuedGenerationStarted(job, stored ?? undefined, lease.startedAt)
-    const exit = yield* Effect.exit(runClaimedGenerationJob(lease, examId, stored, aiService))
-    yield* recordQueuedGenerationFinished(jobId, lease.startedAt, exit)
-    return yield* exit
+    return yield* runClaimedGenerationJob(lease, examId, stored, aiService)
   })
 }
 
@@ -66,12 +64,16 @@ function runClaimedGenerationJob(
 > {
   return Effect.gen(function*() {
     if (!stored?.userId) {
-      yield* failGenerationJob(lease, "Job input missing", 0)
-      return { _tag: "database_error", message: "Job input missing" } as const
+      const missing = { _tag: "database_error", message: "Job input missing" } as const
+      yield* recordQueuedGenerationFinished(lease.jobId, lease.startedAt, Exit.succeed(missing))
+      yield* failGenerationJob(lease, missing.message, 0)
+      return missing
     }
 
     const { userId, ...input } = stored
-    const result = yield* executeGenerateExam(userId, input, aiService, { examId, lease }).pipe(
+    const generation = yield* Effect.exit(executeGenerateExam(userId, input, aiService, { examId, lease }))
+    yield* recordQueuedGenerationFinished(lease.jobId, lease.startedAt, generation)
+    const result = yield* generation.pipe(
       Effect.catchTag(
         "AiGenerationError",
         (err) => Effect.succeed({ _tag: "ai_error" as const, message: String(err.cause) })

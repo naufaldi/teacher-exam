@@ -151,7 +151,7 @@ export function reclaimStaleRunningJobs(
             })
             .where(ownsGenerationJob(lease))
         )
-        yield* recordQueuedGenerationRequeued(job.id)
+        yield* recordQueuedGenerationRequeued(job.id, job.startedAt)
       }
       reclaimed += 1
     }

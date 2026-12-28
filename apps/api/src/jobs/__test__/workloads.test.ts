@@ -1,15 +1,16 @@
 import Database from "better-sqlite3"
 import { Effect, Layer } from "effect"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { PDFDocument } from "pdf-lib"
 import { afterEach, expect, it, vi } from "vitest"
-import { CurriculumService } from "../../api/services/curriculum-service"
+import { CurriculumReadError, CurriculumService } from "../../api/services/curriculum-service"
 import { D1DbLayer } from "../../api/services/d1-db"
 import { DbLayer } from "../../api/services/db"
 import { ObjectStorage } from "../../api/services/object-storage"
 import { makeFakeQuestionShape } from "../../lib/ai-generate-mappers"
+import { recordQueuedGenerationRequeued, recordQueuedGenerationTimedOut } from "../../lib/generation-outcomes"
 import { indexCorpusSubjectGrade } from "../../lib/retrieval/index-corpus"
 import type { AiService } from "../../services/AiService"
 import { processQueuedGenerationJobs } from "../generation-worker"
@@ -17,16 +18,18 @@ import { processQueuedIngestJobs } from "../ingest-worker"
 
 vi.mock("@teacher-exam/db", async () => import("@teacher-exam/db/schema"))
 
-const migration = readFileSync(
-  new URL("../../../../../packages/db/src/migrations/0000_sqlite_baseline.sql", import.meta.url),
-  "utf8"
-)
+const migrationsDir = new URL("../../../../../packages/db/src/migrations/", import.meta.url)
+const migration = readdirSync(migrationsDir)
+  .filter((name) => name.endsWith(".sql"))
+  .sort()
+  .map((name) => readFileSync(new URL(name, migrationsDir), "utf8"))
+  .join("\n")
 const stores: Array<Database.Database> = []
 afterEach(() => {
   for (const store of stores.splice(0)) store.close()
 })
 
-function fixture(filename = ":memory:") {
+function fixture(filename = ":memory:", options: { readonly curriculumFails?: boolean } = {}) {
   const store = new Database(filename)
   stores.push(store)
   store.exec(migration)
@@ -59,7 +62,10 @@ function fixture(filename = ":memory:") {
   const layer = Layer.mergeAll(
     filename === ":memory:" ? D1DbLayer(binding) : DbLayer,
     Layer.succeed(CurriculumService, {
-      getText: () => Effect.succeed("Teks Narasi"),
+      getText: () =>
+        options.curriculumFails === true
+          ? Effect.fail(new CurriculumReadError({ cause: "synthetic missing corpus" }))
+          : Effect.succeed("Teks Narasi"),
       listBabTopics: () => Effect.succeed([]),
       resetCache: () => Effect.void
     }),
@@ -143,6 +149,62 @@ it("discards late AI output when a replacement attempt already owns the job", as
   )
   expect(store.prepare("SELECT * FROM questions").all()).toHaveLength(0)
   expect(store.prepare("SELECT status FROM generation_jobs").get()).toEqual({ status: "running" })
+})
+
+it("keeps the replacement attempt's outcome when a late worker finishes after losing its lease", async () => {
+  const { layer, store } = fixture()
+  enqueueExam(store)
+  const generateRaw = () =>
+    Effect.sync(() => {
+      store.exec("UPDATE generation_jobs SET started_at = started_at + 1800001")
+      store.exec(
+        "UPDATE generation_outcomes SET started_at = started_at + 1800001, status = 'success', questions_count = 20"
+      )
+      return generated
+    })
+  await Effect.runPromise(
+    processQueuedGenerationJobs({ generateRaw } as unknown as AiService).pipe(Effect.provide(layer))
+  )
+  expect(store.prepare("SELECT status, failure_stage, questions_count FROM generation_outcomes").all()).toEqual([
+    { status: "success", failure_stage: null, questions_count: 20 }
+  ])
+})
+
+it("counts one retry when two reclaimers act on the same stale lease", async () => {
+  const { layer, store } = fixture()
+  store.exec(`INSERT INTO generation_outcomes (id, mode, status, questions_target, started_at)
+    VALUES ('job', 'queued', 'running', 20, 1)`)
+  const stale = new Date(1)
+  await Effect.runPromise(
+    Effect.all([
+      recordQueuedGenerationRequeued("job", stale),
+      recordQueuedGenerationRequeued("job", stale),
+      recordQueuedGenerationTimedOut("job", stale)
+    ]).pipe(Effect.provide(layer))
+  )
+  expect(store.prepare("SELECT status, retry_count, failure_stage FROM generation_outcomes").get()).toEqual({
+    status: "queued",
+    retry_count: 1,
+    failure_stage: null
+  })
+})
+
+it("records the curriculum stage when a queued job's curriculum lookup fails", async () => {
+  const { layer, store } = fixture(":memory:", { curriculumFails: true })
+  enqueueExam(store)
+  const generateRaw = vi.fn(() => Effect.succeed(generated))
+  await Effect.runPromise(
+    processQueuedGenerationJobs({ generateRaw } as unknown as AiService).pipe(Effect.provide(layer))
+  )
+  expect(generateRaw).not.toHaveBeenCalled()
+  expect(store.prepare("SELECT status, error FROM generation_jobs").get()).toEqual({
+    status: "failed",
+    error: "Curriculum lookup failed"
+  })
+  expect(store.prepare("SELECT status, failure_stage FROM generation_outcomes").get()).toEqual({
+    status: "failed",
+    failure_stage: "curriculum"
+  })
 })
 
 it.each(["queued", "running"])("extracts a %s PDF once, including recovery after interruption", async (status) => {
