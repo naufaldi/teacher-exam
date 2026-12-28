@@ -11,9 +11,6 @@ export const OG_IMAGE_PATH = "/og.png"
 const OG_TYPE = "website"
 const OG_LOCALE = "id_ID"
 
-export const LANDING_DESCRIPTION =
-  "Lembar ujian siap cetak untuk SD. Susun soal Kurikulum Merdeka kelas 1–6 dan unduh PDF."
-
 export interface SharePreviewInput {
   title: string
   subjectLabel: string

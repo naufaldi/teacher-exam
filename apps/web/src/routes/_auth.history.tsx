@@ -12,7 +12,6 @@ import {
   useToast
 } from "@teacher-exam/ui"
 import { useEffect, useMemo, useState } from "react"
-import { DuplicateConfirmDialog } from "../components/dashboard/duplicate-confirm-dialog.js"
 import {
   type GradeFilter,
   HistoryEmpty,
@@ -25,8 +24,8 @@ import {
   type SubjectFilter
 } from "../components/history/index.js"
 import {
+  ExamListDialogs,
   examToSheetRow,
-  SheetPreviewDialog,
   SheetTable,
   useSheetPreview,
   useSheetTableHandlers
@@ -340,26 +339,7 @@ function HistoryPage() {
           )}
       </section>
 
-      {duplicate.confirmingExam && (
-        <DuplicateConfirmDialog
-          exam={duplicate.confirmingExam}
-          open={true}
-          onOpenChange={(open) => {
-            if (!open) duplicate.close()
-          }}
-          onConfirm={() => {
-            void duplicate.confirm()
-          }}
-          isPending={duplicate.isPending}
-        />
-      )}
-
-      <SheetPreviewDialog
-        examId={sheetPreview.previewExamId}
-        {...(sheetPreview.previewTitle ? { title: sheetPreview.previewTitle } : {})}
-        open={sheetPreview.previewOpen}
-        onClose={sheetPreview.closePreview}
-      />
+      <ExamListDialogs duplicate={duplicate} sheetPreview={sheetPreview} />
 
       <Dialog
         open={shareSheet !== null}

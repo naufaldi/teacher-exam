@@ -1,13 +1,8 @@
 import * as HttpApiEndpoint from "@effect/platform/HttpApiEndpoint"
 import * as HttpApiGroup from "@effect/platform/HttpApiGroup"
+import { HealthResponseSchema } from "@teacher-exam/shared"
 import { Schema } from "effect"
 import { ApiAiGenerationError, ApiForbidden } from "../errors/http"
-
-export const HealthResponseSchema = Schema.Struct({
-  status: Schema.String,
-  service: Schema.String,
-  timestamp: Schema.String
-})
 
 export const AiConfigHealthResponseSchema = Schema.Struct({
   status: Schema.Literal("ok"),

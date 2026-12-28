@@ -17,6 +17,7 @@ import type {
 } from "@teacher-exam/shared"
 import { and, eq, inArray, isNull } from "drizzle-orm"
 import { Context, Data, Effect, Layer, Match } from "effect"
+import { ExamNotFoundError } from "../../errors"
 import { toExam } from "../../lib/exams-query"
 import { rowToQuestion } from "../../lib/question-mapper"
 import type { ApiDatabaseError } from "../errors/http"
@@ -32,10 +33,6 @@ export class SessionStudentNotFoundError extends Data.TaggedError("SessionStuden
 }> {}
 
 export class ExamNotFinalError extends Data.TaggedError("ExamNotFinalError")<{
-  examId: string
-}> {}
-
-export class ExamNotFoundError extends Data.TaggedError("ExamNotFoundError")<{
   examId: string
 }> {}
 

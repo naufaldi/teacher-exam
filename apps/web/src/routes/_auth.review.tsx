@@ -128,6 +128,45 @@ function hasFailedQuestions(details: unknown): boolean {
   return Either.isRight(Schema.decodeUnknownEither(FinalizeFailedDetailsSchema)(details))
 }
 
+function RetryRegenerateButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
+  return (
+    <Button
+      size="sm"
+      variant="secondary"
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <RefreshCw className="h-3.5 w-3.5 mr-1.5" /> Coba lagi
+    </Button>
+  )
+}
+
+function EditQuestionButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <Pencil className="h-3.5 w-3.5 mr-1.5" /> Edit
+    </Button>
+  )
+}
+
+function AcceptQuestionButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button
+      size="sm"
+      variant="secondary"
+      className="text-success-fg border-success-border"
+      onClick={onClick}
+    >
+      <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" /> Terima
+    </Button>
+  )
+}
+
 async function reviewSchoolName(exam: { status: string; schoolName: string | null }): Promise<string> {
   const saved = resolveExamSchoolName(exam, null)
   if (saved !== "" || exam.status === "final") return saved
@@ -1315,14 +1354,10 @@ function ReviewPage() {
                                 (
                                   failedRegenIds.has(q.id) ?
                                     (
-                                      <Button
-                                        size="sm"
-                                        variant="secondary"
+                                      <RetryRegenerateButton
                                         disabled={isRegenerating}
                                         onClick={() => openRetryDialog(q.id)}
-                                      >
-                                        <RefreshCw className="h-3.5 w-3.5 mr-1.5" /> Coba lagi
-                                      </Button>
+                                      />
                                     ) :
                                     (
                                       <Button
@@ -1338,14 +1373,10 @@ function ReviewPage() {
                                 failedRegenIds.has(q.id) ?
                                 (
                                   <>
-                                    <Button
-                                      size="sm"
-                                      variant="secondary"
+                                    <RetryRegenerateButton
                                       disabled={isRegenerating}
                                       onClick={() => openRetryDialog(q.id)}
-                                    >
-                                      <RefreshCw className="h-3.5 w-3.5 mr-1.5" /> Coba lagi
-                                    </Button>
+                                    />
                                     <Button
                                       size="sm"
                                       variant="ghost"
@@ -1368,36 +1399,23 @@ function ReviewPage() {
                                       >
                                         <Undo2 className="h-3.5 w-3.5 mr-1.5" /> Batalkan terima
                                       </Button>
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
+                                      <EditQuestionButton
                                         disabled={isRegenerating}
                                         onClick={() => setEditingId(q.id)}
-                                      >
-                                        <Pencil className="h-3.5 w-3.5 mr-1.5" /> Edit
-                                      </Button>
+                                      />
                                     </>
                                   )),
                                   Match.when("pending", () => (
                                     <>
-                                      <Button
-                                        size="sm"
-                                        variant="secondary"
-                                        className="text-success-fg border-success-border"
+                                      <AcceptQuestionButton
                                         onClick={() => {
                                           void setStatus(q.id, "accepted")
                                         }}
-                                      >
-                                        <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" /> Terima
-                                      </Button>
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
+                                      />
+                                      <EditQuestionButton
                                         disabled={isRegenerating}
                                         onClick={() => setEditingId(q.id)}
-                                      >
-                                        <Pencil className="h-3.5 w-3.5 mr-1.5" /> Edit
-                                      </Button>
+                                      />
                                       <Button
                                         size="sm"
                                         variant="ghost"
@@ -1411,24 +1429,15 @@ function ReviewPage() {
                                   )),
                                   Match.when("rejected", () => (
                                     <>
-                                      <Button
-                                        size="sm"
-                                        variant="secondary"
-                                        className="text-success-fg border-success-border"
+                                      <AcceptQuestionButton
                                         onClick={() => {
                                           void setStatus(q.id, "accepted")
                                         }}
-                                      >
-                                        <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" /> Terima
-                                      </Button>
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
+                                      />
+                                      <EditQuestionButton
                                         disabled={isRegenerating}
                                         onClick={() => setEditingId(q.id)}
-                                      >
-                                        <Pencil className="h-3.5 w-3.5 mr-1.5" /> Edit
-                                      </Button>
+                                      />
                                     </>
                                   )),
                                   Match.exhaustive

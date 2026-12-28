@@ -56,16 +56,6 @@ export function logClientError(err: ApiClientFailure, ctx: ClientLogContext): vo
   devLog(ctx.scope, { ...ctx.extra, ...payload, path: ctx.path, method: ctx.method })
 }
 
-// Convenience overloads preserve call-site ergonomics for the common patterns
-// (typed failure + scope only, or scope + request context).
-export function logFromTag<E extends ApiClientFailure>(
-  err: E,
-  scope: string,
-  request?: { path?: string; method?: string }
-): void {
-  logClientError(err, { scope, path: request?.path, method: request?.method })
-}
-
 // Re-export error classes for callers that want a single import.
 export {
   ApiClientError,

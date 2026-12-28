@@ -1,6 +1,6 @@
 import type { AiError, Prompt } from "@effect/ai"
 import { LanguageModel } from "@effect/ai"
-import { GenerateObjectResponse, GenerateTextResponse } from "@effect/ai/LanguageModel"
+import { GenerateObjectResponse } from "@effect/ai/LanguageModel"
 import * as Response from "@effect/ai/Response"
 import { Effect, Option, Stream } from "effect"
 import type { Layer, Schema } from "effect"
@@ -165,25 +165,6 @@ export function buildGenerateObjectResponse<A>(
     Response.makePart("text", { text: JSON.stringify(value) }),
     Response.makePart("finish", {
       reason: "stop",
-      usage: {
-        inputTokens: 1,
-        outputTokens: 1,
-        totalTokens: 2,
-        reasoningTokens: undefined,
-        cachedInputTokens: undefined
-      }
-    })
-  ])
-}
-
-export function buildGenerateTextResponse(
-  text: string,
-  finishReason: Response.FinishReason = "stop"
-): GenerateTextResponse<Record<string, never>> {
-  return new GenerateTextResponse([
-    Response.makePart("text", { text }),
-    Response.makePart("finish", {
-      reason: finishReason,
       usage: {
         inputTokens: 1,
         outputTokens: 1,

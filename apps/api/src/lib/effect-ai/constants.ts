@@ -9,4 +9,3 @@ export const DEFAULT_MINIMAX_ANTHROPIC_BASE_URL = "https://api.minimax.io/anthro
 export const DEFAULT_OPENAI_MODEL = "gpt-6-luna"
 export const DEFAULT_OPENAI_DISCUSSION_MODEL = "gpt-6-luna"
 export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
-export const PDF_FILENAME = "materi.pdf"

@@ -2,14 +2,11 @@ import { classes, exams, examSessions, questions, sessionResults, sessionStudent
 import type { ClassAnalyticsResponse, ExamAnalyticsResponse, QuestionAnalytics, ScoreBand } from "@teacher-exam/shared"
 import { eq, inArray } from "drizzle-orm"
 import { Context, Data, Effect, Layer } from "effect"
+import { ExamNotFoundError } from "../../errors"
 import { toExam } from "../../lib/exams-query"
 import type { ApiDatabaseError } from "../errors/http"
 import { runDb } from "../lib/db-effect"
 import { DbClient } from "./db"
-
-export class ExamNotFoundError extends Data.TaggedError("ExamNotFoundError")<{
-  examId: string
-}> {}
 
 export class ExamForbiddenError extends Data.TaggedError("ExamForbiddenError")<{
   examId: string

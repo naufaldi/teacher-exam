@@ -1,10 +1,14 @@
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { displayExamTitle, resolveExamSubjectLabel } from "@teacher-exam/shared"
 import type { ExportFormat, ExportVariant, PublicExamDetailResponse } from "@teacher-exam/shared"
-import { Badge, Button, EmptyState, PageHeader, Tabs, TabsList, TabsTrigger } from "@teacher-exam/ui"
+import { Badge, Button, EmptyState, PageHeader } from "@teacher-exam/ui"
 import { Either, Match } from "effect"
-import { BookOpen, ClipboardList, FileText, Key, Layers, Printer } from "lucide-react"
 import { useEffect, useState } from "react"
+import {
+  ExamSheetPrintButtons,
+  type ExamSheetTab,
+  ExamSheetTabs
+} from "../components/exam-sheet/exam-sheet-controls.js"
 import {
   acceptedQuestions,
   ExamSheetContent,
@@ -78,7 +82,7 @@ function ShareRouteError({ error }: { error: Error }) {
 function PublicSharePage() {
   const exam = Route.useLoaderData()
   const { slug } = Route.useParams()
-  const [tab, setTab] = useState<"semua" | "soal" | "lj" | "kunci" | "pembahasan">("semua")
+  const [tab, setTab] = useState<ExamSheetTab>("semua")
 
   const subjectLabel = resolveExamSubjectLabel(exam)
   const title = displayExamTitle(exam.title)
@@ -133,51 +137,10 @@ function PublicSharePage() {
           </div>
 
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-            <Tabs
-              value={tab}
-              onValueChange={(v) => setTab(v as typeof tab)}
-              className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain"
-            >
-              <TabsList className="w-max">
-                <TabsTrigger value="semua">
-                  <Layers className="h-3.5 w-3.5 mr-1.5" /> Semua
-                </TabsTrigger>
-                <TabsTrigger value="soal">
-                  <FileText className="h-3.5 w-3.5 mr-1.5" /> Soal
-                </TabsTrigger>
-                <TabsTrigger value="lj">
-                  <ClipboardList className="h-3.5 w-3.5 mr-1.5" /> Lembar Jawaban
-                </TabsTrigger>
-                <TabsTrigger value="kunci">
-                  <Key className="h-3.5 w-3.5 mr-1.5" /> Kunci
-                </TabsTrigger>
-                {hasPembahasan ?
-                  (
-                    <TabsTrigger value="pembahasan">
-                      <BookOpen className="h-3.5 w-3.5 mr-1.5" /> Pembahasan
-                    </TabsTrigger>
-                  ) :
-                  null}
-              </TabsList>
-            </Tabs>
+            <ExamSheetTabs tab={tab} onTabChange={setTab} showPembahasan={hasPembahasan} />
 
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="ghost" size="sm" onClick={() => triggerPrint("soal")}>
-                <Printer className="h-3.5 w-3.5 mr-1.5" /> Cetak Soal
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => triggerPrint("lj")}>
-                <Printer className="h-3.5 w-3.5 mr-1.5" /> Cetak LJ
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => triggerPrint("kunci")}>
-                <Printer className="h-3.5 w-3.5 mr-1.5" /> Cetak Kunci
-              </Button>
-              {hasPembahasan ?
-                (
-                  <Button variant="ghost" size="sm" onClick={() => triggerPrint("pembahasan")}>
-                    <Printer className="h-3.5 w-3.5 mr-1.5" /> Cetak Pembahasan
-                  </Button>
-                ) :
-                null}
+              <ExamSheetPrintButtons showPembahasan={hasPembahasan} />
               <ExportMenu
                 onExport={(format) => handleExport(format, "soal")}
                 onPrint={() => triggerPrint("all")}
