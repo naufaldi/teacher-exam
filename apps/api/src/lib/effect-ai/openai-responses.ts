@@ -104,7 +104,59 @@ function writeBase64(out: Buffer, offset: number, bytes: Uint8Array): number {
   return written
 }
 
-function encodeRequestBody(payload: Record<string, unknown>, pdfs: ReadonlyArray<PendingPdf>): string | Uint8Array {
+type RequestBody = string | Uint8Array | ReadableStream<Uint8Array>
+
+type FixedLengthStreamConstructor = new(expectedLength: number) => TransformStream<Uint8Array, Uint8Array>
+
+function fixedLengthStream(): FixedLengthStreamConstructor | undefined {
+  return (globalThis as { FixedLengthStream?: FixedLengthStreamConstructor }).FixedLengthStream
+}
+
+function streamParts(
+  parts: ReadonlyArray<string | Uint8Array>,
+  total: number,
+  FixedLength: FixedLengthStreamConstructor
+): ReadableStream<Uint8Array> {
+  let index = 0
+  let start = 0
+  const source = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      for (;;) {
+        const part = parts[index]
+        if (part === undefined) {
+          controller.close()
+          return
+        }
+        if (typeof part === "string") {
+          index++
+          if (part.length > 0) {
+            controller.enqueue(Buffer.from(part, "utf8"))
+            return
+          }
+          continue
+        }
+        const offset = start
+        const length = Math.min(base64ChunkBytes, part.byteLength - offset)
+        start += length
+        if (start >= part.byteLength) {
+          index++
+          start = 0
+        }
+        if (length > 0) {
+          const chunk = Buffer.from(part.buffer, part.byteOffset + offset, length).toString("base64")
+          controller.enqueue(Buffer.from(chunk, "latin1"))
+          return
+        }
+      }
+    },
+    cancel() {
+      index = parts.length
+    }
+  }, { highWaterMark: 0 })
+  return source.pipeThrough(new FixedLength(total))
+}
+
+function encodeRequestBody(payload: Record<string, unknown>, pdfs: ReadonlyArray<PendingPdf>): RequestBody {
   const json = JSON.stringify(payload)
   if (pdfs.length === 0) {
     return json
@@ -126,6 +178,10 @@ function encodeRequestBody(payload: Record<string, unknown>, pdfs: ReadonlyArray
   for (const part of parts) {
     total += typeof part === "string" ? Buffer.byteLength(part, "utf8") : base64Length(part.byteLength)
   }
+  const FixedLength = fixedLengthStream()
+  if (FixedLength !== undefined) {
+    return streamParts(parts, total, FixedLength)
+  }
   const out = Buffer.allocUnsafe(total)
   let offset = 0
   for (const part of parts) {
@@ -137,7 +193,7 @@ function encodeRequestBody(payload: Record<string, unknown>, pdfs: ReadonlyArray
   return out
 }
 
-function requestBody(request: OpenAiCompletionRequest, extra: Record<string, unknown> = {}): string | Uint8Array {
+function requestBody(request: OpenAiCompletionRequest, extra: Record<string, unknown> = {}): RequestBody {
   const batch = crypto.randomUUID()
   const pdfs: Array<PendingPdf> = []
   const fileParts = request.files.map((file, index) => {
@@ -235,7 +291,7 @@ function readUsage(body: { readonly usage?: OpenAiUsageBody }): OpenAiFinishPart
 
 const defaultApiUrl = "https://api.openai.com/v1"
 
-async function postResponses(request: OpenAiCompletionRequest, body: string | Uint8Array): Promise<Response> {
+async function postResponses(request: OpenAiCompletionRequest, body: RequestBody): Promise<Response> {
   const base = (request.apiUrl ?? defaultApiUrl).replace(/\/+$/, "")
   const response = await globalThis.fetch(`${base}/responses`, {
     method: "POST",
