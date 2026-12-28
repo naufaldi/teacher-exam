@@ -96,6 +96,122 @@ async function loadSessions(file: string) {
   return { run }
 }
 
+function seedOpenSession(file: string) {
+  const sqlite = new Database(file)
+  try {
+    sqlite.prepare(
+      "INSERT INTO exam_sessions (id, exam_id, class_id, session_code, opens_at, closes_at, duration_minutes, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+    ).run("ses-open", "exam-1", "cls-1", "ABC123", Date.now() - HOUR, Date.now() + HOUR, 60, "open")
+  } finally {
+    sqlite.close()
+  }
+}
+
+function readAttemptRow(file: string, token: string) {
+  const sqlite = new Database(file, { readonly: true })
+  try {
+    return sqlite.prepare("SELECT answers, submitted_at AS submittedAt FROM session_students WHERE token = ?")
+      .get(token) as { answers: string | null; submittedAt: number | null } | undefined
+  } finally {
+    sqlite.close()
+  }
+}
+
+const MIXED_DRAFT = {
+  "q-1": { _tag: "mcq_single", answer: "a" },
+  "q-2": { _tag: "mcq_multi", answers: ["a", "c"] },
+  "q-3": { _tag: "true_false", answers: [true, null, null] }
+}
+const MIXED_SUBMITTED = {
+  "q-1": { _tag: "mcq_single", answer: "b" },
+  "q-2": { _tag: "mcq_multi", answers: ["c", "a"] },
+  "q-3": { _tag: "true_false", answers: [true, false, null] }
+}
+
+describe("student answer submission against SQLite", () => {
+  beforeEach(async () => {
+    const dir = mkdtempSync(join(tmpdir(), "teacher-exam-session-answers-"))
+    filename = join(dir, "sessions.sqlite")
+    await applySqliteMigrations(filename)
+    seed(filename)
+    seedOpenSession(filename)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("autosaves draft answers, resumes them, and persists the submitted answers for every supported type", async () => {
+    const { run } = await loadSessions(filename)
+    const started = Either.getOrThrow(await run((s) => s.startSession("ABC123", { studentName: "Budi" })))
+    expect(started.answers).toEqual({})
+    const token = started.token
+
+    const saved = await run((s) => s.saveAnswers("ABC123", { token, answers: MIXED_DRAFT }))
+    expect(Either.isRight(saved)).toBe(true)
+    const draftRow = readAttemptRow(filename, token)
+    expect(draftRow?.submittedAt).toBeNull()
+    expect(JSON.parse(draftRow?.answers ?? "null")).toEqual(MIXED_DRAFT)
+
+    const resumed = Either.getOrThrow(await run((s) => s.startSession("ABC123", { token })))
+    expect(resumed.submittedAt).toBeNull()
+    expect(resumed.answers).toEqual(MIXED_DRAFT)
+
+    const submitted = await run((s) => s.submitSession("ABC123", { token, answers: MIXED_SUBMITTED }))
+    expect(Either.isRight(submitted)).toBe(true)
+    const submittedRow = readAttemptRow(filename, token)
+    expect(submittedRow?.submittedAt).not.toBeNull()
+    expect(JSON.parse(submittedRow?.answers ?? "null")).toEqual(MIXED_SUBMITTED)
+
+    const reopened = Either.getOrThrow(await run((s) => s.startSession("ABC123", { token })))
+    expect(reopened.submittedAt).not.toBeNull()
+    expect(reopened.answers).toEqual(MIXED_SUBMITTED)
+  })
+
+  it("keeps the first submitted answers when a duplicate submit or a late autosave arrives", async () => {
+    const { run } = await loadSessions(filename)
+    const started = Either.getOrThrow(await run((s) => s.startSession("ABC123", { studentName: "Budi" })))
+    const token = started.token
+    const first = await run((s) => s.submitSession("ABC123", { token, answers: MIXED_SUBMITTED }))
+    expect(Either.isRight(first)).toBe(true)
+    const firstRow = readAttemptRow(filename, token)
+
+    const overwrite = { "q-1": { _tag: "mcq_single", answer: "d" } }
+    const duplicate = await run((s) => s.submitSession("ABC123", { token, answers: overwrite }))
+    expect(Either.isLeft(duplicate) && duplicate.left._tag).toBe("SessionAlreadySubmittedError")
+
+    const lateSave = await run((s) => s.saveAnswers("ABC123", { token, answers: overwrite }))
+    expect(Either.isLeft(lateSave) && lateSave.left._tag).toBe("SessionAlreadySubmittedError")
+
+    const finalRow = readAttemptRow(filename, token)
+    expect(finalRow?.submittedAt).toBe(firstRow?.submittedAt)
+    expect(JSON.parse(finalRow?.answers ?? "null")).toEqual(MIXED_SUBMITTED)
+  })
+
+  it("keeps the submitted answers when a stale autosave races the submit", async () => {
+    const { run } = await loadSessions(filename)
+    const started = Either.getOrThrow(await run((s) => s.startSession("ABC123", { studentName: "Budi" })))
+    const token = started.token
+    const stale = { "q-1": { _tag: "mcq_single", answer: "a" } }
+    const [saved, submitted] = Either.getOrThrow(
+      await run((s) =>
+        Effect.all([
+          Effect.either(s.saveAnswers("ABC123", { token, answers: stale })),
+          Effect.either(s.submitSession("ABC123", { token, answers: MIXED_SUBMITTED }))
+        ], { concurrency: "unbounded" })
+      )
+    )
+
+    expect(Either.isRight(submitted)).toBe(true)
+    if (Either.isLeft(saved)) {
+      expect(saved.left._tag).toBe("SessionAlreadySubmittedError")
+    }
+    const row = readAttemptRow(filename, token)
+    expect(row?.submittedAt).not.toBeNull()
+    expect(JSON.parse(row?.answers ?? "null")).toEqual(MIXED_SUBMITTED)
+  })
+})
+
 describe("creating an exam session against SQLite", () => {
   beforeEach(async () => {
     const dir = mkdtempSync(join(tmpdir(), "teacher-exam-session-code-"))

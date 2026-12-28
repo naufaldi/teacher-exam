@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   CreateSessionInputSchema,
   ExamSessionSchema,
+  SessionAttemptSchema,
   SessionDetailResponseSchema,
   SessionSchema,
   SessionStudentSchema,
@@ -118,6 +119,37 @@ describe("sessions schemas", () => {
       answers: {
         "q-1": { _tag: "mcq_single", answer: "a" },
         "q-2": { _tag: "true_false", answers: [true, false, true] }
+      }
+    })
+    expect(Either.isRight(decoded)).toBe(true)
+  })
+
+  it("decodes a partially answered true_false answer with null for unanswered statements", () => {
+    const decoded = Schema.decodeUnknownEither(SubmitSessionInputSchema)({
+      token: "tok-abc",
+      answers: {
+        "q-1": { _tag: "mcq_single", answer: "a" },
+        "q-2": { _tag: "mcq_multi", answers: ["a", "c"] },
+        "q-3": { _tag: "true_false", answers: [null, false, null] }
+      }
+    })
+    expect(Either.isRight(decoded)).toBe(true)
+  })
+
+  it("decodes SessionAttemptSchema with saved nullable true_false answers on resume", () => {
+    const decoded = Schema.decodeUnknownEither(SessionAttemptSchema)({
+      id: "ss-1",
+      sessionId: "ses-1",
+      studentId: null,
+      studentName: "Budi",
+      identifier: null,
+      token: "tok-abc",
+      joinedAt: OPEN,
+      submittedAt: null,
+      deadlineAt: CLOSE,
+      serverNow: OPEN,
+      answers: {
+        "q-3": { _tag: "true_false", answers: [null, false, null] }
       }
     })
     expect(Either.isRight(decoded)).toBe(true)

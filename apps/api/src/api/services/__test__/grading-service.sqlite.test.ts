@@ -181,6 +181,75 @@ function seedClass(file: string, studentCount: number, questionCount: number) {
   }
 }
 
+describe("grading nullable true_false answers against SQLite", () => {
+  it("grades full boolean answers as correct and keeps null partial answers wrong", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "teacher-exam-grading-tf-"))
+    const file = join(dir, "grading.sqlite")
+    await applySqliteMigrations(file)
+    const sqlite = new Database(file)
+    try {
+      sqlite.prepare(
+        "INSERT INTO user (id, name, email, username) VALUES ('guru-3', 'Guru Tiga', 'g3@example.test', 'guru3')"
+      )
+        .run()
+      sqlite.prepare("INSERT INTO classes (id, user_id, name) VALUES ('cls-3', 'guru-3', '5C')").run()
+      sqlite.prepare(
+        "INSERT INTO exams (id, user_id, title, grade, difficulty, status) VALUES ('exam-3', 'guru-3', 'UH Benar Salah', 5, 'sedang', 'final')"
+      ).run()
+      const payload = JSON.stringify({
+        statements: [
+          { text: "Pernyataan 1", answer: true },
+          { text: "Pernyataan 2", answer: false },
+          { text: "Pernyataan 3", answer: true }
+        ]
+      })
+      sqlite.prepare(
+        "INSERT INTO questions (id, exam_id, number, text, type, payload, status) VALUES ('q-tf', 'exam-3', 1, 'Tentukan benar atau salah.', 'true_false', ?, 'accepted')"
+      ).run(payload)
+      sqlite.prepare(
+        "INSERT INTO exam_sessions (id, exam_id, class_id, session_code, opens_at, closes_at, duration_minutes, status) VALUES ('ses-tf', 'exam-3', 'cls-3', 'TF0001', ?, ?, 30, 'closed')"
+      ).run(NOW - 120 * MINUTE, NOW - 10 * MINUTE)
+      const student = sqlite.prepare(
+        "INSERT INTO session_students (id, session_id, student_name, token, joined_at, submitted_at, answers) VALUES (?, 'ses-tf', ?, ?, ?, ?, ?)"
+      )
+      const rows = [
+        ["tf-full", "Lengkap", JSON.stringify({ "q-tf": { _tag: "true_false", answers: [true, false, true] } })],
+        ["tf-null", "Sebagian", JSON.stringify({ "q-tf": { _tag: "true_false", answers: [true, null, true] } })],
+        ["tf-allnull", "Kosong", JSON.stringify({ "q-tf": { _tag: "true_false", answers: [null, null, null] } })]
+      ] as const
+      for (const [id, name, answers] of rows) {
+        student.run(id, name, `tok-${id}`, NOW - 60 * MINUTE, NOW - 30 * MINUTE, answers)
+      }
+    } finally {
+      sqlite.close()
+    }
+
+    const { GradingService, layer } = await loadGrading(file)
+    const graded = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function*() {
+          const grading = yield* GradingService
+          return yield* grading.gradeSession("guru-3", "ses-tf")
+        }).pipe(Effect.provide(layer))
+      )
+    )
+    expect(graded).toEqual({ gradedCount: 3 })
+    const reader = new Database(file, { readonly: true })
+    try {
+      const results = reader.prepare(
+        "SELECT session_student_id AS id, correct_count AS correct, score FROM session_results WHERE session_id = 'ses-tf' ORDER BY session_student_id"
+      ).all() as Array<{ id: string; correct: number; score: number }>
+      expect(results).toEqual([
+        { id: "tf-allnull", correct: 0, score: 0 },
+        { id: "tf-full", correct: 1, score: 100 },
+        { id: "tf-null", correct: 0, score: 0 }
+      ])
+    } finally {
+      reader.close()
+    }
+  })
+})
+
 describe("grading a full class within D1 limits", () => {
   it("grades 100 students x 20 questions in 20 statements with at most 100 binds each", async () => {
     const dir = mkdtempSync(join(tmpdir(), "teacher-exam-grading-big-"))

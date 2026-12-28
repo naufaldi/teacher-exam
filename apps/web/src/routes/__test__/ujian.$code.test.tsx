@@ -151,7 +151,7 @@ describe("Ujian take-exam route", () => {
     await waitFor(() => expect(startMock).toHaveBeenCalled())
   })
 
-  it("submits answers after enrolling", async () => {
+  it("submits the student's selected answers after enrolling", async () => {
     const user = userEvent.setup()
     getMock.mockResolvedValue(Either.right(makeDetail()))
     startMock.mockResolvedValue(Either.right(makeAttempt()))
@@ -168,7 +168,12 @@ describe("Ujian take-exam route", () => {
     await user.click(firstRadio)
     await user.click(screen.getByRole("button", { name: /kumpulkan/i }))
 
-    await waitFor(() => expect(submitMock).toHaveBeenCalled())
+    await waitFor(() =>
+      expect(submitMock).toHaveBeenCalledWith("ABC123", {
+        token: "tok-1",
+        answers: { "q-1": { _tag: "mcq_single", answer: "a" } }
+      })
+    )
   })
 
   it("shows expired notice when window is closed", async () => {

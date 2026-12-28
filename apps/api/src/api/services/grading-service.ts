@@ -106,7 +106,7 @@ function toSessionResult(row: ResultRow): SessionResult {
 type DecodedAnswer =
   | { _tag: "mcq_single"; answer: string }
   | { _tag: "mcq_multi"; answers: Array<string> }
-  | { _tag: "true_false"; answers: Array<boolean> }
+  | { _tag: "true_false"; answers: Array<boolean | null> }
 
 function readAnswer(raw: unknown): DecodedAnswer | null {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null
@@ -119,7 +119,7 @@ function readAnswer(raw: unknown): DecodedAnswer | null {
     return { _tag: "mcq_multi", answers: obj["answers"] as Array<string> }
   }
   if (tag === "true_false" && Array.isArray(obj["answers"])) {
-    return { _tag: "true_false", answers: obj["answers"] as Array<boolean> }
+    return { _tag: "true_false", answers: obj["answers"] as Array<boolean | null> }
   }
   return null
 }
