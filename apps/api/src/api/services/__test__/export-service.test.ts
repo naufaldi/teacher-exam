@@ -736,6 +736,97 @@ describe("ExportService browser lifecycle", () => {
     expect(browser.state.closeCalls).toBe(1)
   })
 
+  it("keeps the browser open while an export is still in flight", async () => {
+    const browser = makeFakeBrowser()
+    const pdfGate = deferred<void>()
+    const defaultNewPage = browser.handle.newPage
+    browser.handle.newPage = async () => {
+      const page = await defaultNewPage()
+      page.pdf = async () => {
+        await pdfGate.promise
+        return new TextEncoder().encode("%PDF-fake")
+      }
+      return page
+    }
+    const runtime = ManagedRuntime.make(makeExportServiceLive({
+      idleTimeoutMs: 30,
+      launchBrowser: async () => browser.handle
+    }))
+    try {
+      const pending = runtime.runPromise(exportPdf())
+      await waitFor(() => browser.state.pages.length === 1)
+      await new Promise((resolve) => setTimeout(resolve, 80))
+      expect(browser.state.closeCalls).toBe(0)
+      expect(browser.state.pages[0]?.closed).toBe(false)
+      pdfGate.resolve()
+      expect(pdfSignature(await pending)).toBe("%PDF")
+      expect(await waitFor(() => browser.state.closeCalls === 1)).toBe(true)
+      expect(browser.state.pages[0]?.closed).toBe(true)
+    } finally {
+      pdfGate.resolve()
+      await runtime.dispose()
+    }
+  })
+
+  it("waits for an idle close in progress before launching a new browser", async () => {
+    const closeGate = deferred<void>()
+    const first = makeFakeBrowser()
+    first.handle.close = async () => {
+      first.state.closeCalls += 1
+      await closeGate.promise
+    }
+    const second = makeFakeBrowser()
+    let launches = 0
+    const runtime = ManagedRuntime.make(makeExportServiceLive({
+      idleTimeoutMs: 20,
+      launchBrowser: async () => {
+        launches += 1
+        return launches === 1 ? first.handle : second.handle
+      }
+    }))
+    try {
+      expect(pdfSignature(await runtime.runPromise(exportPdf()))).toBe("%PDF")
+      expect(await waitFor(() => first.state.closeCalls === 1)).toBe(true)
+      const secondExport = runtime.runPromise(exportPdf())
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(launches).toBe(1)
+      closeGate.resolve()
+      expect(pdfSignature(await secondExport)).toBe("%PDF")
+      expect(launches).toBe(2)
+      expect(second.state.pages[0]?.closed).toBe(true)
+      expect(first.state.closeCalls).toBe(1)
+    } finally {
+      closeGate.resolve()
+      await runtime.dispose()
+    }
+  })
+
+  it("does not double-close a browser that disconnects while opening a page", async () => {
+    const first = makeFakeBrowser()
+    first.handle.newPage = async () => {
+      first.state.disconnected?.()
+      throw new Error("browser crashed")
+    }
+    const second = makeFakeBrowser()
+    let launches = 0
+    const runtime = ManagedRuntime.make(makeExportServiceLive({
+      idleTimeoutMs: 60_000,
+      launchBrowser: async () => {
+        launches += 1
+        return launches === 1 ? first.handle : second.handle
+      }
+    }))
+    try {
+      const failed = await runtime.runPromise(exportPdf().pipe(Effect.either))
+      expect(failed._tag).toBe("Left")
+      expect(first.state.closeCalls).toBe(1)
+      expect(pdfSignature(await runtime.runPromise(exportPdf()))).toBe("%PDF")
+      expect(launches).toBe(2)
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
   it("uses the Worker Browser Run binding without launching local Chromium", async () => {
     let launches = 0
     const runtime = ManagedRuntime.make(makeExportServiceLive({

@@ -116,7 +116,6 @@ function createBrowserLifecycle(
   let idleTimer: ReturnType<typeof setTimeout> | null = null
   let activeRenders = 0
   let disposed = false
-  const closingByHandle = new WeakMap<BrowserHandle, Promise<void>>()
 
   const cancelIdleTimer = () => {
     if (idleTimer !== null) {
@@ -126,14 +125,11 @@ function createBrowserLifecycle(
   }
 
   const closeHandle = (handle: BrowserHandle): Promise<void> => {
-    const existing = closingByHandle.get(handle)
-    if (existing !== undefined) return existing
     const promise = Promise.resolve()
       .then(() => handle.close())
       .catch(() => {
         // Closing a dead browser is best-effort; the cached handle is already dropped.
       })
-    closingByHandle.set(handle, promise)
     closingPromise = promise
     void promise.then(() => {
       if (closingPromise === promise) closingPromise = null
@@ -142,10 +138,9 @@ function createBrowserLifecycle(
   }
 
   const dropBrowser = (handle: BrowserHandle): Promise<void> => {
-    if (browser === handle) {
-      browser = null
-      cancelIdleTimer()
-    }
+    if (browser !== handle) return Promise.resolve()
+    browser = null
+    cancelIdleTimer()
     return closeHandle(handle)
   }
 
@@ -154,7 +149,7 @@ function createBrowserLifecycle(
       try {
         const handle = await Promise.resolve().then(() => launchBrowser())
         if (disposed) {
-          await dropBrowser(handle)
+          await closeHandle(handle)
           throw new ExportError({ reason: "Export service is shutting down" })
         }
         handle.onDisconnect?.(() => {
