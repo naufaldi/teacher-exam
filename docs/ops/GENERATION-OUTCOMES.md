@@ -114,11 +114,11 @@ Token counts live in the API logs, one line per AI call, not one per attempt. A 
 A successful call logs a line like this:
 
 ```text
-[ai] {"scope":"ai.languageModel.generateText","model":"gpt-6-luna","durationMs":4210,"finishReason":"stop","usage":{"inputTokens":5120,"outputTokens":2380,...}}
+[ai] {"scope":"ai.languageModel.generateObject","model":"gpt-6-luna","durationMs":4210,"finishReason":"stop","usage":{"inputTokens":5120,"outputTokens":2380,"totalTokens":7500,"cachedInputTokens":4096}}
 ```
 
-- `scope` names the call type: `ai.languageModel.generateText` for exam generation, `ai.languageModel.generateObject` for structured calls and `ai.languageModel.streamText` for streamed discussion.
-- `usage` is the token object the provider returned for that one call. Which fields appear depends on the provider. Read cached input tokens only if the field is present.
+- `scope` names the call type. `ai.languageModel.generateObject` is structured output, which exam generation and curriculum validation use first. `ai.languageModel.generateText` is plain text, used for discussion and as the fallback when structured output fails.
+- `usage` holds only token counts for that one call: `inputTokens`, `outputTokens`, `totalTokens`, and `reasoningTokens` or `cachedInputTokens` when the provider reports them. A missing field means the provider did not report it, not zero. The line never contains the prompt or the model's output.
 - Success lines are written only when `AI_LOG=1` (or in local dev). Failed calls always log a `warn` line, which has no usage.
 
 Where to read them:

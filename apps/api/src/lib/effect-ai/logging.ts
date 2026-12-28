@@ -5,9 +5,28 @@ export interface GenerateTextLogMeta {
   event: string
   durationMs: number
   finishReason?: string
-  usage?: unknown
+  usage?: TokenUsage
   status?: number
   message?: string
+}
+
+export interface TokenUsage {
+  readonly inputTokens?: number | undefined
+  readonly outputTokens?: number | undefined
+  readonly totalTokens?: number | undefined
+  readonly reasoningTokens?: number | undefined
+  readonly cachedInputTokens?: number | undefined
+}
+
+const usageFields = ["inputTokens", "outputTokens", "totalTokens", "reasoningTokens", "cachedInputTokens"] as const
+
+function tokenCounts(usage: TokenUsage): Record<string, number> {
+  const counts: Record<string, number> = {}
+  for (const field of usageFields) {
+    const value = usage[field]
+    if (typeof value === "number" && Number.isFinite(value)) counts[field] = value
+  }
+  return counts
 }
 
 export function logGenerateTextSuccess(meta: GenerateTextLogMeta): void {
@@ -15,7 +34,7 @@ export function logGenerateTextSuccess(meta: GenerateTextLogMeta): void {
     model: meta.model,
     durationMs: meta.durationMs,
     ...(meta.finishReason !== undefined ? { finishReason: meta.finishReason } : {}),
-    ...(meta.usage !== undefined ? { usage: meta.usage } : {})
+    ...(meta.usage !== undefined ? { usage: tokenCounts(meta.usage) } : {})
   })
 }
 
