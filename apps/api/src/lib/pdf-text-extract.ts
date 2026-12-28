@@ -5,9 +5,9 @@ import { PDF_PAGE_CAP } from "./pdf-limits"
 type PDFDocumentProxy = Awaited<ReturnType<typeof openPdf>>
 
 const MIN_PAGE_LETTERS = 20
-const MAX_UNUSED_FONTS = 4
-const MAX_FONTS_TO_REPARSE = 3
-const MAX_FONT_RELEASES = 7
+const MAX_UNUSED_FONTS = 8
+const MAX_FONTS_TO_REPARSE = 2
+const MAX_FONT_RELEASES = 3
 
 export interface PdfPageText {
   readonly page: number

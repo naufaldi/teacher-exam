@@ -136,8 +136,8 @@ describe("extractPdfText memory", () => {
     expect(documents.cleanups).toBe(0)
   })
 
-  it("releases fonts at most seven times when they cannot be recognised again", async () => {
-    const bytes = await pdfWithFonts(60, (page) => [0, 1, 2].map((font) => font + (page % 4) * 3), {
+  it("releases fonts at most three times when they cannot be recognised again", async () => {
+    const bytes = await pdfWithFonts(60, (page) => [0, 1].map((font) => font + (page % 6) * 2), {
       descriptors: false
     })
 
@@ -146,8 +146,9 @@ describe("extractPdfText memory", () => {
     expect(result._tag).toBe("ok")
     if (result._tag !== "ok") return
     expect(result.pages).toHaveLength(60)
-    expect(result.pages[59]?.text).toContain("Halaman 60 memakai huruf 2 untuk materi pecahan")
-    expect(documents.cleanups).toBeLessThanOrEqual(7)
+    expect(result.pages[59]?.text).toContain("Halaman 60 memakai huruf 1 untuk materi pecahan")
+    expect(documents.cleanups).toBeGreaterThan(0)
+    expect(documents.cleanups).toBeLessThanOrEqual(3)
   })
 
   it("closes the document and returns no partial pages when a later page fails", async () => {
