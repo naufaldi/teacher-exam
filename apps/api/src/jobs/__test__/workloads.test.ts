@@ -267,6 +267,28 @@ it.each(["queued", "running"])("extracts a %s PDF once, including recovery after
   expect(Math.max(...binds)).toBeLessThanOrEqual(100)
 })
 
+it("stores no chunks when a later page of the PDF cannot be read", async () => {
+  const { getObject, layer, store } = fixture()
+  const pdf = await PDFDocument.create()
+  pdf.addPage().drawText("Materi untuk halaman buku pelajaran nomor 1")
+  const missing = pdf.addPage()
+  await pdf.flush()
+  pdf.context.delete(missing.ref)
+  getObject.mockReturnValue(Effect.succeed(Buffer.from(await pdf.save())))
+  store.exec(`INSERT INTO pdf_uploads (id,user_id,file_name,file_size,storage_key)
+    VALUES ('pdf','teacher','sample.pdf',999,'synthetic');
+    INSERT INTO ingest_jobs (id,pdf_upload_id,status) VALUES ('ingest','pdf','queued')`)
+
+  await Effect.runPromise(processQueuedIngestJobs().pipe(Effect.provide(layer)))
+
+  expect(store.prepare("SELECT status, error_message FROM pdf_uploads").get()).toEqual({
+    status: "failed",
+    error_message: "PDF hasil scan belum didukung"
+  })
+  expect(store.prepare("SELECT status FROM ingest_jobs").get()).toEqual({ status: "failed" })
+  expect(store.prepare("SELECT * FROM document_chunks").all()).toHaveLength(0)
+})
+
 it.each(["Node SQLite", "D1"])("keeps one copy during concurrent corpus imports on %s", async (adapter) => {
   const directory = mkdtempSync(join(tmpdir(), "corpus-"))
   const filename = adapter === "D1" ? ":memory:" : join(directory, "test.sqlite")
