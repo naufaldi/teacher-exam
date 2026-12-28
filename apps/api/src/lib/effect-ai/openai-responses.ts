@@ -71,38 +71,88 @@ function fileBytes(data: OpenAiFilePart["data"]): Uint8Array {
   throw new Error("OpenAI file parts must be inline bytes")
 }
 
-const pdfDataUrls = new WeakMap<Uint8Array, string>()
+const pdfDataUrlPrefix = "data:application/pdf;base64,"
+const base64ChunkBytes = 3 * 16 * 1024
 
-function encodePdfDataUrl(bytes: Uint8Array): string {
-  const base64 = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64")
-  return `data:application/pdf;base64,${base64}`
+interface PendingPdf {
+  readonly marker: string
+  readonly bytes: Uint8Array
 }
 
-function pdfDataUrl(data: OpenAiFilePart["data"]): string {
-  if (!(data instanceof Uint8Array)) {
-    return encodePdfDataUrl(fileBytes(data))
-  }
-  const cached = pdfDataUrls.get(data)
-  if (cached !== undefined) {
-    return cached
-  }
-  const encoded = encodePdfDataUrl(data)
-  pdfDataUrls.set(data, encoded)
-  return encoded
-}
-
-function fileContent(file: OpenAiFilePart): Record<string, string> {
+function fileContent(file: OpenAiFilePart, marker: string): Record<string, string> {
   if (file.mediaType !== "application/pdf") {
     throw new Error(`Unsupported OpenAI file media type: ${file.mediaType}`)
   }
   return {
     type: "input_file",
     filename: file.fileName ?? "materi.pdf",
-    file_data: pdfDataUrl(file.data)
+    file_data: marker
   }
 }
 
-function requestPayload(request: OpenAiCompletionRequest): Record<string, unknown> {
+function base64Length(byteLength: number): number {
+  return Math.ceil(byteLength / 3) * 4
+}
+
+function writeBase64(out: Buffer, offset: number, bytes: Uint8Array): number {
+  let written = offset
+  for (let start = 0; start < bytes.byteLength; start += base64ChunkBytes) {
+    const length = Math.min(base64ChunkBytes, bytes.byteLength - start)
+    const chunk = Buffer.from(bytes.buffer, bytes.byteOffset + start, length).toString("base64")
+    written += out.write(chunk, written, "latin1")
+  }
+  return written
+}
+
+function encodeRequestBody(payload: Record<string, unknown>, pdfs: ReadonlyArray<PendingPdf>): string | Uint8Array {
+  const json = JSON.stringify(payload)
+  if (pdfs.length === 0) {
+    return json
+  }
+  const parts: Array<string | Uint8Array> = []
+  let cursor = 0
+  for (const pdf of pdfs) {
+    const quoted = JSON.stringify(pdf.marker)
+    const at = json.indexOf(quoted)
+    if (at < cursor || json.lastIndexOf(quoted) !== at) {
+      throw new Error("OpenAI PDF placeholder must appear exactly once")
+    }
+    parts.push(`${json.slice(cursor, at)}"${pdfDataUrlPrefix}`, pdf.bytes)
+    cursor = at + quoted.length - 1
+  }
+  parts.push(json.slice(cursor))
+
+  let total = 0
+  for (const part of parts) {
+    total += typeof part === "string" ? Buffer.byteLength(part, "utf8") : base64Length(part.byteLength)
+  }
+  const out = Buffer.allocUnsafe(total)
+  let offset = 0
+  for (const part of parts) {
+    offset = typeof part === "string" ? offset + out.write(part, offset, "utf8") : writeBase64(out, offset, part)
+  }
+  if (offset !== total) {
+    throw new Error("OpenAI request body length mismatch")
+  }
+  return out
+}
+
+function requestBody(request: OpenAiCompletionRequest, extra: Record<string, unknown> = {}): string | Uint8Array {
+  const batch = crypto.randomUUID()
+  const pdfs: Array<PendingPdf> = []
+  const fileParts = request.files.map((file, index) => {
+    const marker = `teacher-exam-pdf:${batch}:${index}`
+    const content = fileContent(file, marker)
+    pdfs.push({ marker, bytes: fileBytes(file.data) })
+    return content
+  })
+  return encodeRequestBody({ ...requestPayload(request, fileParts), ...extra }, pdfs)
+}
+
+function requestPayload(
+  request: OpenAiCompletionRequest,
+  fileParts: ReadonlyArray<Record<string, string>>
+): Record<string, unknown> {
   const payload: Record<string, unknown> = {
     model: request.model,
     max_output_tokens: request.maxOutputTokens,
@@ -114,7 +164,7 @@ function requestPayload(request: OpenAiCompletionRequest): Record<string, unknow
       {
         role: "user",
         content: [
-          ...request.files.map((file) => fileContent(file)),
+          ...fileParts,
           { type: "input_text", text: request.userText }
         ]
       }
@@ -185,7 +235,7 @@ function readUsage(body: { readonly usage?: OpenAiUsageBody }): OpenAiFinishPart
 
 const defaultApiUrl = "https://api.openai.com/v1"
 
-async function postResponses(request: OpenAiCompletionRequest, payload: Record<string, unknown>): Promise<Response> {
+async function postResponses(request: OpenAiCompletionRequest, body: string | Uint8Array): Promise<Response> {
   const base = (request.apiUrl ?? defaultApiUrl).replace(/\/+$/, "")
   const response = await globalThis.fetch(`${base}/responses`, {
     method: "POST",
@@ -193,7 +243,7 @@ async function postResponses(request: OpenAiCompletionRequest, payload: Record<s
       authorization: `Bearer ${request.apiKey}`,
       "content-type": "application/json"
     },
-    body: JSON.stringify(payload)
+    body
   })
   if (!response.ok) {
     await response.body?.cancel()
@@ -205,7 +255,7 @@ async function postResponses(request: OpenAiCompletionRequest, payload: Record<s
 export async function completeOpenAiParts(
   request: OpenAiCompletionRequest
 ): Promise<ReadonlyArray<OpenAiResponsePart>> {
-  const response = await postResponses(request, requestPayload(request))
+  const response = await postResponses(request, requestBody(request))
   const decoded = await response.json() as {
     readonly status?: string
     readonly output?: ReadonlyArray<{
@@ -251,7 +301,7 @@ function parseSseEvents(body: string): ReadonlyArray<OpenAiStreamEvent> {
 export async function* streamOpenAiParts(
   request: OpenAiCompletionRequest
 ): AsyncGenerator<OpenAiStreamPart | OpenAiFinishPart> {
-  const response = await postResponses(request, { ...requestPayload(request), stream: true })
+  const response = await postResponses(request, requestBody(request, { stream: true }))
   const events = parseSseEvents(await response.text())
   const failure = events.find((event) => event.type === "error" || event.type === "response.failed")
   if (failure !== undefined) {
