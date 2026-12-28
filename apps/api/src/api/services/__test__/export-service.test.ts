@@ -1,28 +1,195 @@
 import { brandExamId, brandUserId, type ExamWithQuestions, type ExportVariant } from "@teacher-exam/shared"
-import { Effect } from "effect"
+import { Effect, ManagedRuntime } from "effect"
 import fs from "node:fs"
 import { inflateRawSync } from "node:zlib"
 import { describe, expect, it } from "vitest"
+import { setWorkerBrowserRun } from "../export-browser-run.js"
 import { renderExamHtml } from "../export-render.js"
-import { ExportService, ExportServiceLive } from "../export-service.js"
+import {
+  type BrowserHandle,
+  type BrowserPage,
+  ExportService,
+  ExportServiceLive,
+  makeExportServiceLive
+} from "../export-service.js"
 
 const NOW = "2024-01-01T00:00:00.000Z"
 
 /**
- * Playwright ships the chromium module whether or not the browser binary is
- * installed. The PDF path needs the actual binary, so we resolve its
- * executable path and confirm it exists on disk. CI runners without
- * `playwright install` skip the PDF test; local dev and any runner with the
- * browser installed run it for real.
+ * Playwright ships the chromium module whether or not a launchable browser is
+ * installed. The PDF path needs the real browser, so probe it once by launching
+ * and closing it. CI runners without `playwright install` skip the PDF tests;
+ * local dev and any runner with the browser installed run them for real.
  */
+let chromiumLaunchable: Promise<boolean> | null = null
+
 async function chromiumBinaryAvailable(): Promise<boolean> {
-  try {
-    const { chromium } = await import("playwright")
-    return fs.existsSync(chromium.executablePath())
-  } catch {
-    return false
+  if (chromiumLaunchable === null) {
+    chromiumLaunchable = (async () => {
+      try {
+        const { chromium } = await import("playwright")
+        const browser = await chromium.launch({ headless: true })
+        await browser.close()
+        return true
+      } catch {
+        return false
+      }
+    })()
+  }
+  return chromiumLaunchable
+}
+
+function processesOnLinux(): boolean {
+  return fs.existsSync("/proc/self/stat")
+}
+
+function browserMainPids(): Array<number> {
+  const pids: Array<number> = []
+  for (const entry of fs.readdirSync("/proc")) {
+    if (!/^\d+$/.test(entry)) continue
+    try {
+      const stat = fs.readFileSync(`/proc/${entry}/stat`, "utf8")
+      const close = stat.lastIndexOf(")")
+      const fields = stat.slice(close + 2).split(" ")
+      if (Number(fields[1]) !== process.pid) continue
+      const cmdline = fs.readFileSync(`/proc/${entry}/cmdline`, "utf8").replaceAll("\0", " ")
+      if (/chrom(e|ium)/i.test(cmdline)) pids.push(Number(entry))
+    } catch {
+      // Process exited while scanning /proc.
+    }
+  }
+  return pids
+}
+
+function chromeDescendantPids(): Array<number> {
+  const procs = new Map<number, { ppid: number; chrome: boolean }>()
+  for (const entry of fs.readdirSync("/proc")) {
+    if (!/^\d+$/.test(entry)) continue
+    try {
+      const stat = fs.readFileSync(`/proc/${entry}/stat`, "utf8")
+      const close = stat.lastIndexOf(")")
+      const comm = stat.slice(stat.indexOf("(") + 1, close)
+      const fields = stat.slice(close + 2).split(" ")
+      if (fields[0] === "Z") continue
+      const cmdline = fs.readFileSync(`/proc/${entry}/cmdline`, "utf8").replaceAll("\0", " ")
+      procs.set(Number(entry), {
+        ppid: Number(fields[1]),
+        chrome: /chrom(e|ium)/i.test(comm) || cmdline.includes("chrome-headless-shell")
+      })
+    } catch {
+      // Process exited while scanning /proc.
+    }
+  }
+  const tree = new Set<number>([process.pid])
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const [pid, info] of procs) {
+      if (!tree.has(pid) && tree.has(info.ppid)) {
+        tree.add(pid)
+        changed = true
+      }
+    }
+  }
+  return [...tree].filter((pid) => pid !== process.pid && procs.get(pid)?.chrome === true)
+}
+
+function killChromeDescendants(): void {
+  for (const pid of chromeDescendantPids()) {
+    try {
+      process.kill(pid, "SIGKILL")
+    } catch {
+      // Already exited.
+    }
   }
 }
+
+async function waitForNoChrome(timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (chromeDescendantPids().length === 0) return true
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+  return chromeDescendantPids().length === 0
+}
+
+function pdfSignature(bytes: Uint8Array): string {
+  return String.fromCharCode(...Array.from(bytes.slice(0, 4)))
+}
+
+async function chromiumLifecycleAvailable(ctx: { skip: () => void }): Promise<boolean> {
+  if (!processesOnLinux() || !(await chromiumBinaryAvailable())) {
+    ctx.skip()
+    return false
+  }
+  return true
+}
+
+type FakePage = BrowserPage & { closed: boolean; content: string | null }
+
+type FakeBrowser = {
+  handle: BrowserHandle
+  state: {
+    closeCalls: number
+    pages: Array<FakePage>
+    connected: boolean
+    disconnected?: () => void
+  }
+}
+
+function makeFakeBrowser(): FakeBrowser {
+  const state: FakeBrowser["state"] = { closeCalls: 0, pages: [], connected: true }
+  const handle: BrowserHandle = {
+    close: async () => {
+      state.closeCalls += 1
+    },
+    isConnected: () => state.connected,
+    onDisconnect: (listener) => {
+      state.disconnected = listener
+    },
+    newPage: async () => {
+      const page: FakePage = {
+        closed: false,
+        content: null,
+        setContent: async (html) => {
+          page.content = html
+        },
+        pdf: async () => new TextEncoder().encode("%PDF-fake"),
+        close: async () => {
+          page.closed = true
+        }
+      }
+      state.pages.push(page)
+      return page
+    }
+  }
+  return { handle, state }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+async function waitFor(predicate: () => boolean, timeoutMs = 2000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (predicate()) return true
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  return predicate()
+}
+
+const exportPdf = (variant: ExportVariant = "soal") =>
+  Effect.gen(function*() {
+    const service = yield* ExportService
+    return yield* service.exportExamPdf(makeExam(), { variant })
+  })
 
 function makeExam(): ExamWithQuestions {
   return {
@@ -281,5 +448,375 @@ describe("ExportService", () => {
     expect(bytes.length).toBeGreaterThan(0)
     const head = String.fromCharCode(...Array.from(bytes.slice(0, 4)))
     expect(head).toBe("%PDF")
+  })
+
+  it("shares one Chromium browser across concurrent first PDF exports", async (ctx) => {
+    if (!(await chromiumLifecycleAvailable(ctx))) return
+    const preexisting = browserMainPids()
+    const runtime = ManagedRuntime.make(ExportServiceLive)
+    const program = Effect.gen(function*() {
+      const service = yield* ExportService
+      return yield* Effect.all(
+        [
+          service.exportExamPdf(makeExam(), { variant: "soal" }),
+          service.exportExamPdf(makeExam(), { variant: "kunci" })
+        ],
+        { concurrency: "unbounded" }
+      )
+    })
+    try {
+      const bytes = await runtime.runPromise(program)
+      expect(bytes.map(pdfSignature)).toEqual(["%PDF", "%PDF"])
+      const launched = browserMainPids().filter((pid) => !preexisting.includes(pid))
+      expect(launched).toHaveLength(1)
+    } finally {
+      await runtime.dispose()
+      killChromeDescendants()
+    }
+  }, 30_000)
+
+  it("relaunches Chromium after the cached browser crashes", async (ctx) => {
+    if (!(await chromiumLifecycleAvailable(ctx))) return
+    const runtime = ManagedRuntime.make(ExportServiceLive)
+    const program = Effect.gen(function*() {
+      const service = yield* ExportService
+      return yield* service.exportExamPdf(makeExam(), { variant: "soal" })
+    })
+    try {
+      expect(pdfSignature(await runtime.runPromise(program))).toBe("%PDF")
+      const mains = browserMainPids()
+      expect(mains.length).toBeGreaterThan(0)
+      for (const pid of mains) process.kill(pid, "SIGKILL")
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      expect(pdfSignature(await runtime.runPromise(program))).toBe("%PDF")
+    } finally {
+      await runtime.dispose()
+      killChromeDescendants()
+    }
+  }, 30_000)
+
+  it("closes Chromium after the configured idle timeout and renders again on demand", async (ctx) => {
+    if (!(await chromiumLifecycleAvailable(ctx))) return
+    const previous = process.env["PDF_EXPORT_BROWSER_IDLE_MS"]
+    process.env["PDF_EXPORT_BROWSER_IDLE_MS"] = "250"
+    const runtime = ManagedRuntime.make(ExportServiceLive)
+    const program = Effect.gen(function*() {
+      const service = yield* ExportService
+      return yield* service.exportExamPdf(makeExam(), { variant: "soal" })
+    })
+    try {
+      expect(pdfSignature(await runtime.runPromise(program))).toBe("%PDF")
+      expect(browserMainPids().length).toBeGreaterThan(0)
+      expect(await waitForNoChrome(2500)).toBe(true)
+      expect(pdfSignature(await runtime.runPromise(program))).toBe("%PDF")
+    } finally {
+      await runtime.dispose()
+      if (previous === undefined) delete process.env["PDF_EXPORT_BROWSER_IDLE_MS"]
+      else process.env["PDF_EXPORT_BROWSER_IDLE_MS"] = previous
+      killChromeDescendants()
+    }
+  }, 30_000)
+
+  it("closes Chromium when the export runtime is disposed", async (ctx) => {
+    if (!(await chromiumLifecycleAvailable(ctx))) return
+    const runtime = ManagedRuntime.make(ExportServiceLive)
+    const program = Effect.gen(function*() {
+      const service = yield* ExportService
+      return yield* service.exportExamPdf(makeExam(), { variant: "soal" })
+    })
+    try {
+      expect(pdfSignature(await runtime.runPromise(program))).toBe("%PDF")
+      expect(browserMainPids().length).toBeGreaterThan(0)
+      await runtime.dispose()
+      expect(await waitForNoChrome(2500)).toBe(true)
+    } finally {
+      killChromeDescendants()
+    }
+  }, 30_000)
+})
+
+describe("ExportService browser lifecycle", () => {
+  it("launches one browser for concurrent exports and closes it after the idle window", async () => {
+    const launchGate = deferred<BrowserHandle>()
+    const browser = makeFakeBrowser()
+    let launches = 0
+    const runtime = ManagedRuntime.make(makeExportServiceLive({
+      idleTimeoutMs: 80,
+      launchBrowser: () => {
+        launches += 1
+        return launchGate.promise
+      }
+    }))
+    try {
+      const pending = runtime.runPromise(Effect.gen(function*() {
+        const service = yield* ExportService
+        return yield* Effect.all(
+          [
+            service.exportExamPdf(makeExam(), { variant: "soal" }),
+            service.exportExamPdf(makeExam(), { variant: "kunci" })
+          ],
+          { concurrency: "unbounded" }
+        )
+      }))
+      expect(await waitFor(() => launches === 1)).toBe(true)
+      expect(launches).toBe(1)
+      launchGate.resolve(browser.handle)
+      const bytes = await pending
+      expect(bytes.map(pdfSignature)).toEqual(["%PDF", "%PDF"])
+      expect(launches).toBe(1)
+      expect(browser.state.pages).toHaveLength(2)
+      expect(browser.state.pages.every((page) => page.closed)).toBe(true)
+      expect(browser.state.closeCalls).toBe(0)
+      expect(await waitFor(() => browser.state.closeCalls === 1)).toBe(true)
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
+  it("closes the failed page and reuses a healthy browser after a render error", async () => {
+    const browser = makeFakeBrowser()
+    let pageOpens = 0
+    const defaultNewPage = browser.handle.newPage
+    browser.handle.newPage = async () => {
+      pageOpens += 1
+      const page = await defaultNewPage()
+      if (pageOpens === 1) {
+        page.setContent = async () => {
+          throw new Error("render crashed")
+        }
+      }
+      return page
+    }
+    let launches = 0
+    const runtime = ManagedRuntime.make(makeExportServiceLive({
+      idleTimeoutMs: 60_000,
+      launchBrowser: async () => {
+        launches += 1
+        return browser.handle
+      }
+    }))
+    try {
+      const failed = await runtime.runPromise(exportPdf().pipe(Effect.either))
+      expect(failed._tag).toBe("Left")
+      if (failed._tag === "Left") {
+        expect(failed.left).toMatchObject({ _tag: "ExportError", reason: "Failed to render PDF from exam HTML" })
+      }
+      expect(browser.state.pages[0]?.closed).toBe(true)
+      expect(browser.state.closeCalls).toBe(0)
+      const bytes = await runtime.runPromise(exportPdf())
+      expect(pdfSignature(bytes)).toBe("%PDF")
+      expect(launches).toBe(1)
+      expect(browser.state.pages[1]?.closed).toBe(true)
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
+  it("discards a disconnected browser after a render error and relaunches next time", async () => {
+    const first = makeFakeBrowser()
+    const defaultNewPage = first.handle.newPage
+    first.handle.newPage = async () => {
+      const page = await defaultNewPage()
+      page.pdf = async () => {
+        first.state.connected = false
+        throw new Error("Target closed")
+      }
+      return page
+    }
+    const second = makeFakeBrowser()
+    let launches = 0
+    const runtime = ManagedRuntime.make(makeExportServiceLive({
+      idleTimeoutMs: 60_000,
+      launchBrowser: async () => {
+        launches += 1
+        return launches === 1 ? first.handle : second.handle
+      }
+    }))
+    try {
+      const failed = await runtime.runPromise(exportPdf().pipe(Effect.either))
+      expect(failed._tag).toBe("Left")
+      expect(first.state.closeCalls).toBe(1)
+      expect(first.state.pages[0]?.closed).toBe(true)
+      const bytes = await runtime.runPromise(exportPdf())
+      expect(pdfSignature(bytes)).toBe("%PDF")
+      expect(launches).toBe(2)
+      expect(second.state.pages[0]?.closed).toBe(true)
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
+  it("closes the browser when opening a page fails and relaunches on the next export", async () => {
+    const first = makeFakeBrowser()
+    first.handle.newPage = async () => {
+      throw new Error("browser crashed")
+    }
+    const second = makeFakeBrowser()
+    let launches = 0
+    const runtime = ManagedRuntime.make(makeExportServiceLive({
+      idleTimeoutMs: 60_000,
+      launchBrowser: async () => {
+        launches += 1
+        return launches === 1 ? first.handle : second.handle
+      }
+    }))
+    try {
+      const failed = await runtime.runPromise(exportPdf().pipe(Effect.either))
+      expect(failed._tag).toBe("Left")
+      if (failed._tag === "Left") {
+        expect(failed.left).toMatchObject({ _tag: "ExportError", reason: "Failed to open browser page" })
+      }
+      expect(first.state.closeCalls).toBe(1)
+      const bytes = await runtime.runPromise(exportPdf())
+      expect(pdfSignature(bytes)).toBe("%PDF")
+      expect(launches).toBe(2)
+      expect(second.state.pages[0]?.closed).toBe(true)
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
+  it("retries launching on the next export after a launch failure", async () => {
+    const browser = makeFakeBrowser()
+    let launches = 0
+    const runtime = ManagedRuntime.make(makeExportServiceLive({
+      idleTimeoutMs: 60_000,
+      launchBrowser: async () => {
+        launches += 1
+        if (launches === 1) throw new Error("missing chromium")
+        return browser.handle
+      }
+    }))
+    try {
+      const failed = await runtime.runPromise(exportPdf().pipe(Effect.either))
+      expect(failed._tag).toBe("Left")
+      if (failed._tag === "Left") {
+        expect(failed.left).toMatchObject({ _tag: "ExportError", reason: "Failed to launch Chromium browser" })
+      }
+      const bytes = await runtime.runPromise(exportPdf())
+      expect(pdfSignature(bytes)).toBe("%PDF")
+      expect(launches).toBe(2)
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
+  it("relaunches after the cached browser disconnects between exports", async () => {
+    const first = makeFakeBrowser()
+    const second = makeFakeBrowser()
+    let launches = 0
+    const runtime = ManagedRuntime.make(makeExportServiceLive({
+      idleTimeoutMs: 60_000,
+      launchBrowser: async () => {
+        launches += 1
+        return launches === 1 ? first.handle : second.handle
+      }
+    }))
+    try {
+      expect(pdfSignature(await runtime.runPromise(exportPdf()))).toBe("%PDF")
+      first.state.disconnected?.()
+      expect(await waitFor(() => first.state.closeCalls === 1)).toBe(true)
+      expect(pdfSignature(await runtime.runPromise(exportPdf()))).toBe("%PDF")
+      expect(launches).toBe(2)
+      expect(second.state.pages[0]?.closed).toBe(true)
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
+  it("closes an open browser when the service runtime is disposed", async () => {
+    const browser = makeFakeBrowser()
+    const runtime = ManagedRuntime.make(makeExportServiceLive({
+      idleTimeoutMs: 60_000,
+      launchBrowser: async () => browser.handle
+    }))
+    expect(pdfSignature(await runtime.runPromise(exportPdf()))).toBe("%PDF")
+    expect(browser.state.closeCalls).toBe(0)
+    await runtime.dispose()
+    expect(browser.state.closeCalls).toBe(1)
+  })
+
+  it("uses the Worker Browser Run binding without launching local Chromium", async () => {
+    let launches = 0
+    const runtime = ManagedRuntime.make(makeExportServiceLive({
+      idleTimeoutMs: 60_000,
+      launchBrowser: async () => {
+        launches += 1
+        return makeFakeBrowser().handle
+      }
+    }))
+    setWorkerBrowserRun({
+      quickAction: async (_action, input) => new Response(`%PDF-run:${input.html.length}`, { status: 200 })
+    })
+    try {
+      const bytes = await runtime.runPromise(exportPdf())
+      expect(new TextDecoder().decode(bytes).startsWith("%PDF-run:")).toBe(true)
+      expect(launches).toBe(0)
+    } finally {
+      setWorkerBrowserRun(undefined)
+      await runtime.dispose()
+    }
+  })
+
+  it("caps concurrent local renders at two pages while sharing one browser", async () => {
+    const browser = makeFakeBrowser()
+    let active = 0
+    let peak = 0
+    const releases: Array<() => void> = []
+    browser.handle.newPage = async () => {
+      const page: FakePage = {
+        closed: false,
+        content: null,
+        setContent: async (html) => {
+          page.content = html
+        },
+        pdf: async () => {
+          active += 1
+          peak = Math.max(peak, active)
+          await new Promise<void>((resolve) => {
+            releases.push(() => {
+              active -= 1
+              resolve()
+            })
+          })
+          return new TextEncoder().encode("%PDF-fake")
+        },
+        close: async () => {
+          page.closed = true
+        }
+      }
+      browser.state.pages.push(page)
+      return page
+    }
+    let launches = 0
+    const runtime = ManagedRuntime.make(makeExportServiceLive({
+      idleTimeoutMs: 20,
+      launchBrowser: async () => {
+        launches += 1
+        return browser.handle
+      }
+    }))
+    try {
+      const pending = runtime.runPromise(Effect.gen(function*() {
+        const service = yield* ExportService
+        return yield* Effect.all(
+          Array.from({ length: 3 }, () => service.exportExamPdf(makeExam(), { variant: "soal" })),
+          { concurrency: "unbounded" }
+        )
+      }))
+      expect(await waitFor(() => releases.length === 2)).toBe(true)
+      expect(peak).toBe(2)
+      releases[0]!()
+      releases[1]!()
+      expect(await waitFor(() => releases.length === 3)).toBe(true)
+      releases[2]!()
+      const bytes = await pending
+      expect(bytes.map(pdfSignature)).toEqual(["%PDF", "%PDF", "%PDF"])
+      expect(launches).toBe(1)
+      expect(browser.state.pages).toHaveLength(3)
+      expect(browser.state.pages.every((page) => page.closed)).toBe(true)
+    } finally {
+      await runtime.dispose()
+    }
   })
 })

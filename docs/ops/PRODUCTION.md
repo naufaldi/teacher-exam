@@ -96,7 +96,7 @@ For our deployment, certs issued successfully even with Cloudflare proxy on (CF 
 
 ## Feature B — PDF/DOCX export (Playwright Chromium)
 
-The export endpoints (`GET /api/exams/:id/export`, `GET /api/public/exams/:slug/export`) render PDF via **headless Chromium** (Playwright) and DOCX via the `docx` npm package, behind `ExportService` (`apps/api/src/api/services/export-service.ts`). Chromium is launched lazily and reused for the process lifetime.
+The export endpoints (`GET /api/exams/:id/export`, `GET /api/public/exams/:slug/export`) render PDF via **headless Chromium** (Playwright) and DOCX via the `docx` npm package, behind `ExportService` (`apps/api/src/api/services/export-service.ts`). Chromium is launched lazily, reused across back-to-back and concurrent exports (one browser, max 2 pages at once), and closed after 60 s idle (`PDF_EXPORT_BROWSER_IDLE_MS`), on browser failure/disconnect, or when the API runtime disposes. Cloudflare Workers use the `BROWSER` Browser Run binding instead and never launch local Playwright.
 
 ### Base image: node:22-bookworm (glibc) — required for Playwright Chromium
 
