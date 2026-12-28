@@ -30,6 +30,7 @@ import { and, asc, desc, eq, inArray, like, or, type SQL, sql } from "drizzle-or
 import type { SQLiteTable } from "drizzle-orm/sqlite-core"
 import { Context, Data, Effect, Layer, Schema } from "effect"
 import { examEditLocks } from "../../lib/admin-edit-lock"
+import { deleteTeacher } from "../../lib/pdf-deletion"
 import { rowToQuestion } from "../../lib/question-mapper"
 import type { ApiDatabaseError } from "../errors/http"
 import { runDb } from "../lib/db-effect"
@@ -240,9 +241,8 @@ export const AdminServiceLive = Layer.effect(
         if (confirm.trim().toLowerCase() !== target.email.toLowerCase()) {
           return yield* Effect.fail(new AdminConfirmationMismatch({ expected: "email guru" }))
         }
-        yield* writeBatch([
-          db.insert(adminAuditLog).values(auditRow(actorId, "user.delete", "user", target.id, target.email)),
-          db.delete(user).where(and(eq(user.id, target.id), eq(user.role, "teacher")))
+        yield* deleteTeacher(target.id, [
+          db.insert(adminAuditLog).values(auditRow(actorId, "user.delete", "user", target.id, target.email))
         ])
       }))
 

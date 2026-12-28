@@ -43,6 +43,13 @@
       "when": 1798423099447,
       "tag": "0005_generation_outcomes",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798439074448,
+      "tag": "0006_file_deletions",
+      "breakpoints": true
     }
   ]
 }

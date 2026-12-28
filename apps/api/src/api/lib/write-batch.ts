@@ -17,19 +17,26 @@ export function batches<T>(db: AppDb, rows: ReadonlyArray<T>, bindsPerRow: numbe
   return result
 }
 
+function returnedRows(result: unknown): ReadonlyArray<unknown> {
+  return typeof result === "object" && result !== null && "results" in result && Array.isArray(result.results)
+    ? result.results
+    : []
+}
+
+/** Commits all writes or none, and returns the rows each write returned, in order. */
 export function writeBatch(
   writes: ReadonlyArray<Statement>,
   lease?: Statement<ReadonlyArray<unknown>>
-): Effect.Effect<void, ApiDatabaseError, DbClient | SqlClient> {
+): Effect.Effect<ReadonlyArray<unknown>, ApiDatabaseError, DbClient | SqlClient> {
   return Effect.gen(function*() {
-    if (writes.length === 0) return
+    if (writes.length === 0) return []
     const { d1 } = yield* DbClient
     if (d1) {
       const batch = d1.batch?.bind(d1)
       if (!batch) {
         return yield* Effect.fail(new ApiDatabaseError({ code: "DATABASE_ERROR", error: "D1 batch unavailable" }))
       }
-      yield* Effect.tryPromise({
+      return yield* Effect.tryPromise({
         try: async () => {
           const statements = writes.map((write) => {
             const { params, sql } = write.toSQL()
@@ -40,18 +47,18 @@ export function writeBatch(
             const assertLease = `SELECT CASE WHEN EXISTS (${sql}) THEN 1 ELSE json('expired job lease') END`
             statements.unshift(bindStatement(d1, assertLease, params))
           }
-          await batch(statements)
+          const results = await batch(statements)
+          return (Array.isArray(results) ? results : []).slice(lease ? 1 : 0).map((result) => returnedRows(result))
         },
         catch: () => new ApiDatabaseError({ code: "DATABASE_ERROR", error: "Failed to commit D1 batch" })
       })
-      return
     }
     const client = yield* SqlClient
-    yield* client.withTransaction(Effect.gen(function*() {
+    return yield* client.withTransaction(Effect.gen(function*() {
       if (lease && (yield* runDb(lease)).length === 0) {
         return yield* Effect.fail(new ApiDatabaseError({ code: "DATABASE_ERROR", error: "Expired job lease" }))
       }
-      for (const write of writes) yield* runDb(write)
+      return yield* Effect.forEach(writes, (write) => runDb(write))
     })).pipe(
       Effect.catchTag(
         "SqlError",

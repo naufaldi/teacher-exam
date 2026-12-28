@@ -28,13 +28,14 @@ import { and, eq, isNull, type SQL, sql } from "drizzle-orm"
 import type { SQLiteColumn, SQLiteTable } from "drizzle-orm/sqlite-core"
 import { Context, Data, Effect, Layer } from "effect"
 import { examEditLocks } from "../../lib/admin-edit-lock"
+import { deletePdfWrites, removeDeletedFileNow } from "../../lib/pdf-deletion"
 import { buildQuestionUpdate, hasQuestionChanges } from "../../lib/question-update"
 import type { ApiDatabaseError } from "../errors/http"
 import { runDb } from "../lib/db-effect"
 import { writeBatch } from "../lib/write-batch"
 import { AdminConfirmationMismatch, AdminTargetNotFound } from "./admin-service"
 import { DbClient } from "./db"
-import { ObjectStorage } from "./object-storage"
+import type { ObjectStorage } from "./object-storage"
 
 export class AdminStaleEdit extends Data.TaggedError("AdminStaleEdit")<{ targetType: string; id: string }> {}
 
@@ -543,12 +544,9 @@ export const AdminManageServiceLive = Layer.effect(
         if (confirm.trim() !== upload.fileName.trim()) {
           return yield* Effect.fail(new AdminConfirmationMismatch({ expected: "nama file" }))
         }
-        const deletedAt = Date.now()
         const auditId = crypto.randomUUID()
         yield* writeBatch([
-          db.update(pdfUploads)
-            .set({ deletedAt: new Date(deletedAt) })
-            .where(and(eq(pdfUploads.id, id), isNull(pdfUploads.deletedAt))),
+          ...deletePdfWrites(db, id),
           auditWhenChanged(pdfUploads, pdfUploads.id, id, {
             actorId,
             action: "material.delete",
@@ -561,10 +559,7 @@ export const AdminManageServiceLive = Layer.effect(
         if (!(yield* wasAudited(auditId))) {
           return yield* Effect.fail(new AdminTargetNotFound({ targetType: "material", id }))
         }
-        const storage = yield* ObjectStorage
-        yield* storage.deleteObject(upload.storageKey).pipe(
-          Effect.catchAll((error) => Effect.logWarning("admin material file cleanup failed", error.message))
-        )
+        yield* removeDeletedFileNow(upload.storageKey)
       }))
 
     const rescheduleSession: AdminManageServiceApi["rescheduleSession"] = (actorId, id, input) =>

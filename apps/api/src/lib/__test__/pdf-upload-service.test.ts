@@ -4,6 +4,7 @@ import { describe, expect, it, type Mock, vi } from "vitest"
 import { makeQueryEffect } from "../../__test__/mock-db.js"
 import { type AppDb, DbClient } from "../../api/services/db.js"
 import { ObjectStorage } from "../../api/services/object-storage.js"
+import { TestSqlLayer } from "../../api/services/test-db.js"
 import { softDeletePdfUpload } from "../pdf-upload-service.js"
 
 const userId = "user-test-1"
@@ -36,7 +37,8 @@ describe("softDeletePdfUpload", () => {
         getObject: () => Effect.succeed(Buffer.from("%PDF-1.4")),
         requireObject: () => Effect.void,
         deleteObject
-      })
+      }),
+      TestSqlLayer
     )
 
     await Effect.runPromise(

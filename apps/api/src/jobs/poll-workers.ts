@@ -8,11 +8,13 @@ import type { ObjectStorage } from "../api/services/object-storage"
 import { ObjectStorageLive } from "../api/services/object-storage-live"
 import { processQueuedGenerationJobs } from "../jobs/generation-worker"
 import { processQueuedIngestJobs } from "../jobs/ingest-worker"
+import { processFileDeletions } from "../lib/pdf-deletion"
 import { type AiService, createDefaultAiService } from "../services/AiService"
 
 const WORKER_INTERVAL_MS = 2000
 const MAX_GENERATION_TICKS = 4
 const MAX_INGEST_TICKS = 1
+const MAX_FILE_DELETION_TICKS = 1
 
 type WorkerServices = DbClient | SqlClient | CurriculumService | ObjectStorage
 
@@ -41,6 +43,10 @@ export function startBackgroundWorkers(options: BackgroundWorkerOptions = {}): (
     ObjectStorageLive
   ).pipe(Layer.provide(NodeContext.layer))
 
+  const fileDeletionTick = boundedTick(
+    MAX_FILE_DELETION_TICKS,
+    () => Effect.runPromise(processFileDeletions().pipe(Effect.provide(layer), Effect.ignore))
+  )
   const ingestTick = boundedTick(
     MAX_INGEST_TICKS,
     () => Effect.runPromise(processQueuedIngestJobs(3).pipe(Effect.provide(layer), Effect.ignore))
@@ -50,6 +56,7 @@ export function startBackgroundWorkers(options: BackgroundWorkerOptions = {}): (
     () => Effect.runPromise(processQueuedGenerationJobs(aiService, 2).pipe(Effect.provide(layer), Effect.ignore))
   )
   const tick = () => {
+    fileDeletionTick()
     ingestTick()
     generationTick()
   }
