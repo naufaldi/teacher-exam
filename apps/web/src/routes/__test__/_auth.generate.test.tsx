@@ -249,6 +249,7 @@ beforeEach(() => {
   mockApi.ai.generate.mockReset()
   mockApi.curriculum.catalog.mockReturnValue(new Promise(() => {}))
   mockApi.curriculum.babTopics.mockReturnValue(new Promise(() => {}))
+  mockApiResolvedValue(mockApi.pdfUploads.get, READY_LIBRARY_PDF)
 })
 
 afterEach(() => {

@@ -41,6 +41,7 @@ export const PdfUploadDetailSchema = Schema.Struct({
   status: PdfUploadStatusSchema,
   filename: Schema.String,
   pageCount: Schema.optional(Schema.Int),
+  pagesWithoutText: Schema.optional(Schema.Array(Schema.Int)),
   errorMessage: Schema.optional(Schema.String),
   createdAt: Schema.String,
   readyAt: Schema.optional(Schema.String)

@@ -4,6 +4,7 @@ import type {
   ExamSubject,
   ExamType,
   Grade,
+  PdfUploadDetail,
   PdfUploadId,
   PdfUploadSummary,
   SourceMode,
@@ -41,6 +42,7 @@ import { FokusGuruChips } from "../components/generate/fokus-guru-chips.js"
 import { GenerateErrorDialog } from "../components/generate/generate-error-dialog.js"
 import { GenerateProgressDialog } from "../components/generate/generate-progress-dialog.js"
 import { PdfLibraryPicker } from "../components/generate/pdf-library-picker.js"
+import { type PdfPageGap, PdfPageGapNotice } from "../components/generate/pdf-page-gap.js"
 import { SectionHeader } from "../components/generate/section-header.js"
 import { TopicMultiSelect } from "../components/generate/topic-multi-select.js"
 import { api, ApiError, RateLimitedError, unwrapApiEither } from "../lib/api.js"
@@ -107,6 +109,7 @@ function GeneratePage() {
   const [libraryItems, setLibraryItems] = useState<Array<PdfUploadSummary>>([])
   const [libraryLoading, setLibraryLoading] = useState(false)
   const [selectedLibraryPdf, setSelectedLibraryPdf] = useState<PdfUploadSummary | null>(null)
+  const [pdfPageGaps, setPdfPageGaps] = useState<Readonly<Record<string, PdfPageGap>>>({})
   const [streamQuestionsCount, setStreamQuestionsCount] = useState<number | null>(null)
   const [kelas, setKelas] = useState<string>("")
   const [mapel, setMapel] = useState<ExamSubject>("bahasa_indonesia")
@@ -380,6 +383,18 @@ function GeneratePage() {
     }
   }, [])
 
+  const rememberPdfPages = useCallback((detail: PdfUploadDetail) => {
+    const { pageCount, pagesWithoutText } = detail
+    if (pageCount === undefined || pagesWithoutText === undefined || pagesWithoutText.length === 0) return
+    setPdfPageGaps((prev) => ({ ...prev, [detail.id]: { pageCount, pages: pagesWithoutText } }))
+  }, [])
+
+  const loadPdfPages = useCallback((pdfUploadId: string) => {
+    void api.pdfUploads.get(pdfUploadId).then((result) => {
+      if (Either.isRight(result)) rememberPdfPages(result.right)
+    })
+  }, [rememberPdfPages])
+
   const runGenerate = useCallback(() => {
     const topics: Array<string> = showCustomInput && customTopik.trim() !== ""
       ? [...topiks, customTopik.trim()]
@@ -502,6 +517,7 @@ function GeneratePage() {
         void api.pdfUploads.get(pdfUploadId).then((detailResult) => {
           const detail = unwrapApiEither(detailResult)
           if (detail.status === "ready") {
+            rememberPdfPages(detail)
             startGenerate(pdfUploadId)
             return
           }
@@ -540,6 +556,7 @@ function GeneratePage() {
         const upload = unwrapApiEither(uploadResult)
         setUploadedPdfId(upload.id)
         if (upload.status === "ready") {
+          loadPdfPages(upload.id)
           startGenerate(upload.id)
         } else {
           waitForPdfReady(upload.id)
@@ -574,7 +591,9 @@ function GeneratePage() {
     kelas,
     kesulitan,
     mapel,
+    loadPdfPages,
     navigate,
+    rememberPdfPages,
     reviewMode,
     selectedFile,
     showCustomInput,
@@ -586,6 +605,7 @@ function GeneratePage() {
     uploadedPdfId
   ])
 
+  const selectedPageGap = uploadedPdfId !== null ? pdfPageGaps[uploadedPdfId] : undefined
   const selectedPdfLabel = selectedFile?.name ?? selectedLibraryPdf?.filename ?? null
 
   const handleGenerate = () => {
@@ -956,6 +976,7 @@ function GeneratePage() {
                           setSelectedLibraryPdf(item)
                           setSelectedFile(null)
                           setUploadedPdfId(item.id)
+                          loadPdfPages(item.id)
                           setFieldErrors((prev) => {
                             const next = { ...prev }
                             delete next.pdf
@@ -969,6 +990,9 @@ function GeneratePage() {
                         }}
                       />
                     )}
+                  {selectedPageGap !== undefined ?
+                    <PdfPageGapNotice gap={selectedPageGap} /> :
+                    null}
                   {(selectedFile !== null || selectedLibraryPdf !== null || uploadedPdfId !== null) ?
                     (
                       <label className="flex items-start gap-2 text-body-sm text-text-tertiary">
@@ -1493,6 +1517,7 @@ function GeneratePage() {
         totalSoal={totalSoal}
         questionsCount={streamQuestionsCount}
         sourceMode={sourceMode}
+        pdfPageGap={selectedPageGap}
       />
       <GenerateErrorDialog
         open={showErrorDialog}

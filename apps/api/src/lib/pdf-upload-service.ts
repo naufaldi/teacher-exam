@@ -1,5 +1,5 @@
 import type { SqlClient } from "@effect/sql/SqlClient"
-import { pdfUploads } from "@teacher-exam/db"
+import { documentChunks, pdfUploads } from "@teacher-exam/db"
 import {
   type PdfUploadDetail,
   PdfUploadIdSchema,
@@ -7,7 +7,7 @@ import {
   type PdfUploadResponse,
   type PdfUploadSummary
 } from "@teacher-exam/shared"
-import { and, desc, eq, isNull } from "drizzle-orm"
+import { and, desc, eq, isNull, sql } from "drizzle-orm"
 import { Data, Effect, Schema } from "effect"
 import type { ApiDatabaseError } from "../api/errors/http"
 import { runDb } from "../api/lib/db-effect"
@@ -98,6 +98,25 @@ export function listPdfUploads(userId: string): Effect.Effect<PdfUploadListRespo
   })
 }
 
+function findPagesWithoutText(
+  row: typeof pdfUploads.$inferSelect
+): Effect.Effect<ReadonlyArray<number> | undefined, ApiDatabaseError, DbClient> {
+  return Effect.gen(function*() {
+    if (row.status !== "ready" || row.pageCount === null) return undefined
+    const db = yield* DbClient
+    const rows = yield* runDb(
+      db
+        .select({ page: sql<number | null>`json_extract(${documentChunks.metadata}, '$.page')` })
+        .from(documentChunks)
+        .where(and(eq(documentChunks.docId, row.id), eq(documentChunks.source, "teacher_pdf")))
+        .groupBy(sql`1`)
+    )
+    const readable = new Set(rows.map(({ page }) => page))
+    if (readable.size === 0 || readable.has(null)) return undefined
+    return Array.from({ length: row.pageCount }, (_, index) => index + 1).filter((page) => !readable.has(page))
+  })
+}
+
 export function getPdfUploadDetail(
   userId: string,
   pdfUploadId: string
@@ -117,11 +136,13 @@ export function getPdfUploadDetail(
         new PdfUploadValidationError({ status: 404, message: "PDF tidak ditemukan." })
       )
     }
+    const pagesWithoutText = yield* findPagesWithoutText(row)
     return {
       id: Schema.decodeSync(PdfUploadIdSchema)(row.id),
       status: row.status,
       filename: row.fileName,
       ...(row.pageCount !== null ? { pageCount: row.pageCount } : {}),
+      ...(pagesWithoutText !== undefined ? { pagesWithoutText } : {}),
       ...(row.errorMessage ? { errorMessage: row.errorMessage } : {}),
       createdAt: row.uploadedAt.toISOString(),
       ...(row.readyAt ? { readyAt: row.readyAt.toISOString() } : {})
