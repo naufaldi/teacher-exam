@@ -42,6 +42,7 @@ describe("formBoundary", () => {
     "multipart/form-data; boundary=",
     "multipart/form-data; boundary=\"quoted\"",
     "multipart/form-data; boundary=a; charset=utf-8",
+    `multipart/form-data; boundary=${"a".repeat(26)}`,
     `multipart/form-data; boundary=${"a".repeat(71)}`
   ])("leaves %j to the native parser", (contentType) => {
     expect(formBoundary(contentType)).toBeNull()
@@ -92,6 +93,10 @@ describe("readSingleFileForm", () => {
       "a second part",
       browserBody({ ending: "\r\nContent-Disposition: form-data; name=\"x\"\r\n\r\n1\r\n--" + BOUNDARY + "--\r\n" })
     ],
+    ["the boundary after a bare line feed in the content", browserBody({ content: `%PDF-1.4\n--${BOUNDARY}--\r\n` })],
+    ["the boundary in the middle of a content line", browserBody({ content: `%PDF-1.4 a--${BOUNDARY}lanjut` })],
+    ["the boundary without its dashes in the content", browserBody({ content: `%PDF-1.4 a${BOUNDARY}b` })],
+    ["the boundary in the filename", browserBody({ filename: `--${BOUNDARY}.pdf` })],
     ["a different field name", Buffer.from(browserBody().toString().replace("name=\"file\"", "name=\"lain\""))],
     ["a preamble", Buffer.concat([Buffer.from("halo\r\n"), browserBody()])],
     ["an empty body", Buffer.alloc(0)]
