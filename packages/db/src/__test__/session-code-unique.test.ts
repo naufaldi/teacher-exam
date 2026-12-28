@@ -54,6 +54,20 @@ function freshDb(): { root: string; dbPath: string } {
   return { root, dbPath: join(root, "sessions.sqlite") }
 }
 
+describe("migration journal order", () => {
+  test("lists every migration after the one before it, so the SQLite migrator never skips one", () => {
+    const journal = JSON.parse(readFileSync(join(shippedMigrations, "meta", "_journal.json"), "utf8")) as {
+      entries: Array<{ tag: string; when: number }>
+    }
+    const outOfOrder = journal.entries.filter((entry, i) => i > 0 && entry.when <= journal.entries[i - 1]!.when)
+    expect(outOfOrder).toEqual([])
+    expect(journal.entries.map((entry) => entry.tag).slice(-2)).toEqual([
+      "0003_generation_indexes",
+      "0004_session_code_unique_and_query_indexes"
+    ])
+  })
+})
+
 describe("exam_sessions.session_code uniqueness migration", () => {
   test("stops on sessions that already share a code and leaves every record in place", async () => {
     const { dbPath, root } = freshDb()
