@@ -18,7 +18,7 @@ import { ApiBadRequest, ApiExportFailed, ApiNotFound } from "../errors/http"
 import { runDb } from "../lib/db-effect"
 import { CurrentUser } from "../middleware/auth"
 import { DbClient } from "../services/db"
-import { ExportService } from "../services/export-service"
+import { type ExportError, ExportService } from "../services/export-service"
 
 const UserKopRowSchema = Schema.Struct({
   school: Schema.optional(Schema.NullOr(Schema.String)),
@@ -28,6 +28,12 @@ const UserKopRowSchema = Schema.Struct({
 
 const DEFAULT_VARIANT: ExportVariant = "soal"
 const EXPORT_FAILED_MESSAGE = "Berkas gagal dibuat. Coba unduh lagi sebentar lagi."
+
+const exportFailed = (e: ExportError) =>
+  Effect.zipRight(
+    Effect.logWarning("export_failed", { reason: e.reason }),
+    Effect.fail(new ApiExportFailed({ error: EXPORT_FAILED_MESSAGE, code: "EXPORT_FAILED" }))
+  )
 
 function contentTypeFor(format: ExportFormat): string {
   return format === "pdf"
@@ -124,13 +130,7 @@ export const ExportsLive = HttpApiBuilder.group(
         const bytes = yield* (format === "pdf"
           ? exportService.exportExamPdf(examWithKop, { variant })
           : exportService.exportExamDocx(examWithKop, { variant })).pipe(
-            Effect.catchTags({
-              ExportError: (e) =>
-                Effect.zipRight(
-                  Effect.logWarning("export_failed", { reason: e.reason }),
-                  Effect.fail(new ApiExportFailed({ error: EXPORT_FAILED_MESSAGE, code: "EXPORT_FAILED" }))
-                )
-            })
+            Effect.catchTag("ExportError", (e) => exportFailed(e))
           )
 
         return HttpServerResponse.fromWeb(buildBinaryResponse(bytes, format, displayExamTitle(exam.title), variant))
@@ -157,13 +157,7 @@ export const PublicExportsLive = HttpApiBuilder.group(
         const bytes = yield* (format === "pdf"
           ? exportService.exportExamPdf(exam, { variant })
           : exportService.exportExamDocx(exam, { variant })).pipe(
-            Effect.catchTags({
-              ExportError: (e) =>
-                Effect.zipRight(
-                  Effect.logWarning("export_failed", { reason: e.reason }),
-                  Effect.fail(new ApiExportFailed({ error: EXPORT_FAILED_MESSAGE, code: "EXPORT_FAILED" }))
-                )
-            })
+            Effect.catchTag("ExportError", (e) => exportFailed(e))
           )
 
         const title = `${resolveExamSubjectLabel(exam)} · Kelas ${exam.grade}`

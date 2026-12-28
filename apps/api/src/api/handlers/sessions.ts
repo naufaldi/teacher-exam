@@ -1,16 +1,17 @@
 import * as HttpApiBuilder from "@effect/platform/HttpApiBuilder"
 import { Effect } from "effect"
 import { TeacherExamApi } from "../definition"
-import {
-  ApiBadRequest,
-  ApiConflict,
-  ApiDatabaseError,
-  ApiExamNotFinal,
-  ApiNotFound,
-  ApiSessionUnavailable
-} from "../errors/http"
+import { ApiExamNotFinal, ApiSessionUnavailable } from "../errors/http"
 import { CurrentUser } from "../middleware/auth"
-import { SessionService } from "../services/session-service"
+import { type ExamNotFinalError, SessionService } from "../services/session-service"
+import { badRequest, conflict, databaseError, notFound } from "./http-errors"
+
+const sessionNotOpen = () =>
+  Effect.fail(new ApiSessionUnavailable({ error: "Sesi ujian belum dibuka", code: "SESSION_NOT_OPEN" }))
+const sessionClosed = () =>
+  Effect.fail(new ApiSessionUnavailable({ error: "Sesi ujian sudah ditutup", code: "SESSION_CLOSED" }))
+const examNotFinal = (e: ExamNotFinalError) =>
+  Effect.fail(new ApiExamNotFinal({ error: `Exam ${e.examId} is not final`, code: "EXAM_NOT_FINAL" }))
 
 export const SessionsLive = HttpApiBuilder.group(
   TeacherExamApi,
@@ -24,22 +25,11 @@ export const SessionsLive = HttpApiBuilder.group(
           return yield* service.createSession(userId, path.id, payload)
         }).pipe(
           Effect.catchTags({
-            ExamNotFoundError: (e) =>
-              Effect.fail(new ApiNotFound({ error: `Exam ${e.examId} not found`, code: "NOT_FOUND" })),
-            ExamNotFinalError: (e) =>
-              Effect.fail(
-                new ApiExamNotFinal({ error: `Exam ${e.examId} is not final`, code: "EXAM_NOT_FINAL" })
-              ),
-            ClassNotFoundError: (e) =>
-              Effect.fail(new ApiNotFound({ error: `Class ${e.classId} not found`, code: "NOT_FOUND" })),
-            SessionWindowInvalidError: (e) => Effect.fail(new ApiBadRequest({ error: e.reason, code: "BAD_REQUEST" })),
-            SessionSaveError: (e) =>
-              Effect.fail(
-                new ApiDatabaseError({
-                  error: `Session save failed: ${String(e.cause)}`,
-                  code: "DATABASE_ERROR"
-                })
-              )
+            ExamNotFoundError: (e) => notFound(`Exam ${e.examId} not found`),
+            ExamNotFinalError: (e) => examNotFinal(e),
+            ClassNotFoundError: (e) => notFound(`Class ${e.classId} not found`),
+            SessionWindowInvalidError: (e) => badRequest(e.reason),
+            SessionSaveError: (e) => databaseError(`Session save failed: ${String(e.cause)}`)
           })
         ))
       .handle("listExamSessions", ({ path }) =>
@@ -47,34 +37,19 @@ export const SessionsLive = HttpApiBuilder.group(
           const { userId } = yield* CurrentUser
           const service = yield* SessionService
           return yield* service.listExamSessions(userId, path.id)
-        }).pipe(
-          Effect.catchTags({
-            ExamNotFoundError: (e) =>
-              Effect.fail(new ApiNotFound({ error: `Exam ${e.examId} not found`, code: "NOT_FOUND" }))
-          })
-        ))
+        }).pipe(Effect.catchTag("ExamNotFoundError", (e) => notFound(`Exam ${e.examId} not found`))))
       .handle("getSessionMonitor", ({ path }) =>
         Effect.gen(function*() {
           const { userId } = yield* CurrentUser
           const service = yield* SessionService
           return yield* service.getSessionMonitor(userId, path.sessionId)
-        }).pipe(
-          Effect.catchTags({
-            TeacherSessionNotFoundError: (e) =>
-              Effect.fail(new ApiNotFound({ error: `Session ${e.sessionId} not found`, code: "NOT_FOUND" }))
-          })
-        ))
+        }).pipe(Effect.catchTag("TeacherSessionNotFoundError", (e) => notFound(`Session ${e.sessionId} not found`))))
       .handle("closeSession", ({ path }) =>
         Effect.gen(function*() {
           const { userId } = yield* CurrentUser
           const service = yield* SessionService
           return yield* service.closeSession(userId, path.sessionId)
-        }).pipe(
-          Effect.catchTags({
-            TeacherSessionNotFoundError: (e) =>
-              Effect.fail(new ApiNotFound({ error: `Session ${e.sessionId} not found`, code: "NOT_FOUND" }))
-          })
-        ))
+        }).pipe(Effect.catchTag("TeacherSessionNotFoundError", (e) => notFound(`Session ${e.sessionId} not found`))))
 )
 
 export const PublicSessionsLive = HttpApiBuilder.group(
@@ -86,11 +61,7 @@ export const PublicSessionsLive = HttpApiBuilder.group(
         Effect.gen(function*() {
           const service = yield* SessionService
           const detail = yield* service.getPublicSession(path.code)
-          if (detail === null) {
-            return yield* Effect.fail(
-              new ApiNotFound({ error: "Session not found", code: "NOT_FOUND" })
-            )
-          }
+          if (detail === null) return yield* notFound("Session not found")
           return detail
         }))
       .handle("startSession", ({ path, payload }) =>
@@ -99,21 +70,11 @@ export const PublicSessionsLive = HttpApiBuilder.group(
           return yield* service.startSession(path.code, payload)
         }).pipe(
           Effect.catchTags({
-            SessionNotFoundError: (e) =>
-              Effect.fail(new ApiNotFound({ error: `Session ${e.code} not found`, code: "NOT_FOUND" })),
-            SessionStudentNotFoundError: () =>
-              Effect.fail(new ApiNotFound({ error: "Enrollment not found", code: "NOT_FOUND" })),
-            SessionNotOpenError: () =>
-              Effect.fail(new ApiSessionUnavailable({ error: "Sesi ujian belum dibuka", code: "SESSION_NOT_OPEN" })),
-            SessionClosedError: () =>
-              Effect.fail(new ApiSessionUnavailable({ error: "Sesi ujian sudah ditutup", code: "SESSION_CLOSED" })),
-            SessionSaveError: (e) =>
-              Effect.fail(
-                new ApiBadRequest({
-                  error: `Enroll failed: ${String(e.cause)}`,
-                  code: "BAD_REQUEST"
-                })
-              )
+            SessionNotFoundError: (e) => notFound(`Session ${e.code} not found`),
+            SessionStudentNotFoundError: () => notFound("Enrollment not found"),
+            SessionNotOpenError: () => sessionNotOpen(),
+            SessionClosedError: () => sessionClosed(),
+            SessionSaveError: (e) => badRequest(`Enroll failed: ${String(e.cause)}`)
           })
         ))
       .handle("saveSessionAnswers", ({ path, payload }) =>
@@ -123,13 +84,10 @@ export const PublicSessionsLive = HttpApiBuilder.group(
           return { ok: true, savedAt: saved.savedAt }
         }).pipe(
           Effect.catchTags({
-            SessionNotFoundError: (e) =>
-              Effect.fail(new ApiNotFound({ error: `Session ${e.code} not found`, code: "NOT_FOUND" })),
-            SessionStudentNotFoundError: () =>
-              Effect.fail(new ApiNotFound({ error: "Enrollment not found", code: "NOT_FOUND" })),
-            SessionAlreadySubmittedError: () => Effect.fail(new ApiConflict({ error: "Session already submitted" })),
-            SessionClosedError: () =>
-              Effect.fail(new ApiSessionUnavailable({ error: "Sesi ujian sudah ditutup", code: "SESSION_CLOSED" }))
+            SessionNotFoundError: (e) => notFound(`Session ${e.code} not found`),
+            SessionStudentNotFoundError: () => notFound("Enrollment not found"),
+            SessionAlreadySubmittedError: () => conflict("Session already submitted"),
+            SessionClosedError: () => sessionClosed()
           })
         ))
       .handle("submitSession", ({ path, payload }) =>
@@ -139,13 +97,10 @@ export const PublicSessionsLive = HttpApiBuilder.group(
           return { ok: true }
         }).pipe(
           Effect.catchTags({
-            SessionNotFoundError: (e) =>
-              Effect.fail(new ApiNotFound({ error: `Session ${e.code} not found`, code: "NOT_FOUND" })),
-            SessionStudentNotFoundError: () =>
-              Effect.fail(new ApiNotFound({ error: "Enrollment not found", code: "NOT_FOUND" })),
-            SessionAlreadySubmittedError: () => Effect.fail(new ApiConflict({ error: "Session already submitted" })),
-            SessionClosedError: () =>
-              Effect.fail(new ApiSessionUnavailable({ error: "Sesi ujian sudah ditutup", code: "SESSION_CLOSED" }))
+            SessionNotFoundError: (e) => notFound(`Session ${e.code} not found`),
+            SessionStudentNotFoundError: () => notFound("Enrollment not found"),
+            SessionAlreadySubmittedError: () => conflict("Session already submitted"),
+            SessionClosedError: () => sessionClosed()
           })
         ))
 )

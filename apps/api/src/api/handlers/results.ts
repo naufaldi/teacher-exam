@@ -1,9 +1,9 @@
 import * as HttpApiBuilder from "@effect/platform/HttpApiBuilder"
 import { Effect } from "effect"
 import { TeacherExamApi } from "../definition"
-import { ApiDatabaseError, ApiForbidden, ApiNotFound } from "../errors/http"
 import { CurrentUser } from "../middleware/auth"
 import { GradingService } from "../services/grading-service"
+import { databaseError, forbidden, notFound } from "./http-errors"
 
 export const ResultsLive = HttpApiBuilder.group(
   TeacherExamApi,
@@ -15,14 +15,7 @@ export const ResultsLive = HttpApiBuilder.group(
           const { userId } = yield* CurrentUser
           const service = yield* GradingService
           return yield* service.listResultsByExam(userId, path.id)
-        }).pipe(
-          Effect.catchTags({
-            ExamNotFoundError: (e) =>
-              Effect.fail(
-                new ApiForbidden({ error: "Forbidden", message: `Exam ${e.examId} not owned` })
-              )
-          })
-        ))
+        }).pipe(Effect.catchTag("ExamNotFoundError", (e) => forbidden(`Exam ${e.examId} not owned`))))
       .handle("gradeSession", ({ path }) =>
         Effect.gen(function*() {
           const { userId } = yield* CurrentUser
@@ -30,19 +23,9 @@ export const ResultsLive = HttpApiBuilder.group(
           return yield* service.gradeSession(userId, path.sessionId)
         }).pipe(
           Effect.catchTags({
-            SessionNotFoundError: (e) =>
-              Effect.fail(new ApiNotFound({ error: `Session ${e.sessionId} not found`, code: "NOT_FOUND" })),
-            ExamNotFoundError: (e) =>
-              Effect.fail(
-                new ApiForbidden({ error: "Forbidden", message: `Exam ${e.examId} not owned` })
-              ),
-            GradingSaveError: (e) =>
-              Effect.fail(
-                new ApiDatabaseError({
-                  error: `Grading save failed: ${String(e.cause)}`,
-                  code: "DATABASE_ERROR"
-                })
-              )
+            SessionNotFoundError: (e) => notFound(`Session ${e.sessionId} not found`),
+            ExamNotFoundError: (e) => forbidden(`Exam ${e.examId} not owned`),
+            GradingSaveError: (e) => databaseError(`Grading save failed: ${String(e.cause)}`)
           })
         ))
       .handle("listResults", ({ path }) =>
@@ -52,12 +35,8 @@ export const ResultsLive = HttpApiBuilder.group(
           return yield* service.listResults(userId, path.sessionId)
         }).pipe(
           Effect.catchTags({
-            SessionNotFoundError: (e) =>
-              Effect.fail(new ApiNotFound({ error: `Session ${e.sessionId} not found`, code: "NOT_FOUND" })),
-            ExamNotFoundError: (e) =>
-              Effect.fail(
-                new ApiForbidden({ error: "Forbidden", message: `Exam ${e.examId} not owned` })
-              )
+            SessionNotFoundError: (e) => notFound(`Session ${e.sessionId} not found`),
+            ExamNotFoundError: (e) => forbidden(`Exam ${e.examId} not owned`)
           })
         ))
       .handle("getResult", ({ path }) =>
@@ -67,12 +46,8 @@ export const ResultsLive = HttpApiBuilder.group(
           return yield* service.getResult(userId, path.id)
         }).pipe(
           Effect.catchTags({
-            ResultNotFoundError: (e) =>
-              Effect.fail(new ApiNotFound({ error: `Result ${e.resultId} not found`, code: "NOT_FOUND" })),
-            ExamNotFoundError: (e) =>
-              Effect.fail(
-                new ApiForbidden({ error: "Forbidden", message: `Exam ${e.examId} not owned` })
-              )
+            ResultNotFoundError: (e) => notFound(`Result ${e.resultId} not found`),
+            ExamNotFoundError: (e) => forbidden(`Exam ${e.examId} not owned`)
           })
         ))
       .handle("gradeResult", ({ path, payload }) =>
@@ -82,19 +57,9 @@ export const ResultsLive = HttpApiBuilder.group(
           return yield* service.gradeResult(userId, path.id, payload)
         }).pipe(
           Effect.catchTags({
-            ResultNotFoundError: (e) =>
-              Effect.fail(new ApiNotFound({ error: `Result ${e.resultId} not found`, code: "NOT_FOUND" })),
-            ExamNotFoundError: (e) =>
-              Effect.fail(
-                new ApiForbidden({ error: "Forbidden", message: `Exam ${e.examId} not owned` })
-              ),
-            GradingSaveError: (e) =>
-              Effect.fail(
-                new ApiDatabaseError({
-                  error: `Grading save failed: ${String(e.cause)}`,
-                  code: "DATABASE_ERROR"
-                })
-              )
+            ResultNotFoundError: (e) => notFound(`Result ${e.resultId} not found`),
+            ExamNotFoundError: (e) => forbidden(`Exam ${e.examId} not owned`),
+            GradingSaveError: (e) => databaseError(`Grading save failed: ${String(e.cause)}`)
           })
         ))
 )

@@ -1,9 +1,9 @@
 import * as HttpApiBuilder from "@effect/platform/HttpApiBuilder"
 import { Effect } from "effect"
 import { TeacherExamApi } from "../definition"
-import { ApiDatabaseError, ApiNotFound } from "../errors/http"
 import { CurrentUser } from "../middleware/auth"
 import { TemplateService } from "../services/template-service"
+import { databaseError, notFound } from "./http-errors"
 
 export const TemplatesLive = HttpApiBuilder.group(TeacherExamApi, "templates", (handlers) =>
   handlers
@@ -19,61 +19,23 @@ export const TemplatesLive = HttpApiBuilder.group(TeacherExamApi, "templates", (
         const service = yield* TemplateService
         return yield* service.create(userId, payload)
       }).pipe(
-        Effect.catchTags({
-          TemplateSaveError: (e) =>
-            Effect.fail(
-              new ApiDatabaseError({
-                error: `Template save failed: ${String(e.cause)}`,
-                code: "DATABASE_ERROR"
-              })
-            )
-        })
+        Effect.catchTag("TemplateSaveError", (e) => databaseError(`Template save failed: ${String(e.cause)}`))
       ))
     .handle("updateTemplate", ({ path, payload }) =>
       Effect.gen(function*() {
         const { userId } = yield* CurrentUser
         const service = yield* TemplateService
         return yield* service.update(userId, path.id, payload)
-      }).pipe(
-        Effect.catchTags({
-          TemplateNotFoundError: (e) =>
-            Effect.fail(
-              new ApiNotFound({
-                error: `Template ${e.id} not found`,
-                code: "NOT_FOUND"
-              })
-            )
-        })
-      ))
+      }).pipe(Effect.catchTag("TemplateNotFoundError", (e) => notFound(`Template ${e.id} not found`))))
     .handle("deleteTemplate", ({ path }) =>
       Effect.gen(function*() {
         const { userId } = yield* CurrentUser
         const service = yield* TemplateService
         yield* service.remove(userId, path.id)
-      }).pipe(
-        Effect.catchTags({
-          TemplateNotFoundError: (e) =>
-            Effect.fail(
-              new ApiNotFound({
-                error: `Template ${e.id} not found`,
-                code: "NOT_FOUND"
-              })
-            )
-        })
-      ))
+      }).pipe(Effect.catchTag("TemplateNotFoundError", (e) => notFound(`Template ${e.id} not found`))))
     .handle("applyTemplate", ({ path }) =>
       Effect.gen(function*() {
         const { userId } = yield* CurrentUser
         const service = yield* TemplateService
         return yield* service.apply(userId, path.id)
-      }).pipe(
-        Effect.catchTags({
-          TemplateNotFoundError: (e) =>
-            Effect.fail(
-              new ApiNotFound({
-                error: `Template ${e.id} not found`,
-                code: "NOT_FOUND"
-              })
-            )
-        })
-      )))
+      }).pipe(Effect.catchTag("TemplateNotFoundError", (e) => notFound(`Template ${e.id} not found`)))))
