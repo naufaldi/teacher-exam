@@ -156,7 +156,11 @@ function streamParts(
   return source.pipeThrough(new FixedLength(total))
 }
 
-function encodeRequestBody(payload: Record<string, unknown>, pdfs: ReadonlyArray<PendingPdf>): RequestBody {
+function encodeRequestBody(
+  payload: Record<string, unknown>,
+  pdfs: ReadonlyArray<PendingPdf>,
+  allowStream: boolean
+): RequestBody {
   const json = JSON.stringify(payload)
   if (pdfs.length === 0) {
     return json
@@ -178,7 +182,7 @@ function encodeRequestBody(payload: Record<string, unknown>, pdfs: ReadonlyArray
   for (const part of parts) {
     total += typeof part === "string" ? Buffer.byteLength(part, "utf8") : base64Length(part.byteLength)
   }
-  const FixedLength = fixedLengthStream()
+  const FixedLength = allowStream ? fixedLengthStream() : undefined
   if (FixedLength !== undefined) {
     return streamParts(parts, total, FixedLength)
   }
@@ -193,7 +197,11 @@ function encodeRequestBody(payload: Record<string, unknown>, pdfs: ReadonlyArray
   return out
 }
 
-function requestBody(request: OpenAiCompletionRequest, extra: Record<string, unknown> = {}): RequestBody {
+function requestBody(
+  request: OpenAiCompletionRequest,
+  extra: Record<string, unknown>,
+  allowStream: boolean
+): RequestBody {
   const batch = crypto.randomUUID()
   const pdfs: Array<PendingPdf> = []
   const fileParts = request.files.map((file, index) => {
@@ -202,7 +210,7 @@ function requestBody(request: OpenAiCompletionRequest, extra: Record<string, unk
     pdfs.push({ marker, bytes: fileBytes(file.data) })
     return content
   })
-  return encodeRequestBody({ ...requestPayload(request, fileParts), ...extra }, pdfs)
+  return encodeRequestBody({ ...requestPayload(request, fileParts), ...extra }, pdfs, allowStream)
 }
 
 function requestPayload(
@@ -291,7 +299,7 @@ function readUsage(body: { readonly usage?: OpenAiUsageBody }): OpenAiFinishPart
 
 const defaultApiUrl = "https://api.openai.com/v1"
 
-async function postResponses(request: OpenAiCompletionRequest, body: RequestBody): Promise<Response> {
+async function postResponses(request: OpenAiCompletionRequest, extra: Record<string, unknown> = {}): Promise<Response> {
   const base = (request.apiUrl ?? defaultApiUrl).replace(/\/+$/, "")
   const response = await globalThis.fetch(`${base}/responses`, {
     method: "POST",
@@ -299,7 +307,7 @@ async function postResponses(request: OpenAiCompletionRequest, body: RequestBody
       authorization: `Bearer ${request.apiKey}`,
       "content-type": "application/json"
     },
-    body
+    body: requestBody(request, extra, base === defaultApiUrl)
   })
   if (!response.ok) {
     await response.body?.cancel()
@@ -311,7 +319,7 @@ async function postResponses(request: OpenAiCompletionRequest, body: RequestBody
 export async function completeOpenAiParts(
   request: OpenAiCompletionRequest
 ): Promise<ReadonlyArray<OpenAiResponsePart>> {
-  const response = await postResponses(request, requestBody(request))
+  const response = await postResponses(request)
   const decoded = await response.json() as {
     readonly status?: string
     readonly output?: ReadonlyArray<{
@@ -357,7 +365,7 @@ function parseSseEvents(body: string): ReadonlyArray<OpenAiStreamEvent> {
 export async function* streamOpenAiParts(
   request: OpenAiCompletionRequest
 ): AsyncGenerator<OpenAiStreamPart | OpenAiFinishPart> {
-  const response = await postResponses(request, requestBody(request, { stream: true }))
+  const response = await postResponses(request, { stream: true })
   const events = parseSseEvents(await response.text())
   const failure = events.find((event) => event.type === "error" || event.type === "response.failed")
   if (failure !== undefined) {

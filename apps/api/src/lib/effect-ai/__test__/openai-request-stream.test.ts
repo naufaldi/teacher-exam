@@ -59,7 +59,7 @@ function syntheticPdf(size: number): Buffer {
 
 const baseRequest = {
   apiKey: "sk-test",
-  apiUrl: "https://proxy.example/v1",
+  apiUrl: "https://api.openai.com/v1",
   model: "gpt-6-luna",
   maxOutputTokens: 100
 } as const
@@ -152,6 +152,50 @@ describe("OpenAI Responses PDF request body on runtimes with FixedLengthStream",
     })
     expect(received).toBeGreaterThan(13 * 1024 * 1024)
     expect(inFlightGrowth / (1024 * 1024)).toBeLessThan(2)
+  })
+
+  it("keeps the exact-length buffered body for a custom provider base URL", async () => {
+    const pdf = syntheticPdf(100_001)
+    const calls: Array<{ url: string; isStream: boolean; body: Uint8Array }> = []
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const isStream = init?.body instanceof ReadableStream
+      const body = new Uint8Array(await new Response(init?.body ?? null).arrayBuffer())
+      calls.push({ url: String(input), isStream, body })
+      return okResponse()
+    }) as typeof fetch
+    await completeOpenAiParts({
+      ...baseRequest,
+      apiUrl: "https://proxy.example/v1",
+      system: "s",
+      userText: "u",
+      files: [{ mediaType: "application/pdf", data: pdf }]
+    })
+    const expected = Buffer.from(
+      JSON.stringify({
+        model: "gpt-6-luna",
+        max_output_tokens: 100,
+        input: [
+          { role: "system", content: [{ type: "input_text", text: "s" }] },
+          {
+            role: "user",
+            content: [
+              {
+                type: "input_file",
+                filename: "materi.pdf",
+                file_data: "data:application/pdf;base64," + pdf.toString("base64")
+              },
+              { type: "input_text", text: "u" }
+            ]
+          }
+        ]
+      }),
+      "utf8"
+    )
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.url).toBe("https://proxy.example/v1/responses")
+    expect(calls[0]?.isStream).toBe(false)
+    expect(Buffer.from(calls[0]!.body).equals(expected)).toBe(true)
+    expect(FixedLengthStreamStandIn.created).toEqual([])
   })
 
   it("stops producing body bytes when the provider cancels the upload", async () => {
