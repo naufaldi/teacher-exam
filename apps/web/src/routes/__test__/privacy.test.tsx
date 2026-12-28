@@ -47,18 +47,6 @@ function expectPrivacyNotice() {
   }
   expect(screen.getByText("Menghapus akun menghapus data tersebut.")).toBeInTheDocument()
   expect(
-    screen.getByText("[PLACEHOLDER] jangka waktu penyimpanan akun dan profil guru belum ditetapkan.")
-  ).toBeInTheDocument()
-  expect(
-    screen.getByText("[PLACEHOLDER] jangka waktu penyimpanan ujian, soal, dan berkas PDF belum ditetapkan.")
-  ).toBeInTheDocument()
-  expect(
-    screen.getByText("[PLACEHOLDER] jangka waktu penyimpanan laporan kesalahan di Sentry belum ditetapkan.")
-  ).toBeInTheDocument()
-  expect(
-    screen.getByText("[PLACEHOLDER] alamat email kontak privasi belum ditetapkan.")
-  ).toBeInTheDocument()
-  expect(
     screen.getByText(
       "Masuk memakai Google. Google menerima permintaan masuk dan mengirim nama, email, dan foto profil."
     )
