@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "1ad124bf-67cd-4c56-81ec-28b374129262",
-  "prevId": "4e700e85-8065-414a-8d96-219d3c717a1e",
+  "id": "1bda0034-83f9-468c-a4c4-22543384b823",
+  "prevId": "5525e3fd-2960-4f71-b92c-7e38a1ca5b35",
   "tables": {
     "admin_audit_log": {
       "name": "admin_audit_log",
@@ -70,6 +70,13 @@
           "name": "admin_audit_log_created_at_idx",
           "columns": [
             "created_at"
+          ],
+          "isUnique": false
+        },
+        "admin_audit_log_actor_user_id_idx": {
+          "name": "admin_audit_log_actor_user_id_idx",
+          "columns": [
+            "actor_user_id"
           ],
           "isUnique": false
         }
@@ -669,6 +676,29 @@
             "public_share_slug"
           ],
           "isUnique": true
+        },
+        "exams_user_id_created_at_idx": {
+          "name": "exams_user_id_created_at_idx",
+          "columns": [
+            "user_id",
+            "created_at"
+          ],
+          "isUnique": false
+        },
+        "exams_is_public_banked_at_idx": {
+          "name": "exams_is_public_banked_at_idx",
+          "columns": [
+            "is_public",
+            "banked_at"
+          ],
+          "isUnique": false
+        },
+        "exams_pdf_upload_id_idx": {
+          "name": "exams_pdf_upload_id_idx",
+          "columns": [
+            "pdf_upload_id"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {
@@ -1010,7 +1040,23 @@
           "default": "(cast(strftime('%s','now') as integer) * 1000)"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "ingest_jobs_status_created_at_idx": {
+          "name": "ingest_jobs_status_created_at_idx",
+          "columns": [
+            "status",
+            "created_at"
+          ],
+          "isUnique": false
+        },
+        "ingest_jobs_pdf_upload_id_idx": {
+          "name": "ingest_jobs_pdf_upload_id_idx",
+          "columns": [
+            "pdf_upload_id"
+          ],
+          "isUnique": false
+        }
+      },
       "foreignKeys": {
         "ingest_jobs_pdf_upload_id_pdf_uploads_id_fk": {
           "name": "ingest_jobs_pdf_upload_id_pdf_uploads_id_fk",
@@ -1120,7 +1166,15 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "pdf_uploads_user_id_idx": {
+          "name": "pdf_uploads_user_id_idx",
+          "columns": [
+            "user_id"
+          ],
+          "isUnique": false
+        }
+      },
       "foreignKeys": {
         "pdf_uploads_user_id_user_id_fk": {
           "name": "pdf_uploads_user_id_user_id_fk",
@@ -1578,12 +1632,12 @@
           ],
           "isUnique": false
         },
-        "exam_sessions_session_code_idx": {
-          "name": "exam_sessions_session_code_idx",
+        "exam_sessions_session_code_unique": {
+          "name": "exam_sessions_session_code_unique",
           "columns": [
             "session_code"
           ],
-          "isUnique": false
+          "isUnique": true
         },
         "exam_sessions_class_id_idx": {
           "name": "exam_sessions_class_id_idx",
@@ -1705,6 +1759,13 @@
           "name": "session_students_token_idx",
           "columns": [
             "token"
+          ],
+          "isUnique": false
+        },
+        "session_students_student_id_idx": {
+          "name": "session_students_student_id_idx",
+          "columns": [
+            "student_id"
           ],
           "isUnique": false
         }

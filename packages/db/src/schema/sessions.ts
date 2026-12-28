@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core"
 import { classes, students } from "./classes"
 import { createdAtMs, idText, jsonText, timestampMs, updatedAtMs } from "./columns"
 import { examSessionStatusEnum } from "./enums"
@@ -26,7 +26,7 @@ export const examSessions = sqliteTable(
   },
   (t) => [
     index("exam_sessions_exam_id_idx").on(t.examId),
-    index("exam_sessions_session_code_idx").on(t.sessionCode),
+    uniqueIndex("exam_sessions_session_code_unique").on(t.sessionCode),
     index("exam_sessions_class_id_idx").on(t.classId)
   ]
 )
@@ -48,6 +48,7 @@ export const sessionStudents = sqliteTable(
   },
   (t) => [
     index("session_students_session_id_idx").on(t.sessionId),
-    index("session_students_token_idx").on(t.token)
+    index("session_students_token_idx").on(t.token),
+    index("session_students_student_id_idx").on(t.studentId)
   ]
 )

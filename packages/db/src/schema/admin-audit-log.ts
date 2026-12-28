@@ -14,5 +14,8 @@ export const adminAuditLog = sqliteTable(
     detail: jsonText<Record<string, unknown>>("detail"),
     createdAt: createdAtMs()
   },
-  (t) => [index("admin_audit_log_created_at_idx").on(t.createdAt)]
+  (t) => [
+    index("admin_audit_log_created_at_idx").on(t.createdAt),
+    index("admin_audit_log_actor_user_id_idx").on(t.actorUserId)
+  ]
 )
