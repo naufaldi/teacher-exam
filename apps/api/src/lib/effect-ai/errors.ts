@@ -1,4 +1,4 @@
-import type { AiError } from "@effect/ai"
+import type * as AiError from "@effect/ai/AiError"
 import { Match } from "effect"
 import { AiGenerationError } from "../../errors"
 import { AI_CREDIT_MESSAGE, AI_TIMEOUT_MESSAGE } from "./provider-http"

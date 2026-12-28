@@ -1,4 +1,4 @@
-import { Prompt } from "@effect/ai"
+import * as Prompt from "@effect/ai/Prompt"
 
 export interface BuildPromptInput {
   system: string
