@@ -6,7 +6,7 @@ type PDFDocumentProxy = Awaited<ReturnType<typeof openPdf>>
 
 const MIN_PAGE_LETTERS = 20
 const MAX_UNUSED_FONTS = 4
-const MAX_REPARSED_FONTS = 40
+const MAX_REPARSED_FONTS = 8
 
 export interface PdfPageText {
   readonly page: number
