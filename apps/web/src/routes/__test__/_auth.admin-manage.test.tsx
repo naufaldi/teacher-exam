@@ -117,6 +117,17 @@ const submission = {
   gradedStatus: "auto"
 }
 
+const material = {
+  id: "pdf-1",
+  fileName: "materi-sintetis.pdf",
+  ownerEmail: "guru1@synthetic.test",
+  fileSize: 12345,
+  status: "ready",
+  pageCount: 3,
+  uploadedAt: V1,
+  deleted: false
+}
+
 const klass = {
   id: "cls-1",
   name: "5A",
@@ -339,5 +350,72 @@ describe("/admin management", () => {
 
     expect(await within(dialog).findByText(/sudah ada jawaban siswa/i)).toBeInTheDocument()
     expect(within(dialog).queryByRole("button", { name: /ubah soal 1/i })).toBeNull()
+  })
+
+  it("cancels material deletion without removing the row", async () => {
+    const user = userEvent.setup()
+    admin.materials.mockResolvedValue(page([material]))
+    renderAdmin()
+
+    await user.click(await screen.findByRole("tab", { name: "Materi" }))
+    await user.click(await screen.findByRole("button", { name: "Hapus materi materi-sintetis.pdf" }))
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).getByText("materi-sintetis.pdf")).toBeInTheDocument()
+
+    await user.click(within(dialog).getByRole("button", { name: "Batal" }))
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(admin.deleteMaterial).not.toHaveBeenCalled()
+    expect(screen.getByRole("button", { name: "Hapus materi materi-sintetis.pdf" })).toBeInTheDocument()
+  })
+
+  it("deletes a material only after its file name is typed and keeps the record as deleted", async () => {
+    const user = userEvent.setup()
+    admin.materials
+      .mockResolvedValueOnce(page([material]))
+      .mockResolvedValue(page([{ ...material, deleted: true }]))
+    admin.deleteMaterial.mockResolvedValue(Either.right(undefined))
+    renderAdmin()
+
+    await user.click(await screen.findByRole("tab", { name: "Materi" }))
+    await user.click(await screen.findByRole("button", { name: "Hapus materi materi-sintetis.pdf" }))
+    const dialog = await screen.findByRole("dialog")
+    const confirm = within(dialog).getByRole("button", { name: "Hapus permanen" })
+    expect(confirm).toBeDisabled()
+
+    await user.type(within(dialog).getByLabelText(/ketik nama file/i), "materi-lain.pdf")
+    expect(confirm).toBeDisabled()
+    await user.clear(within(dialog).getByLabelText(/ketik nama file/i))
+    await user.type(within(dialog).getByLabelText(/ketik nama file/i), "materi-sintetis.pdf")
+    expect(confirm).toBeEnabled()
+    await user.click(confirm)
+
+    await waitFor(() => expect(admin.deleteMaterial).toHaveBeenCalledWith("pdf-1", "materi-sintetis.pdf"))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(await screen.findByText("Dihapus")).toBeInTheDocument()
+    expect(screen.getByText("materi-sintetis.pdf")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Hapus materi materi-sintetis.pdf" })).toBeNull()
+  })
+
+  it("keeps the dialog open and shows the server error when material deletion fails", async () => {
+    const user = userEvent.setup()
+    admin.materials.mockResolvedValue(page([material]))
+    admin.deleteMaterial.mockResolvedValue(
+      Either.left(new ApiClientError({ message: "material pdf-1 not found", status: 404, code: "NOT_FOUND" }))
+    )
+    renderAdmin()
+
+    await user.click(await screen.findByRole("tab", { name: "Materi" }))
+    await user.click(await screen.findByRole("button", { name: "Hapus materi materi-sintetis.pdf" }))
+    const dialog = await screen.findByRole("dialog")
+    await user.type(within(dialog).getByLabelText(/ketik nama file/i), "materi-sintetis.pdf")
+    await user.click(within(dialog).getByRole("button", { name: "Hapus permanen" }))
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("material pdf-1 not found")
+    expect(admin.deleteMaterial).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+    await user.click(within(dialog).getByRole("button", { name: "Batal" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(screen.getByRole("button", { name: "Hapus materi materi-sintetis.pdf" })).toBeInTheDocument()
   })
 })
