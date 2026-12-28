@@ -3,15 +3,12 @@ import type { ReceivedPdf } from "../../lib/pdf-upload-service"
 const CLOSING_PREFIX = "\r\n--"
 const HEADER_END = "\r\n\r\n"
 const MAX_PART_HEADER_BYTES = 8 * 1024
-const BROWSER_BOUNDARY = /^multipart\/form-data; ?boundary=([\w'-]{27,70})$/
+const BROWSER_BOUNDARY = /^multipart\/form-data; ?boundary=([\w'-]{1,70})$/
 const BROWSER_FILE_PART =
   /^\r\nContent-Disposition: form-data; name="file"; filename="([^"\\\p{Cc}\uFEFF]+)"\r\nContent-Type: ([a-z0-9.+-]+\/[a-z0-9.+-]+)$/u
 const ESCAPED_IN_FILENAME = /%(?:22|0a|0d)/i
 
-/**
- * The multipart boundary when the header is written the way browsers write it, otherwise null. Node rejects
- * boundaries shorter than 27 characters and workerd accepts them, so those are left to the native parser.
- */
+/** The multipart boundary when the header is written the way browsers write it, otherwise null. */
 export function formBoundary(contentType: string | null): string | null {
   return BROWSER_BOUNDARY.exec(contentType ?? "")?.[1] ?? null
 }

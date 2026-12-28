@@ -42,7 +42,6 @@ describe("formBoundary", () => {
     "multipart/form-data; boundary=",
     "multipart/form-data; boundary=\"quoted\"",
     "multipart/form-data; boundary=a; charset=utf-8",
-    `multipart/form-data; boundary=${"a".repeat(26)}`,
     `multipart/form-data; boundary=${"a".repeat(71)}`
   ])("leaves %j to the native parser", (contentType) => {
     expect(formBoundary(contentType)).toBeNull()
