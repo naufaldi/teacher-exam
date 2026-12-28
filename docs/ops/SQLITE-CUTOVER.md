@@ -42,20 +42,16 @@ mkdir -p "$LEGACY_EXPORT_DIR" && chmod 700 "$LEGACY_EXPORT_DIR"
    (umask 077; $COMPOSE --profile legacy exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' > ~/backups/teacher-exam_pre-sqlite_$(date +%Y%m%d%H%M).sql)
    ```
 2. **Stop writes.** `docker stop teacher-exam-api-1`. Postgres keeps running.
-3. **Check for duplicate results (stop on any row).** SQLite allows one result per student session, and migration `0001_session_results_unique_student` adds that rule as a unique index. Postgres never had it. Run the check after writes stop, so no new rows can arrive:
+3. **Check for duplicate results and classroom codes (stop on any row).** Postgres enforced neither rule, and SQLite enforces both with a unique index. Migration `0001_session_results_unique_student` allows one result per student session. Migration `0004_session_code_unique_and_query_indexes` gives each session its own `session_code`, the code a student types. Run both checks after writes stop, so no new rows can arrive:
    ```bash
    $COMPOSE --profile legacy exec -T db sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB" -At -c "SELECT session_student_id, count(*) FROM session_results GROUP BY 1 HAVING count(*) > 1"'
+   $COMPOSE --profile legacy exec -T db sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB" -At -c "SELECT session_code, count(*), string_agg(id::text, chr(44)) FROM exam_sessions GROUP BY 1 HAVING count(*) > 1"'
    ```
-   - **No output:** go on to step 4.
-   - **Any output: STOP the cutover here.** Each line is a student session with more than one result (`<session_student_id>|<count>`). Restart the old API with `docker start teacher-exam-api-1` and save the output for the owner. Don't delete, merge, or edit any row, in Postgres or in the export. Someone who can tell which result is correct for each student must decide that, and then the cutover starts again from step 1.
+   - **Both commands succeed with no output:** go on to step 4.
+   - **A command fails:** STOP and fix the command; an error is not a clean result.
+   - **Any output: STOP the cutover here.** From the first check, each line is a student session with more than one result (`<session_student_id>|<count>`). From the second, each line is a code shared by several sessions (`<code>|<count>|<session ids>`). Restart the old API with `docker start teacher-exam-api-1` and save the output for the owner. Don't delete, merge, edit or relabel any row, in Postgres or in the export. Someone who can tell which result is correct for each student, and which session keeps each code, must decide that, and then the cutover starts again from step 1.
 
-   The later steps never remove duplicates either. The import (step 5) stops with `session_results has more than one result for session student <id>` and leaves no database file. Migration `0001` on an existing SQLite file fails with `UNIQUE constraint failed`, rolls back, and leaves every row as it was.
-
-   Then check classroom codes the same way. Migration `0004_session_code_unique_and_query_indexes` makes each `session_code` unique, so two sessions can no longer share the code a student types:
-   ```bash
-   $COMPOSE --profile legacy exec -T db sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB" -At -c "SELECT session_code, count(*), string_agg(id::text, \",\") FROM exam_sessions GROUP BY 1 HAVING count(*) > 1"'
-   ```
-   Any output means STOP, as above (`<code>|<count>|<session ids>`): the owner decides which session keeps the code. The import (step 5) builds the schema first, so it stops on the second session with `UNIQUE constraint failed: exam_sessions.session_code` and leaves no database file. Migrate on an existing SQLite file fails with the same error, rolls back the whole migration and leaves every session as it was. On SQLite or D1 the same check is `SELECT session_code, count(*) AS n, group_concat(id) AS ids FROM exam_sessions GROUP BY session_code HAVING n > 1`.
+   The later steps never remove duplicates either. The import (step 5) builds the schema first and leaves no database file when it stops. It stops with `session_results has more than one result for session student <id>` for results, and with `UNIQUE constraint failed: exam_sessions.session_code` for codes. On an existing SQLite file, migration `0001` or `0004` fails with `UNIQUE constraint failed`, rolls back the whole migration and leaves every row as it was. On SQLite or D1 the code check is `SELECT session_code, count(*) AS n, group_concat(id) AS ids FROM exam_sessions GROUP BY session_code HAVING n > 1`.
 4. **Export.** `sh scripts/legacy-postgres-export.sh "$LEGACY_EXPORT_DIR/legacy-export.jsonl"`. It ends with `legacy export ok`, refuses to overwrite an existing file, and creates the file with mode 600.
 5. **Pull the new image** (built by a manual run, or `docker pull ghcr.io/naufaldi/teacher-exam/teacher-exam-api:<sha>`), then import:
    ```bash
@@ -73,7 +69,7 @@ From then on, deploy with **Actions → Build and Deploy → Run workflow** on `
 
 | Situation | Action |
 |---|---|
-| Import or migrate failed (steps 4–6) | Postgres is unchanged. Run **Set the SQLite file aside** below; if the import failed it finds no file and does nothing. Then `docker start teacher-exam-api-1` brings back the Postgres API. Remove the stale export and repeat from step 3. A duplicate-result failure means step 3 was skipped: stop and follow step 3, without removing rows. |
+| Import or migrate failed (steps 4–6) | Postgres is unchanged. Run **Set the SQLite file aside** below; if the import failed it finds no file and does nothing. Then `docker start teacher-exam-api-1` brings back the Postgres API. Remove the stale export and repeat from step 3. A duplicate result or session-code failure means step 3 was skipped: stop and follow step 3, without removing rows. |
 | New SQLite version misbehaves right after cutover | Stop it with `$COMPOSE stop api web`, then run **Set the SQLite file aside**. Then `git checkout <previous main sha>` (the compose file that still points at Postgres), set `IMAGE_TAG=<old tag>` and run `$COMPOSE up -d`. Postgres has the data as it was at step 2. Anything written to SQLite after the cutover is **not** copied back; it stays in the aside file. |
 | A later SQLite deploy fails smoke | The workflow runs `scripts/vps-rollback.sh`, which restores the previous image tag on the same SQLite file. |
 | A later migration damaged data | Stop `api`, copy the newest `/data/teacher-exam.sqlite.pre-migrate-*.bak` over `/data/teacher-exam.sqlite` inside a one-off container on `sqlite_data`, then start the previous image tag. |
