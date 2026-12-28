@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --env-file-if-exists=../../.env --watch --import tsx/esm src/index.ts",
-    "build": "tsc",
+    "dev": "node --env-file-if-exists=../../.env --watch --import ./scripts/enable-compile-cache.mjs --import tsx/esm src/index.ts",
+    "build": "tsc --tsBuildInfoFile ../../node_modules/.cache/tsc/api-build.tsbuildinfo",
     "test": "vitest run",
     "type-check": "tsc --noEmit && tsc --noEmit -p tsconfig.scripts.json",
     "curriculum:extract": "node --env-file-if-exists=../../.env --import tsx/esm scripts/extract-curriculum.ts",

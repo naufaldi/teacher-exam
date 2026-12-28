@@ -4,13 +4,14 @@ import { buildHttpApiTestApp } from "../../../routes/__test__/http-api-setup"
 
 const getSessionMock = vi.fn(async () => ({ user: { id: "u1" } }))
 
-vi.mock("../../../lib/auth", () => ({
-  auth: {
+vi.mock("../../../lib/auth", () => {
+  const auth = {
     api: {
       getSession: (...args: Array<unknown>) => getSessionMock(...args)
     }
   }
-}))
+  return { auth, getAuth: () => auth, initAuth: vi.fn() }
+})
 
 describe("rate-limit HttpApi middleware", () => {
   it("allows requests under the limit", async () => {

@@ -4,7 +4,9 @@
     "outDir": "./dist",
     "rootDir": "./src",
     "moduleResolution": "Bundler",
-    "module": "ESNext"
+    "module": "ESNext",
+    "incremental": true,
+    "tsBuildInfoFile": "../../node_modules/.cache/tsc/shared.tsbuildinfo"
   },
   "include": ["src"]
 }

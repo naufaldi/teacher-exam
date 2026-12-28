@@ -1,8 +1,5 @@
 import { vi } from "vitest"
 
-import { db } from "@teacher-exam/db"
-import { initAuth } from "./src/lib/auth.js"
-
 process.env["DATABASE_URL"] ??= "file:./.tmp-vitest.sqlite"
 process.env["SESSION_SECRET"] ??= "vitest-session-secret-minimum-32-characters"
 process.env["GOOGLE_CLIENT_ID"] ??= "vitest-google-client-id"
@@ -15,5 +12,3 @@ vi.mock("@teacher-exam/db", async () => {
   const { createMockDbModule } = await import("./src/__test__/mock-db.js")
   return createMockDbModule()
 })
-
-initAuth(db as never)

@@ -10,7 +10,8 @@ import { buildTestApp, makeExamRow } from "./exams-setup.js"
 
 vi.mock("drizzle-orm", () => ({
   eq: vi.fn((col, val) => ({ op: "eq", col, val })),
-  and: vi.fn((...args) => ({ op: "and", args }))
+  and: vi.fn((...args) => ({ op: "and", args })),
+  sql: vi.fn((strings: TemplateStringsArray, ...values: Array<unknown>) => ({ op: "sql", strings, values }))
 }))
 
 const fakeAiService = {
