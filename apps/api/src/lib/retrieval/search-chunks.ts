@@ -6,6 +6,7 @@ import type { ApiDatabaseError } from "../../api/errors/http"
 import { runDb } from "../../api/lib/db-effect"
 import { DbClient } from "../../api/services/db"
 import { cosineSimilarity, embedText } from "./embed"
+import { makeWordRanking } from "./word-ranking"
 
 export interface RetrievalChunk {
   readonly id: string
@@ -52,7 +53,10 @@ export function rankDocumentChunks(
   return Effect.gen(function*() {
     const db = yield* DbClient
     const rowid = sql<number>`${documentChunks}.rowid`
-    const queryVectors = queries.map((query) => embedText(query))
+    const isTeacherPdf = filters.source === "teacher_pdf"
+    const queryVectors = isTeacherPdf ? [] : queries.map((query) => embedText(query))
+    const wordRanking = makeWordRanking(isTeacherPdf ? queries : [])
+    const pdfChunks: Array<Omit<RetrievalChunk, "score">> = []
     const tops = queries.map((): Array<RetrievalChunk> => [])
     const babSet = filters.source === "corpus" && filters.babNumbers !== undefined
       ? new Set(filters.babNumbers.map((bab) => String(bab)))
@@ -77,7 +81,7 @@ export function rankDocumentChunks(
               id: documentChunks.id,
               content: documentChunks.content,
               metadata: documentChunks.metadata,
-              embedding: documentChunks.embedding
+              embedding: isTeacherPdf ? sql<null>`null` : documentChunks.embedding
             })
             .from(documentChunks)
             .where(
@@ -90,6 +94,11 @@ export function rankDocumentChunks(
           const metadata = (row.metadata ?? {}) as Record<string, unknown>
           const babNumber = metadata["babNumber"] !== undefined ? String(metadata["babNumber"]) : null
           if (babSet !== null && babNumber !== null && !babSet.has(babNumber)) continue
+          if (isTeacherPdf) {
+            wordRanking.add(row.content)
+            pdfChunks.push({ id: row.id, content: row.content, metadata })
+            continue
+          }
           const stored = row.embedding ?? []
           const embedding = stored.length > 0 ? stored : embedText(row.content)
           queryVectors.forEach((vector, index) => {
@@ -109,6 +118,13 @@ export function rankDocumentChunks(
         after = Number(last.rowid)
         if (scanned >= MAX_SCANNED_CHUNKS) capped = true
       }
+    }
+    if (isTeacherPdf) {
+      wordRanking.scores().forEach((scores, query) => {
+        const top = tops[query]
+        if (top === undefined) return
+        pdfChunks.forEach((chunk, index) => insertTopK(top, { ...chunk, score: scores[index] ?? 0 }, topK))
+      })
     }
     return { perQuery: tops, scanned, capped }
   })
