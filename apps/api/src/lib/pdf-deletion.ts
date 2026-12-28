@@ -73,6 +73,23 @@ export function guardUploadedFile(storageKey: string): Effect.Effect<void, ApiDa
   })
 }
 
+/**
+ * Makes sure a file whose upload did not finish is still scheduled for removal, even if cleanup already ran while
+ * the file was being stored. Does nothing for a saved upload, so a lost reply after the save is safe.
+ */
+export function rescheduleUnsavedFile(pdfUploadId: string, storageKey: string): Effect.Effect<void, never, DbClient> {
+  return Effect.gen(function*() {
+    const db = yield* DbClient
+    const now = Date.now()
+    yield* runDb(
+      db.insert(fileDeletions).select(sql`
+        select ${storageKey}, 0, ${now + ABANDONED_UPLOAD_MS}, ${now}
+        where not exists (select 1 from ${pdfUploads} where ${pdfUploads.id} = ${pdfUploadId})
+      `).onConflictDoNothing()
+    )
+  }).pipe(Effect.ignore)
+}
+
 /** Runs `write` and cancels the scheduled removal together, unless removal has already started. */
 export function keepUploadedFile(
   storageKey: string,

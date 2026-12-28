@@ -144,6 +144,31 @@ describe.each(["Node SQLite", "D1"] as const)("permanent PDF deletion on %s", (a
     expect(t.files()).toEqual([`documents/${colleague}/pdf-3/original.pdf`])
   })
 
+  it("leaves no file behind when cleanup already ran before a slow upload finished storing", async () => {
+    t.storage.beforeWrite = async () => {
+      await t.teacherDeletesAccount(owner)
+      t.makeRetriesDue()
+      await t.runWorkers()
+      expect(t.pendingRemovals()).toBe(0)
+    }
+    expect(await t.teacherUploads(owner)).toBe("ApiDatabaseError")
+    expect(t.files()).toHaveLength(2)
+
+    t.makeRetriesDue()
+    await t.runWorkers()
+    expect(t.files()).toEqual([`documents/${colleague}/pdf-3/original.pdf`])
+  })
+
+  it.runIf(adapter === "D1")("keeps the file of an upload that was saved although D1 reported an error", async () => {
+    t.faults.loseBatchReply = true
+    expect(await t.teacherUploads(owner)).toBe("ApiDatabaseError")
+    t.faults.loseBatchReply = false
+    t.makeRetriesDue()
+    await t.runWorkers()
+    expect(t.store.prepare("SELECT count(*) AS n FROM pdf_uploads WHERE user_id = ?").get(owner)).toEqual({ n: 3 })
+    expect(t.files()).toHaveLength(4)
+  })
+
   it("never removes the file of an upload that finished", async () => {
     expect(await t.teacherUploads(owner)).toBe("ok")
     t.makeRetriesDue()

@@ -18,7 +18,7 @@ import type { AiService } from "../services/AiService"
 const migrationsDir = new URL("../../../../packages/db/src/migrations/", import.meta.url)
 const samplePdf = readFileSync(new URL("./fixtures/sample-worksheet.pdf", import.meta.url))
 
-function d1Binding(store: Database.Database) {
+function d1Binding(store: Database.Database, faults: { readonly loseBatchReply: boolean }) {
   return {
     prepare(query: string) {
       const statement = store.prepare(query)
@@ -36,8 +36,11 @@ function d1Binding(store: Database.Database) {
       }
       return { ...bind(), bind }
     },
-    batch: async (queries: Array<{ execute: () => unknown }>) =>
-      store.transaction(() => queries.map((query) => query.execute()))()
+    batch: async (queries: Array<{ execute: () => unknown }>) => {
+      const results = store.transaction(() => queries.map((query) => query.execute()))()
+      if (faults.loseBatchReply) throw new Error("synthetic lost reply after commit")
+      return results
+    }
   }
 }
 
@@ -59,11 +62,13 @@ export function deletionFixture(adapter: "Node SQLite" | "D1", filename: string)
     crashing: false,
     reads: 0,
     onRead: undefined as (() => Promise<unknown>) | undefined,
+    beforeWrite: undefined as (() => Promise<unknown>) | undefined,
     onWrite: undefined as (() => Promise<unknown>) | undefined
   }
+  const faults = { loseBatchReply: false }
   const logs: Array<string> = []
   let active = 0
-  const database = ManagedRuntime.make(adapter === "D1" ? D1DbLayer(d1Binding(store)) : DbLayer)
+  const database = ManagedRuntime.make(adapter === "D1" ? D1DbLayer(d1Binding(store, faults)) : DbLayer)
   const dbLayer = Layer.unwrapEffect(
     Effect.promise(() => database.runPromise(Effect.context<DbClient | SqlClient>())).pipe(
       Effect.map((context) => Layer.succeedContext(context))
@@ -74,6 +79,7 @@ export function deletionFixture(adapter: "Node SQLite" | "D1", filename: string)
     Layer.succeed(ObjectStorage, {
       putObject: (key, data) =>
         Effect.promise(async () => {
+          await storage.beforeWrite?.()
           objects.set(key, data)
           await storage.onWrite?.()
         }),
@@ -118,6 +124,7 @@ export function deletionFixture(adapter: "Node SQLite" | "D1", filename: string)
     },
     store,
     storage,
+    faults,
     logs,
     async close() {
       await database.dispose()
@@ -153,11 +160,12 @@ export function deletionFixture(adapter: "Node SQLite" | "D1", filename: string)
     },
     pendingRemovals: () => (store.prepare("SELECT count(*) AS n FROM file_deletions").get() as { n: number }).n,
     async runWorkers() {
+      const others = active
       const stop = startBackgroundWorkers({ layer, aiService: {} as AiService, intervalMs: 3_600_000 })
       let quiet = 0
       while (quiet < 3) {
         await new Promise((resolve) => setTimeout(resolve, 10))
-        quiet = active === 0 ? quiet + 1 : 0
+        quiet = active <= others ? quiet + 1 : 0
       }
       stop()
     },

@@ -17,7 +17,13 @@ import { DbClient } from "../api/services/db"
 import type { ObjectStorageError } from "../api/services/object-storage"
 import { ObjectStorage } from "../api/services/object-storage"
 import { enqueueIngestJob, runIngestJob } from "../jobs/ingest-worker"
-import { deletePdfWrites, guardUploadedFile, keepUploadedFile, removeDeletedFileNow } from "./pdf-deletion"
+import {
+  deletePdfWrites,
+  guardUploadedFile,
+  keepUploadedFile,
+  removeDeletedFileNow,
+  rescheduleUnsavedFile
+} from "./pdf-deletion"
 import { PDF_PAGE_CAP, PDF_PAGE_CAP_MESSAGE } from "./pdf-limits"
 import { buildPdfStorageKey } from "./pdf-storage-keys"
 import { readPdfPageCount } from "./pdf-text-extract"
@@ -207,20 +213,21 @@ export function createPdfUpload(
     const now = new Date()
 
     yield* guardUploadedFile(storageKey)
-    yield* storage.putObject(storageKey, bytes, "application/pdf")
-
-    yield* keepUploadedFile(
-      storageKey,
-      db.insert(pdfUploads).values({
-        id: docId,
-        userId,
-        fileName: file.name,
-        fileSize: bytes.length,
+    yield* Effect.gen(function*() {
+      yield* storage.putObject(storageKey, bytes, "application/pdf")
+      yield* keepUploadedFile(
         storageKey,
-        status: "uploaded",
-        uploadedAt: now
-      })
-    )
+        db.insert(pdfUploads).values({
+          id: docId,
+          userId,
+          fileName: file.name,
+          fileSize: bytes.length,
+          storageKey,
+          status: "uploaded",
+          uploadedAt: now
+        })
+      )
+    }).pipe(Effect.onError(() => rescheduleUnsavedFile(docId, storageKey)))
 
     const jobId = yield* enqueueIngestJob(docId)
 
