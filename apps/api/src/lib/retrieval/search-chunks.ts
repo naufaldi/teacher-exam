@@ -1,6 +1,6 @@
 import type { SqlClient } from "@effect/sql/SqlClient"
-import { documentChunks } from "@teacher-exam/db"
-import { and, eq, inArray } from "drizzle-orm"
+import { documentChunks, pdfUploads } from "@teacher-exam/db"
+import { and, eq, sql } from "drizzle-orm"
 import { Effect } from "effect"
 import type { ApiDatabaseError } from "../../api/errors/http"
 import { runDb } from "../../api/lib/db-effect"
@@ -14,91 +14,102 @@ export interface RetrievalChunk {
   readonly score: number
 }
 
-export interface ChunkFilters {
-  readonly docIds?: ReadonlyArray<string>
-  readonly source?: "corpus" | "teacher_pdf"
-  readonly babNumbers?: ReadonlyArray<string>
-}
+export type ChunkFilters =
+  | {
+    readonly source: "corpus"
+    readonly docIds: ReadonlyArray<string>
+    readonly babNumbers?: ReadonlyArray<string> | undefined
+  }
+  | {
+    readonly source: "teacher_pdf"
+    readonly docIds: ReadonlyArray<string>
+    readonly ownerUserId: string
+  }
 
-export interface CandidateChunk {
-  readonly id: string
-  readonly content: string
-  readonly metadata: Record<string, unknown>
-  readonly embedding: ReadonlyArray<number>
+export interface RankedChunks {
+  readonly perQuery: ReadonlyArray<ReadonlyArray<RetrievalChunk>>
+  readonly scanned: number
+  readonly capped: boolean
 }
 
 const TOP_K = 15
+export const CHUNK_PAGE_SIZE = 100
+export const MAX_SCANNED_CHUNKS = 1200
 
-export function loadCandidateChunks(
+function insertTopK(top: Array<RetrievalChunk>, chunk: RetrievalChunk, topK: number): void {
+  if (top.length >= topK && chunk.score <= (top[top.length - 1]?.score ?? -Infinity)) return
+  let index = top.length
+  while (index > 0 && (top[index - 1]?.score ?? 0) < chunk.score) index--
+  top.splice(index, 0, chunk)
+  if (top.length > topK) top.pop()
+}
+
+export function rankDocumentChunks(
   filters: ChunkFilters,
+  queries: ReadonlyArray<string>,
   topK = TOP_K
-): Effect.Effect<ReadonlyArray<CandidateChunk>, ApiDatabaseError, DbClient | SqlClient> {
+): Effect.Effect<RankedChunks, ApiDatabaseError, DbClient | SqlClient> {
   return Effect.gen(function*() {
     const db = yield* DbClient
-
-    const conditions = []
-    if (filters.source !== undefined) {
-      conditions.push(eq(documentChunks.source, filters.source))
-    }
-    if (filters.docIds !== undefined && filters.docIds.length > 0) {
-      conditions.push(inArray(documentChunks.docId, [...filters.docIds]))
-    }
-
-    const rows = yield* runDb(
-      db
-        .select({
-          id: documentChunks.id,
-          content: documentChunks.content,
-          metadata: documentChunks.metadata,
-          embedding: documentChunks.embedding
-        })
-        .from(documentChunks)
-        .where(conditions.length > 0 ? and(...conditions) : undefined)
-        .limit(topK * 10)
-    )
-
-    const babSet = filters.babNumbers !== undefined
+    const rowid = sql<number>`${documentChunks}.rowid`
+    const queryVectors = queries.map((query) => embedText(query))
+    const tops = queries.map((): Array<RetrievalChunk> => [])
+    const babSet = filters.source === "corpus" && filters.babNumbers !== undefined
       ? new Set(filters.babNumbers.map((bab) => String(bab)))
       : null
 
-    const candidates: Array<CandidateChunk> = []
-    for (const row of rows) {
-      const metadata = (row.metadata ?? {}) as Record<string, unknown>
-      const babNumber = metadata["babNumber"] !== undefined ? String(metadata["babNumber"]) : null
-      if (babSet !== null && babNumber !== null && !babSet.has(babNumber)) continue
-      const stored = row.embedding ?? []
-      candidates.push({
-        id: row.id,
-        content: row.content,
-        metadata,
-        embedding: stored.length > 0 ? stored : embedText(row.content)
-      })
+    let scanned = 0
+    let capped = false
+    for (const docId of filters.docIds) {
+      const docCondition = filters.source === "teacher_pdf"
+        ? and(
+          eq(documentChunks.docId, docId),
+          sql`exists (select 1 from ${pdfUploads} where ${pdfUploads.id} = ${docId} and ${pdfUploads.userId} = ${filters.ownerUserId} and ${pdfUploads.deletedAt} is null)`
+        )
+        : eq(documentChunks.docId, docId)
+      let after = 0
+      while (!capped) {
+        const requested = Math.min(CHUNK_PAGE_SIZE, MAX_SCANNED_CHUNKS - scanned)
+        const rows = yield* runDb(
+          db
+            .select({
+              rowid,
+              id: documentChunks.id,
+              content: documentChunks.content,
+              metadata: documentChunks.metadata,
+              embedding: documentChunks.embedding
+            })
+            .from(documentChunks)
+            .where(
+              and(eq(documentChunks.source, filters.source), docCondition, sql`${documentChunks}.rowid > ${after}`)
+            )
+            .orderBy(rowid)
+            .limit(requested)
+        )
+        for (const row of rows) {
+          const metadata = (row.metadata ?? {}) as Record<string, unknown>
+          const babNumber = metadata["babNumber"] !== undefined ? String(metadata["babNumber"]) : null
+          if (babSet !== null && babNumber !== null && !babSet.has(babNumber)) continue
+          const stored = row.embedding ?? []
+          const embedding = stored.length > 0 ? stored : embedText(row.content)
+          queryVectors.forEach((vector, index) => {
+            const top = tops[index]
+            if (top === undefined) return
+            insertTopK(top, {
+              id: row.id,
+              content: row.content,
+              metadata,
+              score: cosineSimilarity(vector, embedding)
+            }, topK)
+          })
+        }
+        scanned += rows.length
+        const last = rows[rows.length - 1]
+        if (last === undefined || rows.length < requested) break
+        after = Number(last.rowid)
+        if (scanned >= MAX_SCANNED_CHUNKS) capped = true
+      }
     }
-    return candidates
+    return { perQuery: tops, scanned, capped }
   })
-}
-
-export function rankCandidateChunks(
-  query: string,
-  candidates: ReadonlyArray<CandidateChunk>,
-  topK = TOP_K
-): ReadonlyArray<RetrievalChunk> {
-  const queryVector = embedText(query)
-  return candidates
-    .map((candidate) => ({
-      id: candidate.id,
-      content: candidate.content,
-      metadata: candidate.metadata,
-      score: cosineSimilarity(queryVector, candidate.embedding)
-    }))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, topK)
-}
-
-export function searchChunks(
-  query: string,
-  filters: ChunkFilters,
-  topK = TOP_K
-): Effect.Effect<ReadonlyArray<RetrievalChunk>, ApiDatabaseError, DbClient | SqlClient> {
-  return Effect.map(loadCandidateChunks(filters, topK), (candidates) => rankCandidateChunks(query, candidates, topK))
 }

@@ -35,7 +35,12 @@ import { type ParsedItemFailure, parseGeneratedQuestions } from "./parse-generat
 import { loadReadyPdfUpload, verifyReadyPdfUpload } from "./pdf-upload-service"
 import { buildExamPrompt } from "./prompt"
 import { questionToRow } from "./question-mapper"
-import { InsufficientMateriError, resolveRetrievalContext } from "./retrieval/retrieval-service"
+import { agenticSearch } from "./retrieval/agentic-search"
+import {
+  appendTeacherPdfMaterial,
+  InsufficientMateriError,
+  resolveRetrievalContext
+} from "./retrieval/retrieval-service"
 import { activeFunnelSink } from "./sentry"
 import { shouldValidateLatexForGenerate } from "./should-validate-latex.js"
 import { citeQuestionSourcePage } from "./source-page"
@@ -538,9 +543,19 @@ function prepareGenerateContext(
         yield* curriculum.getText(input.subject!, input.grade),
         promptTopics
       )
+      if (sourceMode === "combine" && effectivePdfUploadId !== undefined) {
+        const pdfResult = yield* agenticSearch({
+          query: promptTopics.join(" "),
+          docIds: [effectivePdfUploadId],
+          source: "teacher_pdf",
+          ownerUserId: userId
+        })
+        curriculumText = appendTeacherPdfMaterial(curriculumText, pdfResult.material)
+      }
     } else {
       const retrievalResult = yield* Effect.either(
         resolveRetrievalContext({
+          userId,
           sourceMode,
           subject: input.subject ?? "",
           grade: input.grade,
