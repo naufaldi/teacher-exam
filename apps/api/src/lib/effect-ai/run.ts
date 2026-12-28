@@ -142,7 +142,8 @@ export function runGenerateObject<A, I extends Record<string, unknown>>(
         model: input.model,
         event: input.logEvent,
         durationMs,
-        finishReason: "stop"
+        finishReason: response.finishReason,
+        usage: response.usage
       })
 
       return response.value

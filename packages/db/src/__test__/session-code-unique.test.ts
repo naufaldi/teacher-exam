@@ -61,7 +61,10 @@ describe("migration journal order", () => {
     }
     const outOfOrder = journal.entries.filter((entry, i) => i > 0 && entry.when <= journal.entries[i - 1]!.when)
     expect(outOfOrder).toEqual([])
-    expect(journal.entries.map((entry) => entry.tag).slice(-2)).toEqual([
+    const tags = journal.entries.map((entry) => entry.tag)
+    const generationIndexes = tags.indexOf("0003_generation_indexes")
+    expect(generationIndexes).toBeGreaterThanOrEqual(0)
+    expect(tags.slice(generationIndexes, generationIndexes + 2)).toEqual([
       "0003_generation_indexes",
       "0004_session_code_unique_and_query_indexes"
     ])

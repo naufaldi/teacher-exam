@@ -31,7 +31,7 @@ describe("generation-job-service reclaim (#212)", () => {
         set: (values: Record<string, unknown>) => {
           updates.push(values)
           return {
-            where: () => makeChain(undefined)
+            where: () => makeChain([{ id: "job" }])
           }
         }
       }))
@@ -70,7 +70,7 @@ describe("generation-job-service reclaim (#212)", () => {
         set: (values: Record<string, unknown>) => {
           updates.push(values)
           return {
-            where: () => makeChain(undefined)
+            where: () => makeChain([{ id: "job" }])
           }
         }
       }))

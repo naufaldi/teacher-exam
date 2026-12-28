@@ -1,3 +1,4 @@
+import { hashPassword } from "better-auth/crypto"
 import { convertV4MiniflareOptions, Miniflare } from "miniflare"
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
@@ -94,6 +95,23 @@ export function migrationStatements(): Array<string> {
     .flatMap((name) => readFileSync(join(dir, name), "utf8").split("--> statement-breakpoint"))
     .map((statement) => statement.trim())
     .filter((statement) => statement.length > 0)
+}
+
+export async function seedDevGuru(mf: Miniflare): Promise<void> {
+  const db = await mf.getD1Database("DB")
+  for (const statement of migrationStatements()) {
+    await db.prepare(statement).run()
+  }
+  const now = Date.now()
+  const password = await hashPassword(workerVars["DEV_AUTH_PASSWORD"]!)
+  await db.batch([
+    db.prepare(
+      "INSERT INTO user (id, name, email, email_verified, username, profile_completed, created_at, updated_at) VALUES (?, ?, ?, 1, ?, 1, ?, ?)"
+    ).bind("user-workerd", "Guru Workerd", workerVars["DEV_AUTH_EMAIL"], "guru.workerd", now, now),
+    db.prepare(
+      "INSERT INTO account (id, account_id, provider_id, user_id, password, created_at, updated_at) VALUES (?, ?, 'credential', ?, ?, ?, ?)"
+    ).bind("account-workerd", "user-workerd", "user-workerd", password, now, now)
+  ])
 }
 
 export const workerVars: Record<string, string> = {
