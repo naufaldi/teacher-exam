@@ -22,7 +22,7 @@ Rows older than 90 days are deleted by the scheduled handler, which runs every m
 
 Writes are best effort. If an outcome write fails (for example, the table is missing), generation goes ahead unchanged and the API logs `generation outcome not recorded`.
 
-Token usage is not stored here yet, because the AI service does not return usage to the generation code. Per-call usage appears in the `[ai]` log lines when `AI_LOG=1`.
+Token usage is not stored in this table. See [Token usage](#token-usage) below.
 
 ## Running a query
 
@@ -106,3 +106,22 @@ WHERE status IN ('queued', 'running')
   AND created_at < (cast(strftime('%s', 'now', '-1 hour') AS integer) * 1000)
 ORDER BY created_at
 ```
+
+## Token usage
+
+Token counts live in the API logs, one line per AI call, not one per attempt. A single attempt can make several calls: salvage retries, LaTeX retries, curriculum validation and discussion. These lines cannot be joined to `generation_outcomes` rows, so do not add them up and call the result a per-attempt total.
+
+A successful call logs a line like this:
+
+```text
+[ai] {"scope":"ai.languageModel.generateText","model":"gpt-6-luna","durationMs":4210,"finishReason":"stop","usage":{"inputTokens":5120,"outputTokens":2380,...}}
+```
+
+- `scope` names the call type: `ai.languageModel.generateText` for exam generation, `ai.languageModel.generateObject` for structured calls and `ai.languageModel.streamText` for streamed discussion.
+- `usage` is the token object the provider returned for that one call. Which fields appear depends on the provider. Read cached input tokens only if the field is present.
+- Success lines are written only when `AI_LOG=1` (or in local dev). Failed calls always log a `warn` line, which has no usage.
+
+Where to read them:
+
+- **Node (VPS):** `docker compose -f docker-compose.prod.yml logs api | grep '^\[ai\]'`, with `AI_LOG=1` in `.env.production`.
+- **Worker:** Workers Logs is already on (`observability.enabled` in `wrangler.jsonc`). Set an `AI_LOG = "1"` var for the environment, then filter the Workers Logs view for messages that start with `[ai]`, or stream them with `pnpm exec wrangler tail --env production --search "[ai]"`. Workers Logs keeps lines for a few days only, so use it for spot checks, not trends.
