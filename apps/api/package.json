@@ -5,9 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "node --env-file-if-exists=../../.env --watch --import ./scripts/enable-compile-cache.mjs --import tsx/esm src/index.ts",
-    "build": "tsc --tsBuildInfoFile ../../node_modules/.cache/tsc/api-build.tsbuildinfo",
+    "build": "tsc",
     "test": "vitest run",
-    "type-check": "tsc --noEmit && tsc --noEmit -p tsconfig.scripts.json",
+    "type-check": "tsc --noEmit -p tsconfig.typecheck.json && tsc --noEmit -p tsconfig.scripts.json",
     "curriculum:extract": "node --env-file-if-exists=../../.env --import tsx/esm scripts/extract-curriculum.ts",
     "curriculum:download-books": "node --import tsx/esm scripts/curriculum-download-books.ts",
     "curriculum:list": "node --import tsx/esm scripts/curriculum-list.ts",
