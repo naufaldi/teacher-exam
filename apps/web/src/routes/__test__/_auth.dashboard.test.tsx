@@ -164,6 +164,10 @@ function renderDashboard() {
   return render(<DashboardPage />)
 }
 
+function statValue(label: string): string | null | undefined {
+  return screen.getByText(label).parentElement?.firstElementChild?.textContent
+}
+
 beforeEach(() => {
   vi.clearAllMocks()
   mockLoaderData.exams = []
@@ -181,9 +185,9 @@ describe("DashboardPage", () => {
 
   it("shows 0/0/0 stats for empty exams list", () => {
     renderDashboard()
-    // Stats: 0 total, 0 final, 0 draft
-    const zeros = screen.getAllByText("0")
-    expect(zeros.length).toBeGreaterThanOrEqual(3)
+    expect(statValue("Lembar tersimpan")).toBe("0")
+    expect(statValue("Sudah final")).toBe("0")
+    expect(statValue("Masih draft")).toBe("0")
   })
 
   it("shows correct stats counts for mixed exams", () => {
@@ -193,11 +197,9 @@ describe("DashboardPage", () => {
       makeExam({ id: "3", status: "draft" })
     ]
     renderDashboard()
-    // Stats section shows total/final/draft as h1-sized numbers; use getAllByText since
-    // the same numbers may appear elsewhere (bar chart, footer counts).
-    expect(screen.getAllByText("3").length).toBeGreaterThanOrEqual(1) // total
-    expect(screen.getAllByText("2").length).toBeGreaterThanOrEqual(1) // final count
-    expect(screen.getAllByText("1").length).toBeGreaterThanOrEqual(1) // draft count
+    expect(statValue("Lembar tersimpan")).toBe("3")
+    expect(statValue("Sudah final")).toBe("2")
+    expect(statValue("Masih draft")).toBe("1")
   })
 
   it("shows empty state when no last exam", () => {

@@ -30,12 +30,24 @@ describe("GenerateProgressDialog", () => {
     expect(screen.queryByText("Menyiapkan halaman review...")).not.toBeInTheDocument()
   })
 
-  it("marks all steps as done at progress=100 (line-through decoration)", () => {
+  it("marks all steps as done at progress=100", () => {
     render(<GenerateProgressDialog open progress={100} totalSoal={20} />)
 
-    // All 4 steps should be rendered
     const steps = screen.getAllByRole("listitem")
     expect(steps).toHaveLength(4)
+    for (const step of steps) {
+      expect(step.querySelector("svg.lucide-check")).not.toBeNull()
+    }
+  })
+
+  it("does not mark steps as done before completion", () => {
+    render(<GenerateProgressDialog open progress={5} totalSoal={20} />)
+
+    const steps = screen.getAllByRole("listitem")
+    expect(steps).toHaveLength(4)
+    for (const step of steps) {
+      expect(step.querySelector("svg.lucide-check")).toBeNull()
+    }
   })
 
   it("pdf_guru mode does not claim CP analysis (#233)", () => {

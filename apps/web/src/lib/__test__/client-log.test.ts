@@ -1,4 +1,3 @@
-import { Match } from "effect"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ApiClientError,
@@ -8,9 +7,9 @@ import {
   RateLimitedClientError,
   UnauthorizedClientError
 } from "../api-errors.js"
-import { logClientError } from "../client-log.js"
+import { clientErrorPayload, logClientError } from "../client-log.js"
 
-describe("logClientError", () => {
+describe("client-log", () => {
   let infoSpy: ReturnType<typeof vi.spyOn>
 
   beforeEach(() => {
@@ -32,7 +31,7 @@ describe("logClientError", () => {
       },
       {
         err: new ApiClientError({ message: "boom", code: "X", status: 500 }),
-        expected: { tag: "ApiClientError", code: "X", status: 500, message: "boom" }
+        expected: { tag: "ApiClientError", code: "X", status: 500, message: "boom", details: undefined }
       },
       {
         err: new NetworkClientError({ message: "offline" }),
@@ -45,24 +44,7 @@ describe("logClientError", () => {
     ]
 
     for (const { err, expected } of cases) {
-      const payload = Match.value(err).pipe(
-        Match.tag("UnauthorizedClientError", (e) => ({ tag: e._tag, message: e.message })),
-        Match.tag("RateLimitedClientError", (e) => ({
-          tag: e._tag,
-          retryAfterSec: e.retryAfterSec,
-          message: e.message
-        })),
-        Match.tag("ApiClientError", (e) => ({
-          tag: e._tag,
-          code: e.code,
-          status: e.status,
-          message: e.message
-        })),
-        Match.tag("NetworkClientError", (e) => ({ tag: e._tag, message: e.message })),
-        Match.tag("DecodeClientError", (e) => ({ tag: e._tag, message: e.message })),
-        Match.exhaustive
-      )
-      expect(payload).toMatchObject(expected)
+      expect(clientErrorPayload(err)).toStrictEqual(expected)
     }
   })
 

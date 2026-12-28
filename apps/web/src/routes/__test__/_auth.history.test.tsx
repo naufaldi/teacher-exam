@@ -1,6 +1,6 @@
 import type * as TanStackRouter from "@tanstack/react-router"
 import { ToastProvider } from "@teacher-exam/ui"
-import { render, screen, waitFor } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { mockApiFailOnce, mockApiResolvedValueOnce } from "../../lib/api-test-utils.js"
@@ -281,17 +281,23 @@ describe("HistoryPage", () => {
 
   it("confirming delete calls api.exams.remove and removes exam from list", async () => {
     const user = userEvent.setup()
-    const exams = [makeExam({ id: "exam-1", status: "final", title: "Ujian BI" })]
+    const exams = [
+      makeExam({ id: "exam-1", status: "final", title: "Ujian BI" }),
+      makeExam({ id: "exam-2", status: "final", title: "Ujian MTK" })
+    ]
     mockApiResolvedValueOnce(mockApi.exams.list, exams)
     mockApiResolvedValueOnce(mockApi.exams.remove, undefined)
     renderHistoryPage()
 
     await waitFor(() => {
       expect(screen.getByText("Ujian BI")).toBeInTheDocument()
+      expect(screen.getByText("Ujian MTK")).toBeInTheDocument()
     })
 
-    // Open dropdown
-    const moreButton = screen.getByRole("button", { name: /aksi lain/i })
+    // Open dropdown for the row being deleted
+    const row = screen.getByText("Ujian BI").closest("tr")
+    expect(row).not.toBeNull()
+    const moreButton = within(row!).getByRole("button", { name: /aksi lain/i })
     await user.click(moreButton)
 
     // Click Hapus lembar
@@ -307,7 +313,10 @@ describe("HistoryPage", () => {
 
     await waitFor(() => {
       expect(mockApi.exams.remove).toHaveBeenCalledWith("exam-1")
+      expect(screen.queryByText("Ujian BI")).not.toBeInTheDocument()
     })
+    expect(screen.getByText("Ujian MTK")).toBeInTheDocument()
+    expect(await screen.findByText("Lembar berhasil dihapus")).toBeInTheDocument()
   })
 
   it("opens Bagikan lembar with a WhatsApp link and Salin link", async () => {
