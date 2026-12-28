@@ -75,7 +75,7 @@ export async function extractPdfText(bytes: Buffer): Promise<PdfExtractResult> {
     }
     return {
       _tag: "ok",
-      pageCount,
+      pageCount: Math.max(pageCount, rawPages.length),
       pages,
       text: pages.map((page) => page.text).join("\n\n")
     }
