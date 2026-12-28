@@ -6,7 +6,7 @@ import {
   SHEET_CREDIT
 } from "@teacher-exam/shared"
 import type { ReactNode } from "react"
-import { pointsPerQuestion } from "../../lib/points.js"
+import { formatPointsPerQuestion, TOTAL_POINTS } from "../../lib/points.js"
 import { matchQuestion, questionCorrectLabel } from "../../lib/question-render.js"
 import { FigureSvg } from "../figure-svg.js"
 import { MarkdownMath } from "../markdown-math.js"
@@ -322,8 +322,8 @@ function KunciSection({
   examType: string
   topicsLabel: string
 }) {
-  const poinPerSoal = pointsPerQuestion(questions.length)
-  const totalPoin = questions.length * poinPerSoal
+  const poinPerSoal = formatPointsPerQuestion(questions.length)
+  const totalPoin = questions.length > 0 ? TOTAL_POINTS : 0
 
   return (
     <div data-print-section="kunci" className="print-break-before">
