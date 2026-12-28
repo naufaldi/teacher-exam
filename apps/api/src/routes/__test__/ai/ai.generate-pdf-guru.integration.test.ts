@@ -147,6 +147,7 @@ describe("pdf_guru integration — resolveRetrievalContext", () => {
 
     const result = await Effect.runPromise(
       resolveRetrievalContext({
+        userId,
         sourceMode: "pdf_guru",
         subject: "",
         grade: 6,
