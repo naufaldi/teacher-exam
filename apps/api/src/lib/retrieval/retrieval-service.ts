@@ -29,13 +29,23 @@ export function ensureCorpusIndexed(
   })
 }
 
+const TEACHER_PDF_SECTION = "--- Materi PDF Guru ---"
+
+export function appendTeacherPdfMaterial(curriculumText: string, pdfMaterial: string): string {
+  return pdfMaterial.trim().length > 0
+    ? `${curriculumText}\n\n${TEACHER_PDF_SECTION}\n\n${pdfMaterial}`
+    : curriculumText
+}
+
 export function resolveRetrievalContext(input: {
+  userId: string
   sourceMode: SourceMode
   subject: string
   grade: number
   topics: ReadonlyArray<string>
   freeTopic?: string | undefined
   pdfUploadId?: string | undefined
+  includePdfExcerpts?: boolean | undefined
 }): Effect.Effect<
   RetrievalContext,
   ApiDatabaseError | CurriculumReadError | InsufficientMateriError,
@@ -53,7 +63,8 @@ export function resolveRetrievalContext(input: {
       const { material, trace } = yield* agenticSearch({
         query,
         docIds: [input.pdfUploadId],
-        source: "teacher_pdf"
+        source: "teacher_pdf",
+        ownerUserId: input.userId
       })
       if (material.trim().length < 50) {
         return yield* Effect.fail(new InsufficientMateriError({ message: "Materi PDF tidak cukup untuk topik ini." }))
@@ -68,13 +79,14 @@ export function resolveRetrievalContext(input: {
     if (babNumbers.length > 0) {
       let combined = selectChosenBabText(markdown, input.topics)
       const trace = [`bab-only:${babNumbers.join(",")}`]
-      if (input.sourceMode === "combine" && input.pdfUploadId) {
+      if (input.sourceMode === "combine" && input.pdfUploadId && input.includePdfExcerpts !== false) {
         const pdfResult = yield* agenticSearch({
           query,
           docIds: [input.pdfUploadId],
-          source: "teacher_pdf"
+          source: "teacher_pdf",
+          ownerUserId: input.userId
         })
-        combined = `${combined}\n\n--- Materi PDF Guru ---\n\n${pdfResult.material}`
+        combined = appendTeacherPdfMaterial(combined, pdfResult.material)
         for (const step of pdfResult.trace) {
           trace.push(step)
         }
@@ -92,13 +104,14 @@ export function resolveRetrievalContext(input: {
     let combined = corpusResult.material
     const trace = [...corpusResult.trace]
 
-    if (input.sourceMode === "combine" && input.pdfUploadId) {
+    if (input.sourceMode === "combine" && input.pdfUploadId && input.includePdfExcerpts !== false) {
       const pdfResult = yield* agenticSearch({
         query,
         docIds: [input.pdfUploadId],
-        source: "teacher_pdf"
+        source: "teacher_pdf",
+        ownerUserId: input.userId
       })
-      combined = `${combined}\n\n--- Materi PDF Guru ---\n\n${pdfResult.material}`
+      combined = appendTeacherPdfMaterial(combined, pdfResult.material)
       for (const step of pdfResult.trace) {
         trace.push(step)
       }

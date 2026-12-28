@@ -38,11 +38,48 @@ export function groundingBlock(): string {
   ].join("\n")
 }
 
+const READING_TEXT_HEADER = /^\*\*Teks bacaan:\*\* \|\s*$/
+const READING_TEXT_INDENT = "  "
+const TEACHER_PDF_MARKER = "--- Materi PDF Guru ---"
+
+/**
+ * Drops the 2-space block-scalar indent under `**Teks bacaan:** |` before the corpus
+ * enters the prompt. Words, line breaks, trailing spaces and relative indentation are
+ * kept, and teacher PDF text after the combine-mode marker is passed through verbatim.
+ */
+function compactCorpusForPrompt(curriculumText: string): string {
+  const lines = curriculumText.split("\n")
+  let inReadingText = false
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index] ?? ""
+    if (line === TEACHER_PDF_MARKER) break
+    if (READING_TEXT_HEADER.test(line)) {
+      inReadingText = true
+      continue
+    }
+    if (!inReadingText || line === "") continue
+    if (line.startsWith(READING_TEXT_INDENT)) {
+      lines[index] = line.slice(READING_TEXT_INDENT.length)
+    } else {
+      inReadingText = false
+    }
+  }
+  return lines.join("\n")
+}
+
 export function corpusBlock(curriculumText: string): string {
   return [
     "--- KORPUS BUKU SISWA (Kurikulum Merdeka, Fase C) ---",
-    curriculumText,
+    compactCorpusForPrompt(curriculumText),
     "--- AKHIR KORPUS ---"
+  ].join("\n")
+}
+
+export function pdfMaterialBlock(material: string): string {
+  return [
+    "--- KUTIPAN PDF MATERI GURU ---",
+    material,
+    "--- AKHIR KUTIPAN PDF ---"
   ].join("\n")
 }
 
@@ -50,7 +87,7 @@ export function authorityOrderBlock(sourceMode: "default" | "pdf_guru" | "combin
   if (sourceMode === "pdf_guru") {
     return [
       "Authority order:",
-      "  1. PDF materi guru terlampir = sumber utama soal.",
+      "  1. PDF materi guru (kutipan di bawah atau lampiran) = sumber utama soal.",
       "  2. Parameter topik bebas guru menentukan fokus materi."
     ].join("\n")
   }
@@ -58,7 +95,7 @@ export function authorityOrderBlock(sourceMode: "default" | "pdf_guru" | "combin
     return [
       "Authority order:",
       "  1. Korpus Buku Siswa di bawah = baseline kurikulum (otoritatif untuk CP, daftar bab, sub-konsep).",
-      "  2. PDF materi guru terlampir = konteks tambahan — bukan pengganti korpus."
+      "  2. PDF materi guru (bagian Materi PDF Guru di korpus atau lampiran) = konteks tambahan — bukan pengganti korpus."
     ].join("\n")
   }
   return [

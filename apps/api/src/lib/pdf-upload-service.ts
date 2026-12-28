@@ -220,6 +220,28 @@ export function createPdfUpload(
   })
 }
 
+export function requireOwnedPdfUpload(
+  userId: string,
+  pdfUploadId: string
+): Effect.Effect<void, PdfUploadValidationError | ApiDatabaseError, DbClient> {
+  return Effect.gen(function*() {
+    const db = yield* DbClient
+    const rows = yield* runDb(
+      db
+        .select({ userId: pdfUploads.userId, deletedAt: pdfUploads.deletedAt })
+        .from(pdfUploads)
+        .where(eq(pdfUploads.id, pdfUploadId))
+        .limit(1)
+    )
+    const row = rows[0]
+    if (!row || row.userId !== userId || row.deletedAt !== null) {
+      return yield* Effect.fail(
+        new PdfUploadValidationError({ status: 404, message: "PDF tidak ditemukan." })
+      )
+    }
+  })
+}
+
 function findReadyPdfUpload(
   userId: string,
   pdfUploadId: string

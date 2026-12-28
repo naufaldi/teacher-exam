@@ -43,6 +43,10 @@ function fixture() {
 }
 
 function seed(store: Database.Database, topics: ReadonlyArray<string>) {
+  store.exec("INSERT INTO user (id,name,email,username) VALUES ('teacher','Test','synthetic@example.invalid','test')")
+  store.exec(
+    "INSERT INTO pdf_uploads (id,user_id,file_name,file_size,storage_key,status) VALUES ('pdf-1','teacher','a.pdf',1,'k1','ready'),('pdf-2','teacher','b.pdf',1,'k2','ready')"
+  )
   const insert = store.prepare(
     "INSERT INTO document_chunks (id,doc_id,source,content,metadata,embedding) VALUES (?,?,?,?,?,?)"
   )
@@ -63,7 +67,9 @@ it("reads the teacher PDF chunks once while ranking all three search steps", asy
   ])
 
   const result = await Effect.runPromise(
-    agenticSearch({ query: "pecahan", docIds: ["pdf-1"], source: "teacher_pdf" }).pipe(Effect.provide(layer))
+    agenticSearch({ query: "pecahan", docIds: ["pdf-1"], source: "teacher_pdf", ownerUserId: "teacher" }).pipe(
+      Effect.provide(layer)
+    )
   )
 
   expect(result.trace).toEqual([
@@ -88,7 +94,9 @@ it("stops after the first step once enough material is collected, with one read"
   seed(store, Array.from({ length: 20 }, (_, index) => "pecahan bagian " + index + " " + "isi materi ".repeat(30)))
 
   const result = await Effect.runPromise(
-    agenticSearch({ query: "pecahan", docIds: ["pdf-1"], source: "teacher_pdf" }).pipe(Effect.provide(layer))
+    agenticSearch({ query: "pecahan", docIds: ["pdf-1"], source: "teacher_pdf", ownerUserId: "teacher" }).pipe(
+      Effect.provide(layer)
+    )
   )
 
   expect(result.trace).toEqual(["step1:pecahan:15"])
