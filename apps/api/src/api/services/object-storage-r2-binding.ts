@@ -27,7 +27,10 @@ export function createR2BindingObjectStorage(bucket: R2BucketBinding | undefined
   return {
     putObject: (key, data, contentType) =>
       Effect.tryPromise({
-        try: () => bucket.put(key, new Uint8Array(data), { httpMetadata: { contentType } }),
+        try: () =>
+          bucket.put(key, new Uint8Array(data.buffer, data.byteOffset, data.byteLength), {
+            httpMetadata: { contentType }
+          }),
         catch: (cause) => storageError(key, "write", cause)
       }).pipe(Effect.asVoid),
     getObject: (key) =>

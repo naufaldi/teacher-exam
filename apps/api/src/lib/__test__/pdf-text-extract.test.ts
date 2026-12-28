@@ -83,6 +83,43 @@ describe("extractPdfText", () => {
     await expect(readPdfPageCount(bytes)).rejects.toThrow(/encrypt/i)
   })
 
+  it.each([
+    ["space", "/Encrypt 5 0 R"],
+    ["tab", "/Encrypt\t5 0 R"],
+    ["line feed", "/Encrypt\n5 0 R"],
+    ["carriage return", "/Encrypt\r5 0 R"],
+    ["vertical tab", "/Encrypt\u000b5 0 R"],
+    ["form feed", "/Encrypt\f5 0 R"],
+    ["no-break space", "/Encrypt\u00a05 0 R"],
+    ["name", "/Encrypt/Standard"],
+    ["dictionary", "/Encrypt<< /Filter /Standard >>"]
+  ])("fails closed when an /Encrypt key is followed by a %s", async (_label, trailer) => {
+    const doc = await PDFDocument.create()
+    doc.addPage()
+    const plain = Buffer.from(await doc.save())
+    const bytes = Buffer.concat([plain, Buffer.from(`\ntrailer\n<< ${trailer} >>\n`, "latin1")])
+
+    await expect(readPdfPageCount(bytes)).rejects.toThrow("Encrypted PDF files are not supported")
+  })
+
+  it("reads the page count when a longer name only starts with /Encrypt", async () => {
+    const doc = await PDFDocument.create()
+    doc.addPage()
+    doc.addPage()
+    const plain = Buffer.from(await doc.save())
+    const bytes = Buffer.concat([plain, Buffer.from("\n% /EncryptedNotes /EncryptX\n")])
+
+    await expect(readPdfPageCount(bytes)).resolves.toBe(2)
+  })
+
+  it("reads the page count when /Encrypt ends the file without a delimiter", async () => {
+    const doc = await PDFDocument.create()
+    doc.addPage()
+    const plain = Buffer.from(await doc.save())
+
+    await expect(readPdfPageCount(Buffer.concat([plain, Buffer.from("\n/Encrypt")]))).resolves.toBe(1)
+  })
+
   it("does not throw on the legacy minimal fixture PDF", async () => {
     const bytes = readFileSync(fixturePath)
 

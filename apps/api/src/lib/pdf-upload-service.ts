@@ -19,7 +19,8 @@ import { PDF_PAGE_CAP, PDF_PAGE_CAP_MESSAGE } from "./pdf-limits"
 import { buildPdfStorageKey } from "./pdf-storage-keys"
 import { readPdfPageCount } from "./pdf-text-extract"
 
-const MAX_PDF_BYTES = 10 * 1024 * 1024
+export const MAX_PDF_BYTES = 10 * 1024 * 1024
+export const PDF_TOO_LARGE_MESSAGE = "Ukuran PDF maksimal 10 MB."
 
 function hasPdfMagicBytes(bytes: Buffer): boolean {
   return (
@@ -45,7 +46,7 @@ export function validatePdfUploadFile(file: File): Effect.Effect<Buffer, PdfUplo
     }
     if (file.size > MAX_PDF_BYTES) {
       return yield* Effect.fail(
-        new PdfUploadValidationError({ status: 413, message: "Ukuran PDF maksimal 10 MB." })
+        new PdfUploadValidationError({ status: 413, message: PDF_TOO_LARGE_MESSAGE })
       )
     }
     const bytes = Buffer.from(yield* Effect.promise(() => file.arrayBuffer()))
