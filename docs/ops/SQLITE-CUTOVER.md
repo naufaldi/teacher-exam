@@ -50,6 +50,12 @@ mkdir -p "$LEGACY_EXPORT_DIR" && chmod 700 "$LEGACY_EXPORT_DIR"
    - **Any output: STOP the cutover here.** Each line is a student session with more than one result (`<session_student_id>|<count>`). Restart the old API with `docker start teacher-exam-api-1` and save the output for the owner. Don't delete, merge, or edit any row, in Postgres or in the export. Someone who can tell which result is correct for each student must decide that, and then the cutover starts again from step 1.
 
    The later steps never remove duplicates either. The import (step 5) stops with `session_results has more than one result for session student <id>` and leaves no database file. Migration `0001` on an existing SQLite file fails with `UNIQUE constraint failed`, rolls back, and leaves every row as it was.
+
+   Then check classroom codes the same way. Migration `0004_session_code_unique_and_query_indexes` makes each `session_code` unique, so two sessions can no longer share the code a student types:
+   ```bash
+   $COMPOSE --profile legacy exec -T db sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB" -At -c "SELECT session_code, count(*), string_agg(id::text, \",\") FROM exam_sessions GROUP BY 1 HAVING count(*) > 1"'
+   ```
+   Any output means STOP, as above (`<code>|<count>|<session ids>`): the owner decides which session keeps the code. The import (step 5) builds the schema first, so it stops on the second session with `UNIQUE constraint failed: exam_sessions.session_code` and leaves no database file. Migrate on an existing SQLite file fails with the same error, rolls back the whole migration and leaves every session as it was. On SQLite or D1 the same check is `SELECT session_code, count(*) AS n, group_concat(id) AS ids FROM exam_sessions GROUP BY session_code HAVING n > 1`.
 4. **Export.** `sh scripts/legacy-postgres-export.sh "$LEGACY_EXPORT_DIR/legacy-export.jsonl"`. It ends with `legacy export ok`, refuses to overwrite an existing file, and creates the file with mode 600.
 5. **Pull the new image** (built by a manual run, or `docker pull ghcr.io/naufaldi/teacher-exam/teacher-exam-api:<sha>`), then import:
    ```bash

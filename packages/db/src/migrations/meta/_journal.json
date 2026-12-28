@@ -22,6 +22,13 @@
       "when": 1798367926707,
       "tag": "0002_super_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798421057557,
+      "tag": "0003_session_code_unique_and_query_indexes",
+      "breakpoints": true
     }
   ]
 }
