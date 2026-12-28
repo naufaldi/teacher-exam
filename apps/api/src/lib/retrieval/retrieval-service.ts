@@ -45,6 +45,7 @@ export function resolveRetrievalContext(input: {
   topics: ReadonlyArray<string>
   freeTopic?: string | undefined
   pdfUploadId?: string | undefined
+  includePdfExcerpts?: boolean | undefined
 }): Effect.Effect<
   RetrievalContext,
   ApiDatabaseError | CurriculumReadError | InsufficientMateriError,
@@ -78,7 +79,7 @@ export function resolveRetrievalContext(input: {
     if (babNumbers.length > 0) {
       let combined = selectChosenBabText(markdown, input.topics)
       const trace = [`bab-only:${babNumbers.join(",")}`]
-      if (input.sourceMode === "combine" && input.pdfUploadId) {
+      if (input.sourceMode === "combine" && input.pdfUploadId && input.includePdfExcerpts !== false) {
         const pdfResult = yield* agenticSearch({
           query,
           docIds: [input.pdfUploadId],
@@ -103,7 +104,7 @@ export function resolveRetrievalContext(input: {
     let combined = corpusResult.material
     const trace = [...corpusResult.trace]
 
-    if (input.sourceMode === "combine" && input.pdfUploadId) {
+    if (input.sourceMode === "combine" && input.pdfUploadId && input.includePdfExcerpts !== false) {
       const pdfResult = yield* agenticSearch({
         query,
         docIds: [input.pdfUploadId],

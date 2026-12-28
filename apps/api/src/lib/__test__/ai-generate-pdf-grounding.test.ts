@@ -158,3 +158,44 @@ it("keeps a curriculum-only sheet free of teacher PDF material", async () => {
   expect(prompt).not.toContain("tahun 2187")
   expect(prompt).not.toContain("Materi PDF Guru")
 })
+
+function seedShortUpload(owner: string, content: string) {
+  fixture.store.prepare(
+    "INSERT INTO pdf_uploads (id,user_id,file_name,file_size,storage_key,status) VALUES (?,?,?,?,?,'ready')"
+  ).run(PDF_ID, owner, "materi.pdf", 1000, "synthetic/materi.pdf")
+  fixture.store.prepare(
+    "INSERT INTO document_chunks (id,doc_id,source,content,metadata,embedding) VALUES (?,?,?,?,?,?)"
+  ).run("short-0", PDF_ID, "teacher_pdf", content, JSON.stringify({ page: 1 }), JSON.stringify(embedText(content)))
+}
+
+it("hides another teacher's PDF in PDF-only mode exactly as before, without calling the AI", async () => {
+  seedShortUpload("other", FACT)
+  const result = await generate(PDF_GURU)
+  expect(result).toEqual({ _tag: "validation_error", details: "PDF tidak ditemukan." })
+  expect(aiInputs).toHaveLength(0)
+})
+
+it("attaches a thin PDF once instead of also pasting its text into the prompt", async () => {
+  const thin = "Kristal Velanthor berpendar pada tahun 2187 di lembah."
+  seedShortUpload("teacher", thin)
+  const result = await generate(PDF_GURU)
+  expect(result._tag).toBe("success")
+  expect(aiInputs[0]?.pdfBytes?.toString()).toBe("%PDF-1.7 synthetic")
+  expect(outgoing()).not.toContain("tahun 2187")
+})
+
+it("sends the PDF once when the teacher asks to include its pages", async () => {
+  seedUpload(3, 1, 2)
+  const result = await generate({ ...PDF_GURU, includePdfImages: true })
+  expect(result._tag).toBe("success")
+  expect(aiInputs[0]?.pdfBytes).toBeDefined()
+  expect(outgoing()).not.toContain("tahun 2187")
+})
+
+it("does not paste excerpts into a combined sheet when the teacher attaches the PDF", async () => {
+  seedUpload(3, 1, 2)
+  const result = await generate({ ...COMBINE, includePdfImages: true })
+  expect(result._tag).toBe("success")
+  expect(aiInputs[0]?.pdfBytes).toBeDefined()
+  expect(outgoing()).not.toContain("tahun 2187")
+})

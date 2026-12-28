@@ -32,7 +32,7 @@ import { createGenerationJob, type GenerationLease, ownsGenerationJob } from "./
 import { type LatexValidationResult, validateGeneratedQuestionLatex } from "./latex-validator"
 import { normalizeGeneratedQuestionLatexFields } from "./normalize-matematika-latex.js"
 import { type ParsedItemFailure, parseGeneratedQuestions } from "./parse-generated-questions"
-import { loadReadyPdfUpload, verifyReadyPdfUpload } from "./pdf-upload-service"
+import { loadReadyPdfUpload, requireOwnedPdfUpload, verifyReadyPdfUpload } from "./pdf-upload-service"
 import { buildExamPrompt } from "./prompt"
 import { questionToRow } from "./question-mapper"
 import { agenticSearch } from "./retrieval/agentic-search"
@@ -330,6 +330,7 @@ export function executeGenerateExam(
       composition,
       curriculumText,
       sourceMode,
+      pdfAttached: pdfBytes !== undefined,
       classContext: input.classContext,
       exampleQuestions: input.exampleQuestions
     })
@@ -535,6 +536,7 @@ function prepareGenerateContext(
 
     const effectivePdfUploadId = sourceMode === "default" ? undefined : input.pdfUploadId
     const useRag = process.env["USE_RAG"] === "1"
+    const pasteCombinedExcerpts = input.includePdfImages !== true
 
     let curriculumText: string
     if (!useRag && sourceMode !== "pdf_guru") {
@@ -543,7 +545,7 @@ function prepareGenerateContext(
         yield* curriculum.getText(input.subject!, input.grade),
         promptTopics
       )
-      if (sourceMode === "combine" && effectivePdfUploadId !== undefined) {
+      if (sourceMode === "combine" && effectivePdfUploadId !== undefined && pasteCombinedExcerpts) {
         const pdfResult = yield* agenticSearch({
           query: promptTopics.join(" "),
           docIds: [effectivePdfUploadId],
@@ -561,12 +563,21 @@ function prepareGenerateContext(
           grade: input.grade,
           topics: [...promptTopics],
           freeTopic: input.freeTopic,
-          pdfUploadId: effectivePdfUploadId
+          pdfUploadId: effectivePdfUploadId,
+          includePdfExcerpts: pasteCombinedExcerpts
         })
       )
       if (Either.isRight(retrievalResult)) {
         curriculumText = retrievalResult.right.curriculumText
       } else if (retrievalResult.left instanceof InsufficientMateriError) {
+        if (effectivePdfUploadId !== undefined) {
+          const owned = yield* Effect.either(requireOwnedPdfUpload(userId, effectivePdfUploadId))
+          if (Either.isLeft(owned)) {
+            return owned.left._tag === "PdfUploadValidationError"
+              ? { _tag: "err", result: pdfUploadLoadFailureToResult(owned.left) }
+              : { _tag: "err", result: { _tag: "database_error", message: "Gagal memuat PDF." } }
+          }
+        }
         return {
           _tag: "err",
           result: { _tag: "insufficient_materi", details: retrievalResult.left.message }

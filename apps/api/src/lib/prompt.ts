@@ -31,6 +31,8 @@ export interface BuildPromptInput {
   /** Full markdown curriculum corpus sent as the system-message baseline. */
   curriculumText: string
   sourceMode?: "default" | "pdf_guru" | "combine"
+  /** True when the PDF file itself is attached; its excerpts are then not repeated in the prompt. */
+  pdfAttached?: boolean | undefined
   classContext?: string | undefined
   exampleQuestions?: string | undefined
   composition?: Composition | undefined
@@ -155,7 +157,9 @@ export function buildExamPrompt(input: BuildPromptInput): BuiltPrompt {
       "- PDF materi guru (kutipan di bawah atau lampiran) adalah sumber utama soal.",
       "- Jangan mengutip Capaian Pembelajaran resmi yang tidak ada di PDF.",
       authorityOrderBlock(sourceMode),
-      ...(input.curriculumText.trim() !== "" ? [pdfMaterialBlock(input.curriculumText.trim())] : [])
+      ...(input.pdfAttached !== true && input.curriculumText.trim() !== ""
+        ? [pdfMaterialBlock(input.curriculumText.trim())]
+        : [])
     ]
     : [groundingBlock(), authorityOrderBlock(sourceMode)]
   const system = joinPromptSections([
