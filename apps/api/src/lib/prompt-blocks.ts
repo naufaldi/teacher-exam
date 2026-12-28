@@ -46,11 +46,19 @@ export function corpusBlock(curriculumText: string): string {
   ].join("\n")
 }
 
+export function pdfMaterialBlock(material: string): string {
+  return [
+    "--- KUTIPAN PDF MATERI GURU ---",
+    material,
+    "--- AKHIR KUTIPAN PDF ---"
+  ].join("\n")
+}
+
 export function authorityOrderBlock(sourceMode: "default" | "pdf_guru" | "combine" = "default"): string {
   if (sourceMode === "pdf_guru") {
     return [
       "Authority order:",
-      "  1. PDF materi guru terlampir = sumber utama soal.",
+      "  1. PDF materi guru (kutipan di bawah atau lampiran) = sumber utama soal.",
       "  2. Parameter topik bebas guru menentukan fokus materi."
     ].join("\n")
   }
@@ -58,7 +66,7 @@ export function authorityOrderBlock(sourceMode: "default" | "pdf_guru" | "combin
     return [
       "Authority order:",
       "  1. Korpus Buku Siswa di bawah = baseline kurikulum (otoritatif untuk CP, daftar bab, sub-konsep).",
-      "  2. PDF materi guru terlampir = konteks tambahan — bukan pengganti korpus."
+      "  2. PDF materi guru (bagian Materi PDF Guru di korpus atau lampiran) = konteks tambahan — bukan pengganti korpus."
     ].join("\n")
   }
   return [
