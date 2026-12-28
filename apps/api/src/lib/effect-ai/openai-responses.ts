@@ -49,6 +49,17 @@ export interface OpenAiStreamPart {
   readonly delta?: string
 }
 
+export function isOpenAiPlatform(apiUrl: string | undefined): boolean {
+  if (apiUrl === undefined) {
+    return true
+  }
+  try {
+    return new URL(apiUrl).hostname === "api.openai.com"
+  } catch {
+    return false
+  }
+}
+
 function systemRole(model: string): "developer" | "system" {
   if (
     model.startsWith("o") ||
@@ -220,6 +231,7 @@ function requestPayload(
   const payload: Record<string, unknown> = {
     model: request.model,
     max_output_tokens: request.maxOutputTokens,
+    ...(isOpenAiPlatform(request.apiUrl) ? { store: false } : {}),
     input: [
       {
         role: systemRole(request.model),

@@ -302,6 +302,18 @@ ssh vps-faldi 'docker exec teacher-exam-api-1 wget -qO- http://localhost:3001/ap
 | `VITE_API_URL` | docker-compose build arg | `https://api-ujian-sekolah.naufaldi.com/api` | Baked into JS bundle at build time; changes require `--build web` |
 | `VITE_DELIVERY_ENABLED` | GitHub repo variable → web build arg | unset (off) | Online exam delivery UI. Baked in at build time; only the exact value `true` turns it on. See [Online exam delivery flag](#online-exam-delivery-flag). |
 
+### OpenAI data retention
+
+Every Responses API request to `api.openai.com` sends `store: false`, including the live health probe. The app never reads a stored response back. This is not zero retention. [OpenAI's data controls](https://developers.openai.com/api/docs/guides/your-data) treat these separately:
+
+| Data | Effect of `store: false` |
+|---|---|
+| Stored responses (kept at least 30 days by default) | Not saved for new requests. Responses stored earlier are not deleted. |
+| Abuse monitoring logs, which may include prompts and outputs (up to 30 days, longer if law or safety requires) | No change. Reducing them needs OpenAI approval for Modified Abuse Monitoring or Zero Data Retention. |
+| Prompt cache (up to 24 hours) | No change. |
+
+A custom `OPENAI_BASE_URL` does not receive the setting, because the provider may not support it. Retention there follows that provider's policy. Question images use the Images API, which has no such setting.
+
 ---
 
 ## Online exam delivery flag
