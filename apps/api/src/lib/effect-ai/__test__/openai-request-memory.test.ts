@@ -105,6 +105,7 @@ describe("OpenAI Responses PDF request body", () => {
     const expected = JSON.stringify({
       model: "gpt-6-luna",
       max_output_tokens: 100,
+      store: false,
       input: [
         { role: "system", content: [{ type: "input_text", text: "sys" }] },
         {

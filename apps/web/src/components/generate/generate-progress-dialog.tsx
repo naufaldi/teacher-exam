@@ -2,6 +2,7 @@ import type { SourceMode } from "@teacher-exam/shared"
 import { Dialog, DialogContent, DialogDescription, DialogTitle, Progress } from "@teacher-exam/ui"
 import { Check, Loader2, Sparkles } from "lucide-react"
 import { useEffect, useState } from "react"
+import { type PdfPageGap, PdfPageGapNotice } from "./pdf-page-gap.js"
 
 // Elapsed seconds counter — shown only when the bar has frozen at 99%
 function useElapsedSeconds(active: boolean) {
@@ -36,6 +37,7 @@ export interface GenerateProgressDialogProps {
   totalSoal: number
   questionsCount?: number | null
   sourceMode?: SourceMode
+  pdfPageGap?: PdfPageGap | undefined
 }
 
 /**
@@ -44,6 +46,7 @@ export interface GenerateProgressDialogProps {
  */
 export function GenerateProgressDialog({
   open,
+  pdfPageGap,
   phaseLabel = "Fase C",
   progress,
   questionsCount = null,
@@ -114,6 +117,8 @@ export function GenerateProgressDialog({
               </DialogDescription>
             </div>
           </div>
+
+          {pdfPageGap !== undefined ? <PdfPageGapNotice gap={pdfPageGap} /> : null}
 
           {/* Progress bar + counter */}
           <div className="space-y-2">

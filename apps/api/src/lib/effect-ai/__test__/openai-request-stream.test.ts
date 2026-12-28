@@ -85,6 +85,7 @@ describe("OpenAI Responses PDF request body on runtimes with FixedLengthStream",
         JSON.stringify({
           model: "gpt-6-luna",
           max_output_tokens: 100,
+          store: false,
           input: [
             { role: "system", content: [{ type: "input_text", text: "Kamu guru \"SD\" — buat soal ✓" }] },
             {
@@ -120,6 +121,7 @@ describe("OpenAI Responses PDF request body on runtimes with FixedLengthStream",
       JSON.stringify({
         model: "gpt-6-luna",
         max_output_tokens: 100,
+        store: false,
         input: [
           { role: "system", content: [{ type: "input_text", text: "s" }] },
           { role: "user", content: [{ type: "input_text", text: "u" }] }

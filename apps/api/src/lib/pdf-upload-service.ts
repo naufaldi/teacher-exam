@@ -1,5 +1,5 @@
 import type { SqlClient } from "@effect/sql/SqlClient"
-import { pdfUploads } from "@teacher-exam/db"
+import { documentChunks, pdfUploads } from "@teacher-exam/db"
 import {
   type PdfUploadDetail,
   PdfUploadIdSchema,
@@ -7,8 +7,9 @@ import {
   type PdfUploadResponse,
   type PdfUploadSummary
 } from "@teacher-exam/shared"
-import { and, desc, eq, isNull } from "drizzle-orm"
+import { and, desc, eq, isNull, sql } from "drizzle-orm"
 import { Data, Effect, Schema } from "effect"
+import { ParseSpeeds } from "pdf-lib"
 import type { ApiDatabaseError } from "../api/errors/http"
 import { runDb } from "../api/lib/db-effect"
 import { DbClient } from "../api/services/db"
@@ -37,19 +38,30 @@ export class PdfUploadValidationError extends Data.TaggedError("PdfUploadValidat
   message: string
 }> {}
 
-export function validatePdfUploadFile(file: File): Effect.Effect<Buffer, PdfUploadValidationError> {
+/** A PDF whose bytes are already in memory. `content` is stored as is, so it must not be modified afterwards. */
+export type ReceivedPdf = {
+  readonly name: string
+  readonly type: string
+  readonly content: Buffer
+}
+
+export function validatePdfUploadFile(
+  file: File | ReceivedPdf,
+  pageCountSpeed: ParseSpeeds = ParseSpeeds.Slow
+): Effect.Effect<Buffer, PdfUploadValidationError> {
   return Effect.gen(function*() {
     if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
       return yield* Effect.fail(
         new PdfUploadValidationError({ status: 415, message: "Hanya file PDF yang didukung." })
       )
     }
-    if (file.size > MAX_PDF_BYTES) {
+    const size = "content" in file ? file.content.length : file.size
+    if (size > MAX_PDF_BYTES) {
       return yield* Effect.fail(
         new PdfUploadValidationError({ status: 413, message: PDF_TOO_LARGE_MESSAGE })
       )
     }
-    const bytes = Buffer.from(yield* Effect.promise(() => file.arrayBuffer()))
+    const bytes = "content" in file ? file.content : Buffer.from(yield* Effect.promise(() => file.arrayBuffer()))
     if (bytes.length === 0) {
       return yield* Effect.fail(
         new PdfUploadValidationError({ status: 415, message: "File PDF kosong." })
@@ -61,7 +73,7 @@ export function validatePdfUploadFile(file: File): Effect.Effect<Buffer, PdfUplo
       )
     }
     const pageCount = yield* Effect.tryPromise({
-      try: () => readPdfPageCount(bytes),
+      try: () => readPdfPageCount(bytes, pageCountSpeed),
       catch: () => new PdfUploadValidationError({ status: 415, message: "File bukan PDF yang valid." })
     })
     if (pageCount > PDF_PAGE_CAP) {
@@ -98,6 +110,25 @@ export function listPdfUploads(userId: string): Effect.Effect<PdfUploadListRespo
   })
 }
 
+function findPagesWithoutText(
+  row: typeof pdfUploads.$inferSelect
+): Effect.Effect<ReadonlyArray<number> | undefined, ApiDatabaseError, DbClient> {
+  return Effect.gen(function*() {
+    if (row.status !== "ready" || row.pageCount === null) return undefined
+    const db = yield* DbClient
+    const rows = yield* runDb(
+      db
+        .select({ page: sql<number | null>`json_extract(${documentChunks.metadata}, '$.page')` })
+        .from(documentChunks)
+        .where(and(eq(documentChunks.docId, row.id), eq(documentChunks.source, "teacher_pdf")))
+        .groupBy(sql`1`)
+    )
+    const readable = new Set(rows.map(({ page }) => page))
+    if (readable.size === 0 || readable.has(null)) return undefined
+    return Array.from({ length: row.pageCount }, (_, index) => index + 1).filter((page) => !readable.has(page))
+  })
+}
+
 export function getPdfUploadDetail(
   userId: string,
   pdfUploadId: string
@@ -117,11 +148,13 @@ export function getPdfUploadDetail(
         new PdfUploadValidationError({ status: 404, message: "PDF tidak ditemukan." })
       )
     }
+    const pagesWithoutText = yield* findPagesWithoutText(row)
     return {
       id: Schema.decodeSync(PdfUploadIdSchema)(row.id),
       status: row.status,
       filename: row.fileName,
       ...(row.pageCount !== null ? { pageCount: row.pageCount } : {}),
+      ...(pagesWithoutText !== undefined ? { pagesWithoutText } : {}),
       ...(row.errorMessage ? { errorMessage: row.errorMessage } : {}),
       createdAt: row.uploadedAt.toISOString(),
       ...(row.readyAt ? { readyAt: row.readyAt.toISOString() } : {})
@@ -161,14 +194,15 @@ export function softDeletePdfUpload(
 
 export function createPdfUpload(
   userId: string,
-  file: File
+  file: File | ReceivedPdf,
+  pageCountSpeed: ParseSpeeds = ParseSpeeds.Slow
 ): Effect.Effect<
   PdfUploadResponse,
   PdfUploadValidationError | ObjectStorageError | ApiDatabaseError,
   DbClient | ObjectStorage | SqlClient
 > {
   return Effect.gen(function*() {
-    const bytes = yield* validatePdfUploadFile(file)
+    const bytes = yield* validatePdfUploadFile(file, pageCountSpeed)
     const db = yield* DbClient
     const storage = yield* ObjectStorage
     const docId = crypto.randomUUID()

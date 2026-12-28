@@ -17,7 +17,7 @@ import {
   DEFAULT_OPENAI_MODEL,
   DEFAULT_VALIDATION_MAX_TOKENS
 } from "./constants"
-import { completeOpenAiParts, streamOpenAiParts } from "./openai-responses"
+import { completeOpenAiParts, isOpenAiPlatform, streamOpenAiParts } from "./openai-responses"
 import type { OpenAiCompletionRequest, OpenAiFilePart } from "./openai-responses"
 import { getPromptSystemContent, getPromptUserFileParts, getPromptUserText } from "./prompt"
 
@@ -125,17 +125,6 @@ function buildOpenAiJsonSchema(
     }
   }
   return { name: objectName, schema: rest }
-}
-
-function isOpenAiPlatform(apiUrl: string | undefined): boolean {
-  if (apiUrl === undefined) {
-    return true
-  }
-  try {
-    return new URL(apiUrl).hostname === "api.openai.com"
-  } catch {
-    return false
-  }
 }
 
 function promptCacheKey(model: string, system: string): string {
