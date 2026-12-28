@@ -22,80 +22,48 @@ import {
   TeacherSessionListResponseSchema,
   TeacherSessionSummarySchema
 } from "@teacher-exam/shared"
-import { Either, type Schema } from "effect"
+import type { Either } from "effect"
 import type { ApiClientFailure } from "../api-errors.js"
-import { apiFetchEither, decodeEither } from "./core.js"
-
-async function fetchDecoded<A, I>(
-  schema: Schema.Schema<A, I>,
-  path: string,
-  init?: RequestInit
-): Promise<Either.Either<A, ApiClientFailure>> {
-  const raw = await apiFetchEither<unknown>(path, init)
-  if (Either.isLeft(raw)) return raw as Either.Either<A, ApiClientFailure>
-  return decodeEither(schema, raw.right)
-}
+import { fetchDecoded } from "./core.js"
 
 export const sessionsApi = {
   create: (examId: string, input: CreateSessionInput): Promise<Either.Either<ExamSession, ApiClientFailure>> =>
-    fetchDecoded(ExamSessionSchema, `/exams/${examId}/sessions`, {
+    fetchDecoded(`/exams/${examId}/sessions`, ExamSessionSchema, {
       method: "POST",
       body: JSON.stringify(input)
     }),
   listByExam: (examId: string): Promise<Either.Either<TeacherSessionListResponse, ApiClientFailure>> =>
-    fetchDecoded(TeacherSessionListResponseSchema, `/exams/${examId}/sessions`),
+    fetchDecoded(`/exams/${examId}/sessions`, TeacherSessionListResponseSchema),
   monitor: (sessionId: string): Promise<Either.Either<SessionMonitorResponse, ApiClientFailure>> =>
-    fetchDecoded(SessionMonitorResponseSchema, `/sessions/${sessionId}/monitor`),
+    fetchDecoded(`/sessions/${sessionId}/monitor`, SessionMonitorResponseSchema),
   close: (sessionId: string): Promise<Either.Either<TeacherSessionSummary, ApiClientFailure>> =>
-    fetchDecoded(TeacherSessionSummarySchema, `/sessions/${sessionId}/close`, { method: "POST" }),
+    fetchDecoded(`/sessions/${sessionId}/close`, TeacherSessionSummarySchema, { method: "POST" }),
   public: {
-    get: async (
-      code: string
-    ): Promise<Either.Either<SessionDetailResponse, ApiClientFailure>> => {
-      const raw = await apiFetchEither<unknown>(`/sessions/${code}`)
-      if (Either.isLeft(raw)) {
-        return raw as Either.Either<SessionDetailResponse, ApiClientFailure>
-      }
-      return decodeEither(SessionDetailResponseSchema, raw.right)
-    },
-    start: async (
+    get: (code: string): Promise<Either.Either<SessionDetailResponse, ApiClientFailure>> =>
+      fetchDecoded(`/sessions/${code}`, SessionDetailResponseSchema),
+    start: (
       code: string,
       input: StartSessionInput
-    ): Promise<Either.Either<SessionAttempt, ApiClientFailure>> => {
-      const raw = await apiFetchEither<unknown>(`/sessions/${code}/start`, {
+    ): Promise<Either.Either<SessionAttempt, ApiClientFailure>> =>
+      fetchDecoded(`/sessions/${code}/start`, SessionAttemptSchema, {
         method: "POST",
         body: JSON.stringify(input)
-      })
-      if (Either.isLeft(raw)) {
-        return raw as Either.Either<SessionAttempt, ApiClientFailure>
-      }
-      return decodeEither(SessionAttemptSchema, raw.right)
-    },
-    saveAnswers: async (
+      }),
+    saveAnswers: (
       code: string,
       input: SaveSessionAnswersInput
-    ): Promise<Either.Either<SaveSessionAnswersResponse, ApiClientFailure>> => {
-      const raw = await apiFetchEither<unknown>(`/sessions/${code}/answers`, {
+    ): Promise<Either.Either<SaveSessionAnswersResponse, ApiClientFailure>> =>
+      fetchDecoded(`/sessions/${code}/answers`, SaveSessionAnswersResponseSchema, {
         method: "PUT",
         body: JSON.stringify(input)
-      })
-      if (Either.isLeft(raw)) {
-        return raw as Either.Either<SaveSessionAnswersResponse, ApiClientFailure>
-      }
-      return decodeEither(SaveSessionAnswersResponseSchema, raw.right)
-    },
-    submit: async (
+      }),
+    submit: (
       code: string,
       input: SubmitSessionInput
-    ): Promise<Either.Either<SubmitSessionResponse, ApiClientFailure>> => {
-      const raw = await apiFetchEither<unknown>(`/sessions/${code}/submit`, {
+    ): Promise<Either.Either<SubmitSessionResponse, ApiClientFailure>> =>
+      fetchDecoded(`/sessions/${code}/submit`, SubmitSessionResponseSchema, {
         method: "POST",
         body: JSON.stringify(input)
       })
-      if (Either.isLeft(raw)) {
-        return raw as Either.Either<SubmitSessionResponse, ApiClientFailure>
-      }
-      return decodeEither(SubmitSessionResponseSchema, raw.right)
-    }
   }
 }

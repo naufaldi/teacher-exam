@@ -13,9 +13,9 @@ import {
   PaginatedPublicBankSheetsResponseSchema,
   UseBankSheetResponseSchema
 } from "@teacher-exam/shared"
-import { Either } from "effect"
+import type { Either } from "effect"
 import type { ApiClientFailure } from "../api-errors.js"
-import { apiFetchEither, decodeEither } from "./core.js"
+import { fetchDecoded } from "./core.js"
 
 function buildBankSheetsQueryParams(query: BrowseBankSheetsQuery = {}): string {
   const params = new URLSearchParams()
@@ -32,56 +32,33 @@ function buildBankSheetsQueryParams(query: BrowseBankSheetsQuery = {}): string {
 }
 
 export const bankApi = {
-  browseSheets: async (
+  browseSheets: (
     query: BrowseBankSheetsQuery = {}
   ): Promise<Either.Either<PaginatedBankSheetsResponse, ApiClientFailure>> => {
     const qs = buildBankSheetsQueryParams(query)
-    const raw = await apiFetchEither<unknown>(`/bank/sheets${qs ? `?${qs}` : ""}`)
-    if (Either.isLeft(raw)) {
-      return raw as Either.Either<PaginatedBankSheetsResponse, ApiClientFailure>
-    }
-    return decodeEither(PaginatedBankSheetsResponseSchema, raw.right)
+    return fetchDecoded(`/bank/sheets${qs ? `?${qs}` : ""}`, PaginatedBankSheetsResponseSchema)
   },
-  browsePublicSheets: async (
+  browsePublicSheets: (
     query: BrowseBankSheetsQuery = {}
   ): Promise<Either.Either<PaginatedPublicBankSheetsResponse, ApiClientFailure>> => {
     const qs = buildBankSheetsQueryParams(query)
-    const raw = await apiFetchEither<unknown>(`/bank/sheets/public${qs ? `?${qs}` : ""}`)
-    if (Either.isLeft(raw)) {
-      return raw as Either.Either<PaginatedPublicBankSheetsResponse, ApiClientFailure>
-    }
-    return decodeEither(PaginatedPublicBankSheetsResponseSchema, raw.right)
+    return fetchDecoded(`/bank/sheets/public${qs ? `?${qs}` : ""}`, PaginatedPublicBankSheetsResponseSchema)
   },
-  useSheet: async (
+  useSheet: (
     input: UseBankSheetInput
-  ): Promise<Either.Either<UseBankSheetResponse, ApiClientFailure>> => {
-    const raw = await apiFetchEither<unknown>("/bank/use-sheet", {
+  ): Promise<Either.Either<UseBankSheetResponse, ApiClientFailure>> =>
+    fetchDecoded("/bank/use-sheet", UseBankSheetResponseSchema, {
       method: "POST",
       body: JSON.stringify(input)
-    })
-    if (Either.isLeft(raw)) {
-      return raw as Either.Either<UseBankSheetResponse, ApiClientFailure>
-    }
-    return decodeEither(UseBankSheetResponseSchema, raw.right)
-  },
-  getSheet: async (id: string): Promise<Either.Either<BankSheet, ApiClientFailure>> => {
-    const raw = await apiFetchEither<unknown>(`/bank/sheets/${id}`)
-    if (Either.isLeft(raw)) {
-      return raw as Either.Either<BankSheet, ApiClientFailure>
-    }
-    return decodeEither(BankSheetSchema, raw.right)
-  },
-  updateSheet: async (
+    }),
+  getSheet: (id: string): Promise<Either.Either<BankSheet, ApiClientFailure>> =>
+    fetchDecoded(`/bank/sheets/${id}`, BankSheetSchema),
+  updateSheet: (
     id: string,
     body: UpdateBankSheetInput
-  ): Promise<Either.Either<BankSheet, ApiClientFailure>> => {
-    const raw = await apiFetchEither<unknown>(`/bank/sheets/${id}`, {
+  ): Promise<Either.Either<BankSheet, ApiClientFailure>> =>
+    fetchDecoded(`/bank/sheets/${id}`, BankSheetSchema, {
       method: "PATCH",
       body: JSON.stringify(body)
     })
-    if (Either.isLeft(raw)) {
-      return raw as Either.Either<BankSheet, ApiClientFailure>
-    }
-    return decodeEither(BankSheetSchema, raw.right)
-  }
 }
