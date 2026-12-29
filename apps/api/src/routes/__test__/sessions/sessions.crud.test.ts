@@ -160,8 +160,7 @@ describe("GET /api/sessions/:code (public)", () => {
     let selectCount = 0
     ;(db.select as Mock).mockImplementation(() => {
       selectCount++
-      if (selectCount === 1) return makeChain([session])
-      if (selectCount === 2) return makeChain([exam])
+      if (selectCount === 1) return makeChain([{ ...session, exam }])
       return makeChain([question])
     })
 
@@ -191,8 +190,7 @@ describe("GET /api/sessions/:code (public)", () => {
     let selectCount = 0
     ;(db.select as Mock).mockImplementation(() => {
       selectCount++
-      if (selectCount === 1) return makeChain([session])
-      if (selectCount === 2) return makeChain([exam])
+      if (selectCount === 1) return makeChain([{ ...session, exam }])
       return makeChain([question])
     })
 
