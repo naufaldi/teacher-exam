@@ -3,12 +3,13 @@ import { join } from "node:path"
 import { describe, expect, test } from "vitest"
 import { dryRunWorker, readWranglerConfig, repoRoot } from "./fixtures/workerd"
 
-type Binding = { binding: string; database_name?: string; bucket_name?: string }
+type Binding = { binding: string; database_id?: string; database_name?: string; bucket_name?: string }
 type EnvConfig = {
   name: string
   vars?: Record<string, string>
   d1_databases?: Array<Binding>
   r2_buckets?: Array<Binding>
+  routes?: Array<{ pattern: string; custom_domain?: boolean }>
   browser?: Binding
 }
 
@@ -37,6 +38,14 @@ describe("Cloudflare deploy config", () => {
     expect(env.r2_buckets?.[0]).toMatchObject({ binding: "FILES", bucket_name: `teacher-exam-${name}-files` })
     expect(env.browser?.binding).toBe("BROWSER")
     expect(env.vars?.["NODE_ENV"]).toBe("production")
+  })
+
+  test("production serves only ujian.naufaldi.com, signs in on that origin and binds a real D1", () => {
+    const env = envConfig("production")
+    expect(env.routes).toEqual([{ pattern: "ujian.naufaldi.com", custom_domain: true }])
+    expect(env.vars?.["APP_URL"]).toBe("https://ujian.naufaldi.com")
+    expect(env.d1_databases?.[0]?.database_id).toMatch(/^(?!0{8}-)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
+    expect(envConfig("staging").routes).toBeUndefined()
   })
 
   test.each(["staging", "production"])("%s vars hold no credentials or dev login", (name) => {

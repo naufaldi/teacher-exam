@@ -2,7 +2,9 @@
 
 Teacher Exam can run as one Cloudflare Worker: it serves the web build as static assets and the API under `/api/*`, stores data in D1, uploaded PDFs in R2, renders PDF exports with Browser Run, and runs queued jobs from a one-minute cron.
 
-Nothing in this repository provisions Cloudflare resources, deploys, changes DNS, or moves live data. Production still runs the VPS build (Postgres, commit `ed5bf63`). Every step under **Live actions** needs Naufaldi's explicit go-ahead and runs by hand.
+Nothing in this repository provisions Cloudflare resources, deploys, changes DNS, or moves live data on its own. The VPS build (Postgres, commit `ed5bf63`) keeps serving `ujian-sekolah.naufaldi.com`. Every step under **Live actions** needs Naufaldi's explicit go-ahead and runs by hand.
+
+**Production target:** `https://ujian.naufaldi.com`, a new hostname with a **fresh** D1 database and no import from the VPS. Follow [Fresh release on ujian.naufaldi.com](#fresh-release-on-ujiannaufaldicom). The steps under **Live actions** describe the separate, unscheduled cutover that would move the old site's data.
 
 ## What is verified, and how
 
@@ -53,9 +55,10 @@ Each env has its own resources. Bindings are not inherited between Wrangler envs
 | `DB` (D1) | `teacher-exam` | `teacher-exam-staging` | `teacher-exam-production` |
 | `FILES` (R2) | `teacher-exam-files` | `teacher-exam-staging-files` | `teacher-exam-production-files` |
 | `BROWSER` (Browser Run) | yes | yes | yes |
-| vars | — | `NODE_ENV=production`, `AI_PROVIDER=openai` | same |
+| vars | — | `NODE_ENV=production`, `AI_PROVIDER=openai` | same, plus `APP_URL=https://ujian.naufaldi.com` |
+| Custom domain | — | — | `ujian.naufaldi.com` |
 
-`database_id` is all zeros in every env until the databases exist. A deploy with that placeholder fails, which is intended. The real IDs are not secrets and go into `wrangler.jsonc` in the change that prepares the deploy.
+`database_id` is all zeros in the default and `staging` envs until those databases exist. A deploy with that placeholder fails, which is intended. The real IDs are not secrets and go into `wrangler.jsonc` in the change that prepares the deploy.
 
 Secrets, set per env with `pnpm exec wrangler secret put <NAME> --env <env>` (never in `wrangler.jsonc` or git):
 
@@ -64,16 +67,28 @@ Secrets, set per env with `pnpm exec wrangler secret put <NAME> --env <env>` (ne
 | `SESSION_SECRET` | yes | ≥ 32 characters; reuse the VPS value so existing sessions stay valid |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | yes | add `https://<host>/api/auth/callback/google` to the OAuth client |
 | `OPENAI_API_KEY` | yes with `AI_PROVIDER=openai` | `ANTHROPIC_API_KEY` / `MINIMAX_*` for the other providers |
-| `APP_URL` | yes | public origin, for example `https://ujian-sekolah.naufaldi.com`; a plain var is fine |
+| `APP_URL` | yes | public origin; production sets it as a plain var in `wrangler.jsonc`, staging still needs one |
 | `OPENAI_BASE_URL`, `AI_MODEL`, `AI_DISCUSSION_MODEL`, `BETTER_AUTH_URL`, `AUTH_TRUSTED_ORIGINS` | optional | same meaning as on the VPS |
 
 Never set on the Worker: `DEV_AUTH_*` (fails closed), `SENTRY_DSN` (Node SDK only), `DATABASE_URL` and `OBJECT_STORAGE_BACKEND` (ignored; the Worker always uses `DB` and `FILES`).
 
 ### Plan and limits (live prerequisites)
 
-- **Workers Paid is required.** The production bundle is about 2,999 KiB gzipped, at the Free plan's 3 MB limit, and PDF rendering, AI parsing and grading need more CPU time than the Free plan's per-request budget. Not measured on a real account.
+- **Workers Paid is required.** Workers Free allows 10 ms of CPU per request and five cron triggers per account. PDF rendering, AI parsing and grading are expected to need more CPU (not measured on a real account), and without its one-minute cron the app never ingests uploaded PDFs or removes deleted files. Check the account's plan and used cron triggers before deploying.
 - Browser Run must be enabled for the account. Locally Wrangler simulates it.
 - D1: one statement is capped at 100,000 bytes (the loader checks every row before writing), and the database size limit depends on the plan. Check the production export size first.
+
+## Fresh release on ujian.naufaldi.com
+
+No export, import, write freeze or file copy: the VPS site is not touched.
+
+1. **Google:** add `https://ujian.naufaldi.com/api/auth/callback/google` to the OAuth client's redirect URIs and `https://ujian.naufaldi.com` to its JavaScript origins. Keep the existing entries.
+2. **Schema:** `pnpm exec wrangler d1 migrations apply teacher-exam-production --env production --remote`, before the first deploy.
+3. **Build:** `VITE_API_URL=/api pnpm --filter @teacher-exam/web build`.
+4. **First deploy:** `pnpm exec wrangler deploy --env production --secrets-file <file>` with `SESSION_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `OPENAI_API_KEY`, so the Worker never runs without them. Keep the file outside the repository and delete it afterwards. Later deploys keep the stored secrets and drop the flag. This step also attaches the domain, which creates its DNS record and certificate.
+5. **Check:** `/api/health`, the landing page, and Google sign-in through to `/dashboard`.
+
+**Rollback:** `pnpm exec wrangler rollback --env production` returns to the previous version; D1 data stays as it is. To take the site offline, remove the custom domain from the Worker. The VPS site is independent of both.
 
 ## Live actions (operator, in order, each after approval)
 
@@ -92,7 +107,7 @@ Never set on the Worker: `DEV_AUTH_*` (fails closed), `SENTRY_DSN` (Node SDK onl
    Then bind the super admin: the bootstrap SQL from `docs/ops/SUPER-ADMIN.md` runs after this load with `wrangler d1 execute teacher-exam-<env> --env <env> --remote --file …`.
 9. **Files:** copy every `documents/<user>/<doc>/original.pdf` object the VPS holds into `teacher-exam-production-files` (or bind `FILES` to the bucket the VPS already uses when `OBJECT_STORAGE_BACKEND=r2`). Not rehearsed with real objects.
 10. **Deploy:** `pnpm exec wrangler deploy --env production` after `VITE_API_URL=/api pnpm --filter @teacher-exam/web build`.
-11. **Domain:** attach `ujian-sekolah.naufaldi.com` to the Worker (custom domain). The separate `api-ujian-sekolah` host is not needed, because the API is same-origin under `/api`.
+11. **Domain:** attach `ujian-sekolah.naufaldi.com` to the Worker (custom domain) and update `APP_URL`. The separate `api-ujian-sekolah` host is not needed, because the API is same-origin under `/api`.
 12. **Check:** `/api/health`, Google sign-in, an existing exam, a share link, a PDF export, a student session.
 
 ## Data checks
