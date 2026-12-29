@@ -15,7 +15,7 @@ import type {
   SubmitSessionInput,
   TeacherSessionSummary
 } from "@teacher-exam/shared"
-import { and, count, eq, inArray, isNull } from "drizzle-orm"
+import { and, count, countDistinct, eq, inArray, isNull } from "drizzle-orm"
 import { Context, Data, Effect, Layer, Match } from "effect"
 import { ExamNotFoundError } from "../../errors"
 import { toExam } from "../../lib/exams-query"
@@ -202,16 +202,13 @@ function toSessionSummary(
   row: SessionRow,
   now: Date,
   className: string | null,
-  students: ReadonlyArray<SessionStudentRow>,
-  gradedCount: number
+  counts: Pick<TeacherSessionSummary, "joinedCount" | "submittedCount" | "gradedCount">
 ): TeacherSessionSummary {
   return {
     ...toExamSession(row),
     effectiveStatus: effectiveSessionStatus(row, now),
     className,
-    joinedCount: students.length,
-    submittedCount: students.filter((student) => student.submittedAt !== null).length,
-    gradedCount
+    ...counts
   }
 }
 
@@ -384,18 +381,34 @@ export const SessionServiceLive = Layer.effect(
         const classIds = [...new Set(rows.map((row) => row.classId))]
         const [classRows, studentRows, resultRows] = yield* Effect.all([
           runDb(db.select().from(classes).where(inArray(classes.id, classIds))),
-          runDb(db.select().from(sessionStudents).where(inArray(sessionStudents.sessionId, sessionIds))),
-          runDb(db.select().from(sessionResults).where(inArray(sessionResults.sessionId, sessionIds)))
+          runDb(
+            db.select({
+              sessionId: sessionStudents.sessionId,
+              joinedCount: count(),
+              submittedCount: count(sessionStudents.submittedAt)
+            }).from(sessionStudents).where(inArray(sessionStudents.sessionId, sessionIds))
+              .groupBy(sessionStudents.sessionId)
+          ),
+          runDb(
+            db.select({
+              sessionId: sessionResults.sessionId,
+              gradedCount: countDistinct(sessionResults.sessionStudentId)
+            }).from(sessionResults).where(inArray(sessionResults.sessionId, sessionIds))
+              .groupBy(sessionResults.sessionId)
+          )
         ])
         const classNames = new Map(classRows.map((row) => [row.id, row.name]))
+        const participation = new Map(studentRows.map((row) => [row.sessionId, row]))
+        const grades = new Map(resultRows.map((row) => [row.sessionId, row.gradedCount]))
         return [...rows]
           .sort((a, b) => toTime(b.opensAt) - toTime(a.opensAt))
           .map((row) => {
-            const students = studentRows.filter((student) => student.sessionId === row.id)
-            const graded = new Set(
-              resultRows.filter((result) => result.sessionId === row.id).map((result) => result.sessionStudentId)
-            )
-            return toSessionSummary(row, now, classNames.get(row.classId) ?? null, students, graded.size)
+            const students = participation.get(row.id)
+            return toSessionSummary(row, now, classNames.get(row.classId) ?? null, {
+              joinedCount: students?.joinedCount ?? 0,
+              submittedCount: students?.submittedCount ?? 0,
+              gradedCount: grades.get(row.id) ?? 0
+            })
           })
       })
 
@@ -513,7 +526,11 @@ export const SessionServiceLive = Layer.effect(
           }))
           .sort((a, b) => a.studentName.localeCompare(b.studentName, "id"))
         return {
-          session: toSessionSummary(sessionRow, now, classRows[0]?.name ?? null, studentRows, scores.size),
+          session: toSessionSummary(sessionRow, now, classRows[0]?.name ?? null, {
+            joinedCount: studentRows.length,
+            submittedCount: studentRows.filter((student) => student.submittedAt !== null).length,
+            gradedCount: scores.size
+          }),
           totalQuestions: questionCounts[0]!.total,
           students
         }
