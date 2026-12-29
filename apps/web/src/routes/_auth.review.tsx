@@ -300,7 +300,10 @@ function ReviewPage() {
   }, [])
 
   // Toast + strip ?from=generate from URL after first render so refresh doesn't re-trigger
+  const handledArrival = useRef(false)
   useEffect(() => {
+    if (handledArrival.current) return
+    handledArrival.current = true
     if (from === "generate") {
       const failedCount = exam?.failedQuestionNumbers?.length ??
         draft.questions.filter((q) => q.generationFailed === true).length
@@ -325,7 +328,16 @@ function ReviewPage() {
         replace: true
       })
     }
-  }, [])
+  }, [
+    draft.questions,
+    exam?.failedQuestionNumbers?.length,
+    exam?.generationIncomplete,
+    examId,
+    from,
+    mode,
+    navigate,
+    toast
+  ])
 
   // Re-sync statuses if questions list shape changes (e.g. after replacement)
   useEffect(() => {

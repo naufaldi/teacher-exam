@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router"
 import type { SessionAttempt, SessionDetailResponse, SessionQuestion, SubmitSessionInput } from "@teacher-exam/shared"
 import { Button, Card } from "@teacher-exam/ui"
 import { Either, Match } from "effect"
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react"
 import { MathText } from "../components/math-text.js"
 import type { ApiClientFailure } from "../lib/api-errors.js"
 import { api } from "../lib/api.js"
@@ -477,6 +477,7 @@ function QuestionCard({
   answer: AnswerByQuestion[string] | undefined
   onAnswer: (a: AnswerByQuestion[string]) => void
 }) {
+  const statementPrefix = useId()
   return (
     <Card className="p-6 space-y-4">
       <p className="text-body-sm text-text-secondary">Soal {index + 1} dari {total}</p>
@@ -543,10 +544,10 @@ function QuestionCard({
               const currentArr = answer?._tag === "true_false" ? answer.answers : []
               return (
                 <div key={i} className="space-y-1">
-                  <p className="text-body text-text-primary">
+                  <p id={`${statementPrefix}-${i}`} className="text-body text-text-primary">
                     <MathText text={statement.text} />
                   </p>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div role="radiogroup" aria-labelledby={`${statementPrefix}-${i}`} className="grid grid-cols-2 gap-2">
                     <label className={TRUE_FALSE_CLASS}>
                       <input
                         className={CHOICE_INPUT_CLASS}

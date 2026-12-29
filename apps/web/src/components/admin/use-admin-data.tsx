@@ -62,12 +62,14 @@ export function useAdminPages<A>(
   const generation = useRef(0)
   const loadedCount = useRef(0)
 
-  const fetchThrough = useCallback(async (count: number) => {
+  const nextGeneration = useCallback(() => ++generation.current, [])
+
+  const fetchThrough = useCallback(async (count: number, current: number) => {
     let items: ReadonlyArray<A> = []
     let offset = 0
     for (;;) {
       const result: Either.Either<AdminPageResult<A>, ApiClientFailure> = await loadRef.current(offset)
-      if (Either.isLeft(result)) return result
+      if (generation.current !== current || Either.isLeft(result)) return result
       items = [...items, ...result.right.items]
       const next = result.right.nextOffset
       if (next === null || items.length >= count) return Either.right({ items, nextOffset: next })
@@ -76,11 +78,11 @@ export function useAdminPages<A>(
   }, [])
 
   const refresh = useCallback((count: number, showLoading: boolean) => {
-    const current = ++generation.current
+    const current = nextGeneration()
     setMoreError("")
     setLoadingMore(false)
     if (showLoading) setPage({ key, load: AdminLoad.Loading() })
-    void fetchThrough(count).then((result) => {
+    void fetchThrough(count, current).then((result) => {
       if (generation.current !== current) return
       Either.match(result, {
         onLeft: (err) => setPage({ key, load: AdminLoad.Failed({ message: clientErrorMessage(err) }) }),
@@ -90,15 +92,15 @@ export function useAdminPages<A>(
         }
       })
     })
-  }, [fetchThrough, key])
+  }, [fetchThrough, key, nextGeneration])
 
   useEffect(() => {
     loadedCount.current = 0
     refresh(1, true)
     return () => {
-      generation.current++
+      nextGeneration()
     }
-  }, [refresh])
+  }, [nextGeneration, refresh])
 
   const reload = useCallback(() => refresh(Math.max(loadedCount.current, 1), false), [refresh])
 

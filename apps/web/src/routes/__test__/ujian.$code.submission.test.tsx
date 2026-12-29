@@ -1,7 +1,7 @@
 import type * as TanStackRouter from "@tanstack/react-router"
 import { SubmitSessionInputSchema } from "@teacher-exam/shared"
 import { ToastProvider } from "@teacher-exam/ui"
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { Either, Schema } from "effect"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -166,7 +166,8 @@ describe("student submissions at the API boundary", () => {
     const trueFalse = await screen.findAllByRole("radio")
     expect(trueFalse).toHaveLength(6)
     await user.click(trueFalse[0]!)
-    await user.click(trueFalse[3]!)
+    const statement = screen.getByRole("radiogroup", { name: "Air mendidih di 50 C" })
+    await user.click(within(statement).getByRole("radio", { name: "Salah" }))
     await user.click(trueFalse[4]!)
     await user.click(screen.getByRole("button", { name: /kumpulkan/i }))
 

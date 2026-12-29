@@ -1,7 +1,7 @@
 import { type GeneratedQuestion, GeneratedQuestionSchema } from "@teacher-exam/shared"
 import { Effect, Either, Schema } from "effect"
 import { AiGenerationError } from "../errors"
-import { normalizeGeneratedQuestionItem } from "./normalize-ai-output"
+import { normalizeGeneratedQuestionItem, stripCodeFence } from "./normalize-ai-output"
 import { parseAiJsonArray } from "./repair-ai-json"
 
 export type ParsedItemFailure = {
@@ -13,15 +13,6 @@ export type ParseGeneratedQuestionsResult = {
   valid: ReadonlyArray<GeneratedQuestion>
   failed: ReadonlyArray<ParsedItemFailure>
   missingNumbers: ReadonlyArray<number>
-}
-
-function stripCodeFence(raw: string): string {
-  const trimmed = raw.trim()
-  if (trimmed.startsWith("```")) {
-    const inner = trimmed.replace(/^```(?:json|markdown)?\n?/i, "").replace(/```\s*$/, "")
-    return inner.trim()
-  }
-  return trimmed
 }
 
 function formatDecodeError(error: unknown): string {

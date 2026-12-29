@@ -1,7 +1,7 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { mockApiResolvedValueOnce } from "../../../lib/api-test-utils.js"
+import { mockApiResolvedValueOnce, pendingApiOk } from "../../../lib/api-test-utils.js"
 import { api } from "../../../lib/api.js"
 import { makeExamWithQuestions } from "../../../test/fixtures/exam.js"
 import { SheetPreviewDialog } from "../sheet-preview-dialog.js"
@@ -16,6 +16,24 @@ describe("SheetPreviewDialog", () => {
   beforeEach(() => {
     mockNavigate.mockClear()
     vi.restoreAllMocks()
+  })
+
+  it("keeps the selected sheet when a closed preview finishes last", async () => {
+    const first = makeExamWithQuestions(["Teks"], { id: "first" })
+    const second = makeExamWithQuestions(["Teks"], { id: "second" })
+    const pending = pendingApiOk(first)
+    const get = vi.spyOn(api.exams, "get").mockReturnValueOnce(pending.promise)
+    mockApiResolvedValueOnce(get, { ...second, questions: [] })
+    const onClose = vi.fn()
+    const { rerender } = render(<SheetPreviewDialog examId={first.id} open onClose={onClose} />)
+    rerender(<SheetPreviewDialog examId={null} open={false} onClose={onClose} />)
+    rerender(<SheetPreviewDialog examId={second.id} open onClose={onClose} />)
+    await screen.findByText("Belum ada soal diterima.")
+
+    await act(async () => pending.resolve())
+
+    expect(screen.getByText("Belum ada soal diterima.")).toBeInTheDocument()
+    expect(get.mock.calls).toEqual([[first.id], [second.id]])
   })
 
   it("shows accepted questions and footer actions", async () => {
