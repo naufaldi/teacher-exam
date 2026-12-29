@@ -93,7 +93,11 @@ export function validatePdfUploadFile(
   })
 }
 
-function toSummary(row: typeof pdfUploads.$inferSelect): PdfUploadSummary {
+type Upload = typeof pdfUploads.$inferSelect
+
+function toSummary(
+  row: Pick<Upload, "id" | "status" | "fileName" | "fileSize" | "uploadedAt" | "readyAt">
+): PdfUploadSummary {
   return {
     id: Schema.decodeSync(PdfUploadIdSchema)(row.id),
     status: row.status,
@@ -109,7 +113,14 @@ export function listPdfUploads(userId: string): Effect.Effect<PdfUploadListRespo
     const db = yield* DbClient
     const rows = yield* runDb(
       db
-        .select()
+        .select({
+          id: pdfUploads.id,
+          status: pdfUploads.status,
+          fileName: pdfUploads.fileName,
+          fileSize: pdfUploads.fileSize,
+          uploadedAt: pdfUploads.uploadedAt,
+          readyAt: pdfUploads.readyAt
+        })
         .from(pdfUploads)
         .where(and(eq(pdfUploads.userId, userId), isNull(pdfUploads.deletedAt)))
         .orderBy(desc(pdfUploads.uploadedAt))
@@ -119,7 +130,7 @@ export function listPdfUploads(userId: string): Effect.Effect<PdfUploadListRespo
 }
 
 function findPagesWithoutText(
-  row: typeof pdfUploads.$inferSelect
+  row: Pick<Upload, "id" | "status" | "pageCount">
 ): Effect.Effect<ReadonlyArray<number> | undefined, ApiDatabaseError, DbClient> {
   return Effect.gen(function*() {
     if (row.status !== "ready" || row.pageCount === null) return undefined
@@ -142,7 +153,17 @@ function findActiveOwnedUpload(userId: string, pdfUploadId: string) {
     const db = yield* DbClient
     const rows = yield* runDb(
       db
-        .select()
+        .select({
+          id: pdfUploads.id,
+          userId: pdfUploads.userId,
+          status: pdfUploads.status,
+          fileName: pdfUploads.fileName,
+          storageKey: pdfUploads.storageKey,
+          pageCount: pdfUploads.pageCount,
+          errorMessage: pdfUploads.errorMessage,
+          uploadedAt: pdfUploads.uploadedAt,
+          readyAt: pdfUploads.readyAt
+        })
         .from(pdfUploads)
         .where(and(eq(pdfUploads.id, pdfUploadId), isNull(pdfUploads.deletedAt)))
         .limit(1)
@@ -279,13 +300,19 @@ export function requireOwnedPdfUpload(
 function findReadyPdfUpload(
   userId: string,
   pdfUploadId: string
-): Effect.Effect<typeof pdfUploads.$inferSelect, PdfUploadValidationError | ApiDatabaseError, DbClient> {
+): Effect.Effect<Pick<Upload, "storageKey" | "fileName">, PdfUploadValidationError | ApiDatabaseError, DbClient> {
   return Effect.gen(function*() {
     const db = yield* DbClient
 
     const rows = yield* runDb(
       db
-        .select()
+        .select({
+          userId: pdfUploads.userId,
+          deletedAt: pdfUploads.deletedAt,
+          status: pdfUploads.status,
+          storageKey: pdfUploads.storageKey,
+          fileName: pdfUploads.fileName
+        })
         .from(pdfUploads)
         .where(eq(pdfUploads.id, pdfUploadId))
         .limit(1)
