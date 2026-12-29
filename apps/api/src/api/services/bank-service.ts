@@ -17,7 +17,7 @@ import {
   resolveExamSubjectLabel,
   UserIdSchema
 } from "@teacher-exam/shared"
-import { and, desc, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, isNotNull, ne, or, sql, type SQLWrapper } from "drizzle-orm"
 import { Context, Data, Effect, Layer, Schema } from "effect"
 import { examHasActiveSession } from "../../lib/exams-query"
 import type { ApiDatabaseError } from "../errors/http"
@@ -60,18 +60,44 @@ export interface BankServiceApi {
   ) => Effect.Effect<PublicBankSheet, BankNotFoundError | ApiDatabaseError>
 }
 
-function resolveSheetOrderBy(sort: BankSort | undefined) {
+const sheetColumns = {
+  id: exams.id,
+  userId: exams.userId,
+  title: exams.title,
+  subject: exams.subject,
+  subjectLabel: exams.subjectLabel,
+  grade: exams.grade,
+  difficulty: exams.difficulty,
+  topics: exams.topics,
+  examType: exams.examType,
+  isPublic: exams.isPublic,
+  bankedAt: exams.bankedAt,
+  updatedAt: exams.updatedAt,
+  createdAt: exams.createdAt
+}
+
+type SheetRow = Pick<typeof exams.$inferSelect, keyof typeof sheetColumns>
+
+function acceptedCount(id: SQLWrapper) {
+  return sql<number>`(select count(*) from ${questions}
+    where ${eq(questions.examId, id)} and ${eq(questions.status, "accepted")})`
+}
+
+function resolveSheetOrderBy(
+  sort: BankSort | undefined,
+  sheet: Record<"difficulty" | "createdAt" | "bankedAt", SQLWrapper> = exams
+) {
   if (sort === "kesulitan") {
-    return sql`CASE ${exams.difficulty}
+    return sql`CASE ${sheet.difficulty}
       WHEN 'mudah' THEN 1
       WHEN 'sedang' THEN 2
       WHEN 'sulit' THEN 3
       ELSE 4 END ASC`
   }
   if (sort === "terpopuler") {
-    return desc(exams.createdAt)
+    return desc(sheet.createdAt)
   }
-  return desc(exams.bankedAt)
+  return desc(sheet.bankedAt)
 }
 
 function appendSheetBrowseFilters(
@@ -108,7 +134,7 @@ function appendSheetBrowseFilters(
 }
 
 function toBankSheet(
-  row: typeof exams.$inferSelect,
+  row: SheetRow,
   questionCount: number
 ): BankSheet {
   return {
@@ -130,7 +156,7 @@ function toBankSheet(
 }
 
 function toPublicBankSheet(
-  row: typeof exams.$inferSelect,
+  row: SheetRow,
   questionCount: number,
   authorName: string
 ): PublicBankSheet {
@@ -209,20 +235,21 @@ export const BankServiceLive = Layer.effect(
         )
         const total = countRows[0]?.count ?? 0
 
+        const sheets = db.select({ exam: sheetColumns })
+          .from(exams)
+          .where(whereClause!)
+          .orderBy(resolveSheetOrderBy(query.sort))
+          .limit(limit)
+          .offset(offset)
+          .as("sheets")
         const rows = yield* runDb(
-          db
-            .select({ exam: exams })
-            .from(exams)
-            .where(whereClause!)
-            .orderBy(resolveSheetOrderBy(query.sort))
-            .limit(limit)
-            .offset(offset)
+          db.select({ exam: sheets.exam, questionCount: acceptedCount(sheets.exam.id) })
+            .from(sheets)
+            .orderBy(resolveSheetOrderBy(query.sort, sheets.exam))
         )
 
-        const questionCounts = yield* loadQuestionCounts(rows.map((row) => row.exam.id))
-
         return {
-          data: rows.map((row) => toBankSheet(row.exam, questionCounts.get(row.exam.id) ?? 0)),
+          data: rows.map((row) => toBankSheet(row.exam, row.questionCount)),
           total,
           page,
           limit
@@ -267,30 +294,22 @@ export const BankServiceLive = Layer.effect(
         )
         const total = countRows[0]?.count ?? 0
 
+        const sheets = db.select({ exam: sheetColumns, authorName: user.name })
+          .from(exams)
+          .innerJoin(user, eq(exams.userId, user.id))
+          .where(whereClause!)
+          .orderBy(resolveSheetOrderBy(query.sort))
+          .limit(limit)
+          .offset(offset)
+          .as("sheets")
         const rows = yield* runDb(
-          db
-            .select({
-              exam: exams,
-              authorName: user.name
-            })
-            .from(exams)
-            .innerJoin(user, eq(exams.userId, user.id))
-            .where(whereClause!)
-            .orderBy(resolveSheetOrderBy(query.sort))
-            .limit(limit)
-            .offset(offset)
+          db.select({ authorName: sheets.authorName, exam: sheets.exam, questionCount: acceptedCount(sheets.exam.id) })
+            .from(sheets)
+            .orderBy(resolveSheetOrderBy(query.sort, sheets.exam))
         )
 
-        const questionCounts = yield* loadQuestionCounts(rows.map((row) => row.exam.id))
-
         return {
-          data: rows.map((row) =>
-            toPublicBankSheet(
-              row.exam,
-              questionCounts.get(row.exam.id) ?? 0,
-              row.authorName
-            )
-          ),
+          data: rows.map((row) => toPublicBankSheet(row.exam, row.questionCount, row.authorName)),
           total,
           page,
           limit

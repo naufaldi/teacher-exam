@@ -47,6 +47,7 @@ describe("BankServiceLive", () => {
         if (selectCount === 1) {
           return makeChain([{ count: 0 }])
         }
+        if (selectCount === 2) return makeChain([{ exam: makeBankedExamRow() }])
         return makeChain([])
       })
 
@@ -63,8 +64,7 @@ describe("BankServiceLive", () => {
       ;(db.select as Mock).mockImplementation(() => {
         selectCount++
         if (selectCount === 1) return makeChain([{ count: 1 }])
-        if (selectCount === 2) return makeChain([{ exam: examRow }])
-        return makeChain([{ examId: examRow.id, questionCount: 12 }])
+        return makeChain([{ exam: examRow, questionCount: 12 }])
       })
 
       const bankService = yield* BankService

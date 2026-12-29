@@ -31,6 +31,7 @@ export function makeQueryEffect<T>(result: T) {
   }
   const promise = Promise.resolve(result)
   return Object.assign(query, {
+    as: () => Array.isArray(result) ? result[0] : result,
     then: promise.then.bind(promise),
     catch: promise.catch.bind(promise)
   })

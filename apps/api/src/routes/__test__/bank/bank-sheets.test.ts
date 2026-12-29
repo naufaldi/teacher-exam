@@ -30,8 +30,7 @@ describe("GET /api/bank/sheets", () => {
     ;(db.select as Mock).mockImplementation(() => {
       selectCount++
       if (selectCount === 1) return makeChain([{ count: 1 }])
-      if (selectCount === 2) return makeChain([{ exam: examRow }])
-      return makeChain([{ examId: examRow.id, questionCount: 18 }])
+      return makeChain([{ exam: examRow, questionCount: 18 }])
     })
 
     const app = buildTestApp()
@@ -57,10 +56,7 @@ describe("GET /api/bank/sheets/public", () => {
     ;(db.select as Mock).mockImplementation(() => {
       selectCount++
       if (selectCount === 1) return makeChain([{ count: 1 }])
-      if (selectCount === 2) {
-        return makeChain([{ exam: examRow, authorName: "Guru Lain" }])
-      }
-      return makeChain([{ examId: examRow.id, questionCount: 20 }])
+      return makeChain([{ exam: examRow, authorName: "Guru Lain", questionCount: 20 }])
     })
 
     const app = buildHttpApiTestApp()
