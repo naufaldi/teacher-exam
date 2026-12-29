@@ -267,6 +267,7 @@ describe("CorrectionPage — scoring for varied exam sheets", () => {
     }
 
     expect(correctLine()).toMatch(/Benar:\s*16\s*\/\s*25/)
+    expect(screen.getByRole("progressbar", { name: "Persentase jawaban benar" })).toHaveAttribute("aria-valuenow", "64")
     expect(scoreLine()).toMatch(/Nilai:\s*64\s*\/\s*100/)
 
     await user.click(screen.getByRole("button", { name: /Murid Berikutnya/i }))

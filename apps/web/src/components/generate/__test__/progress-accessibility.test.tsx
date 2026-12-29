@@ -8,7 +8,7 @@ it("announces generation progress from zero to completion without treating zero 
   expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0")
 
   rerender(<GenerateProgressDialog open progress={45} totalSoal={20} />)
-  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "45")
+  expect(screen.getByRole("progressbar", { name: "Membuat lembar ujian Anda" })).toHaveAttribute("aria-valuenow", "45")
 
   rerender(<GenerateProgressDialog open progress={100} totalSoal={20} />)
   expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100")

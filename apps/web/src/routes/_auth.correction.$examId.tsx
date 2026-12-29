@@ -292,7 +292,7 @@ function ScoreDisplay({ correct, invalidKeys, score, total }: ScoreDisplayProps)
 
   return (
     <div className="space-y-2">
-      <Progress value={percentage} className="h-3" />
+      <Progress aria-label="Persentase jawaban benar" value={percentage} className="h-3" />
       <div className="flex items-center justify-between text-body-sm">
         <span className="text-text-secondary">
           Benar: <span className="font-semibold text-text-primary tabular-nums">{correct}</span> / {total}

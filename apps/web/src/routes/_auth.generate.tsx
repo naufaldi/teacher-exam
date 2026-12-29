@@ -1377,11 +1377,14 @@ function GeneratePage() {
           <CardContent className="p-6 space-y-4">
             {/* Header + completion indicator */}
             <div className="space-y-2">
-              <h3 className="text-caption font-semibold tracking-wider uppercase text-text-tertiary">
+              <h3
+                id="configuration-summary"
+                className="text-caption font-semibold tracking-wider uppercase text-text-tertiary"
+              >
                 Ringkasan Konfigurasi
               </h3>
               <div className="flex items-center gap-2">
-                <Progress value={filledCount * 20} className="h-1.5 flex-1" />
+                <Progress aria-labelledby="configuration-summary" value={filledCount * 20} className="h-1.5 flex-1" />
                 <span className="text-caption text-text-tertiary tabular-nums">
                   {filledCount}/5
                 </span>
