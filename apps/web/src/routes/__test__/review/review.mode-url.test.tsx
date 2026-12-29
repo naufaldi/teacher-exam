@@ -10,6 +10,7 @@ import {
   mockExamsGet,
   mockNavigate,
   mockQuestionsPatch,
+  mockToast,
   renderReviewPage,
   setReviewSearch
 } from "./setup.js"
@@ -21,8 +22,10 @@ describe("ReviewPage — from=generate URL strip", () => {
 
     setReviewSearch({ mode: "fast", from: "generate", examId: "exam_xyz" })
 
-    renderReviewPage()
+    renderReviewPage({ reactStrictMode: true })
 
+    await waitFor(() => expect(mockToast).toHaveBeenCalledTimes(1))
+    expect(mockNavigate).toHaveBeenCalledTimes(1)
     expect(mockNavigate).toHaveBeenCalledWith(
       expect.objectContaining({
         to: "/review",

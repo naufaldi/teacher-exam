@@ -134,9 +134,9 @@ export function getLoader() {
   }
 }
 
-export function renderReviewPage() {
+export function renderReviewPage(options?: { reactStrictMode: boolean }) {
   const ReviewPage = (ReviewRoute as unknown as { options: RouteOptions }).options.component
-  return render(<ReviewPage />)
+  return render(<ReviewPage />, options)
 }
 
 export async function seedReviewLoader(examId: string, exam?: ExamWithQuestions) {
