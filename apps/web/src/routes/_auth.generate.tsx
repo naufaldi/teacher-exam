@@ -99,6 +99,10 @@ function isNetworkFailure(error: unknown): boolean {
 function GeneratePage() {
   const navigate = useNavigate()
   const { simulate } = Route.useSearch()
+  const location = useLocation()
+  const template = (location.state as { templateApply?: TemplateApplyResponse } | null)?.templateApply
+  const initialType = template?.examType ?? "formatif"
+  const defaultTotal = DEFAULT_TOTAL_SOAL[initialType] ?? 20
 
   // Form state
   const [sourceMode, setSourceMode] = useState<SourceMode>("default")
@@ -111,20 +115,24 @@ function GeneratePage() {
   const [selectedLibraryPdf, setSelectedLibraryPdf] = useState<PdfUploadSummary | null>(null)
   const [pdfPageGaps, setPdfPageGaps] = useState<Readonly<Record<string, PdfPageGap>>>({})
   const [streamQuestionsCount, setStreamQuestionsCount] = useState<number | null>(null)
-  const [kelas, setKelas] = useState<string>("")
-  const [mapel, setMapel] = useState<ExamSubject>("bahasa_indonesia")
+  const [kelas, setKelas] = useState(template ? String(template.grade) : "")
+  const [mapel, setMapel] = useState<ExamSubject>(template?.subject ?? "bahasa_indonesia")
   const [customMapel, setCustomMapel] = useState<string>("")
-  const [topiks, setTopiks] = useState<Array<string>>([])
+  const [topiks, setTopiks] = useState<Array<string>>(() => [...(template?.topics ?? [])])
   const [showCustomInput, setShowCustomInput] = useState(false)
   const [customTopik, setCustomTopik] = useState<string>("")
-  const [kesulitan, setKesulitan] = useState<string>("campuran")
-  const [examType, setExamType] = useState<ExamType>("formatif")
-  const [totalSoal, setTotalSoal] = useState<number>(DEFAULT_TOTAL_SOAL["formatif"] ?? 20)
+  const [kesulitan, setKesulitan] = useState<string>(template?.difficulty ?? "campuran")
+  const [examType, setExamType] = useState<ExamType>(initialType)
+  const [totalSoal, setTotalSoal] = useState<number>(template?.totalSoal ?? defaultTotal)
   const [totalSoalError, setTotalSoalError] = useState<string | null>(null)
-  const [reviewMode, setReviewMode] = useState<"fast" | "slow">("fast")
-  const [fokusGuru, setFokusGuru] = useState<string>("")
-  const [contohSoal, setContohSoal] = useState<string>("")
-  const [composition, setComposition] = useState<Composition>(() => DEFAULT_COMPOSITION_BY_JENIS["formatif"])
+  const [reviewMode, setReviewMode] = useState<"fast" | "slow">(template?.reviewMode ?? "fast")
+  const [fokusGuru, setFokusGuru] = useState<string>(template?.classContext ?? "")
+  const [contohSoal, setContohSoal] = useState<string>(template?.exampleQuestions ?? "")
+  const [composition, setComposition] = useState<Composition>(() => {
+    if (template?.composition !== undefined) return template.composition
+    const profile = DEFAULT_COMPOSITION_BY_JENIS[initialType]
+    return template?.totalSoal === undefined ? profile : rescaleComposition(profile, defaultTotal, template.totalSoal)
+  })
   const [compExpanded, setCompExpanded] = useState(false)
   const [curriculumCatalog, setCurriculumCatalog] = useState<CurriculumCatalogResponse>([])
   const [catalogStatus, setCatalogStatus] = useState<"loading" | "ready" | "error">("loading")
@@ -178,41 +186,6 @@ function GeneratePage() {
   useEffect(() => {
     return clearTimers
   }, [clearTimers])
-
-  // Prefill from a template applied via router navigation state (see /templates).
-  const location = useLocation()
-  const appliedTemplate = (location.state as { templateApply?: TemplateApplyResponse } | null)?.templateApply ?? null
-  useEffect(() => {
-    if (!appliedTemplate) return
-    const t = appliedTemplate
-    setMapel(t.subject)
-    setKelas(String(t.grade))
-    setKesulitan(t.difficulty)
-    setReviewMode(t.reviewMode)
-    if (t.examType !== undefined) {
-      handleJenisChange(t.examType)
-    }
-    if (t.totalSoal !== undefined) {
-      setTotalSoal(t.totalSoal)
-    }
-    if (t.composition !== undefined) {
-      setComposition(t.composition)
-    } else if (t.totalSoal !== undefined) {
-      const templateExamType = t.examType ?? "formatif"
-      const profile = DEFAULT_COMPOSITION_BY_JENIS[templateExamType]
-      const oldTotal = DEFAULT_TOTAL_SOAL[templateExamType] ?? 20
-      setComposition(rescaleComposition(profile, oldTotal, t.totalSoal))
-    }
-    if (t.topics.length > 0) {
-      setTopiks([...t.topics])
-    }
-    if (t.classContext !== undefined) {
-      setFokusGuru(t.classContext)
-    }
-    if (t.exampleQuestions !== undefined) {
-      setContohSoal(t.exampleQuestions)
-    }
-  }, [])
 
   const selectedGrade = parseGrade(kelas)
   const phaseCopy = phaseCopyForGrade(selectedGrade)

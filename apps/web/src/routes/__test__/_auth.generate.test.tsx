@@ -335,6 +335,24 @@ describe("First screen choices", () => {
 })
 
 describe("Template prefill", () => {
+  it("keeps the teacher's edits when the router recreates the template state", () => {
+    const templateApply = {
+      subject: "bahasa_indonesia",
+      grade: 1,
+      difficulty: "sedang",
+      topics: [],
+      reviewMode: "fast",
+      totalSoal: 15
+    }
+    locationState = { templateApply }
+    renderGeneratePage()
+    const total = screen.getByLabelText("Jumlah Soal")
+    expect(total).toHaveValue(15)
+    locationState = { templateApply: { ...templateApply } }
+    fireEvent.change(total, { target: { value: "25" } })
+    expect(total).toHaveValue(25)
+  })
+
   it("prefills subject, grade, topics, and totalSoal from router state", async () => {
     mockApiResolvedValueOnce(mockApi.curriculum.catalog, READY_CURRICULUM_CATALOG)
     mockApiResolvedValueOnce(mockApi.curriculum.babTopics, [...BI_K1_BAB_TOPICS])
