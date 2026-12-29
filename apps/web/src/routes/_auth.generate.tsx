@@ -81,7 +81,7 @@ export const Route = createFileRoute("/_auth/generate")({
   }
 })
 
-const PDF_READY_POLL_INTERVAL_MS = 2_000
+const PDF_POLL_DELAYS_MS = [2_000, 2_000, 2_000, 4_000, 6_000, 9_000, 10_000, 10_000, 15_000]
 const PDF_READY_POLL_TIMEOUT_MS = 60_000
 const SERVER_CONNECTION_ERROR_MESSAGE = "Tidak dapat menghubungi server. Periksa koneksi Anda lalu coba lagi."
 const PDF_PROCESSING_TIMEOUT_MESSAGE = "PDF masih diproses setelah 60 detik. Coba lagi tanpa mengunggah ulang."
@@ -155,6 +155,7 @@ function GeneratePage() {
   const completionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pdfReadyPollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pdfWaitRef = useRef(0)
 
   const handleJenisChange = useCallback((next: ExamType) => {
     setExamType(next)
@@ -164,6 +165,7 @@ function GeneratePage() {
   }, [])
 
   const clearTimers = useCallback(() => {
+    pdfWaitRef.current++
     if (progressIntervalRef.current !== null) {
       clearInterval(progressIntervalRef.current)
       progressIntervalRef.current = null
@@ -292,41 +294,34 @@ function GeneratePage() {
   useEffect(() => {
     if (!showPdfControls || pdfSource !== "library") return
     let cancelled = false
-
+    let timer: ReturnType<typeof setTimeout>
+    let attempt = 0
+    setLibraryLoading(true)
     const loadLibrary = () => {
-      setLibraryLoading(true)
       void api.pdfUploads.list().then((result) => {
         if (cancelled) return
+        setLibraryLoading(false)
+        let delay = PDF_POLL_DELAYS_MS[attempt] ?? 15_000
         if (Either.isRight(result)) {
           setLibraryItems([...result.right.items])
-        } else {
+          if (!result.right.items.some((item) => item.status === "processing" || item.status === "uploaded")) return
+        } else if (attempt === 0) {
           setLibraryItems([])
+          return
+        } else if (result.left._tag === "RateLimitedClientError") {
+          delay = Math.max(delay, result.left.retryAfterSec * 1000)
         }
-        setLibraryLoading(false)
+        attempt++
+        timer = setTimeout(loadLibrary, delay)
       })
     }
 
     loadLibrary()
     return () => {
       cancelled = true
+      clearTimeout(timer)
     }
   }, [showPdfControls, pdfSource])
-
-  const libraryHasPending = libraryItems.some(
-    (item) => item.status === "processing" || item.status === "uploaded"
-  )
-
-  useEffect(() => {
-    if (!showPdfControls || pdfSource !== "library" || !libraryHasPending) return
-    const handle = setInterval(() => {
-      void api.pdfUploads.list().then((result) => {
-        if (Either.isRight(result)) {
-          setLibraryItems([...result.right.items])
-        }
-      })
-    }, 2000)
-    return () => clearInterval(handle)
-  }, [libraryHasPending, pdfSource, showPdfControls])
 
   const filledCount = [
     kelas,
@@ -484,10 +479,13 @@ function GeneratePage() {
       setShowErrorDialog(true)
     }
 
-    const waitForPdfReady = (pdfUploadId: string, waitStartedAt = Date.now()) => {
+    const waitId = ++pdfWaitRef.current
+    const waitForPdfReady = (pdfUploadId: string, deadline = Date.now() + PDF_READY_POLL_TIMEOUT_MS, attempt = 0) => {
+      const delay = Math.min(PDF_POLL_DELAYS_MS[attempt] ?? 15_000, deadline - Date.now())
       pdfReadyPollTimerRef.current = setTimeout(() => {
         pdfReadyPollTimerRef.current = null
         void api.pdfUploads.get(pdfUploadId).then((detailResult) => {
+          if (pdfWaitRef.current !== waitId) return
           const detail = unwrapApiEither(detailResult)
           if (detail.status === "ready") {
             rememberPdfPages(detail)
@@ -498,11 +496,11 @@ function GeneratePage() {
             stopWithError(detail.errorMessage ?? "PDF gagal diproses. Upload ulang atau gunakan PDF lain.")
             return
           }
-          if (Date.now() - waitStartedAt >= PDF_READY_POLL_TIMEOUT_MS) {
+          if (Date.now() >= deadline || attempt + 1 >= PDF_POLL_DELAYS_MS.length) {
             stopWithError(PDF_PROCESSING_TIMEOUT_MESSAGE)
             return
           }
-          waitForPdfReady(pdfUploadId, waitStartedAt)
+          waitForPdfReady(pdfUploadId, deadline, attempt + 1)
         }).catch((err: unknown) => {
           if (err instanceof ApiError) {
             stopWithError(err.message)
@@ -512,7 +510,7 @@ function GeneratePage() {
             stopWithError()
           }
         })
-      }, PDF_READY_POLL_INTERVAL_MS)
+      }, delay)
     }
 
     if (showPdfControls && uploadedPdfId !== null) {
@@ -526,6 +524,7 @@ function GeneratePage() {
 
     if (showPdfControls && selectedFile !== null) {
       void api.pdfUploads.create(selectedFile).then((uploadResult) => {
+        if (pdfWaitRef.current !== waitId) return
         const upload = unwrapApiEither(uploadResult)
         setUploadedPdfId(upload.id)
         if (upload.status === "ready") {

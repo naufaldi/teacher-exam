@@ -1,9 +1,15 @@
 import type * as TanStackRouter from "@tanstack/react-router"
-import { act, fireEvent, render, screen, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { Either } from "effect"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { mockApiFailOnce, mockApiResolvedValue, mockApiResolvedValueOnce } from "../../lib/api-test-utils.js"
+import { RateLimitedClientError } from "../../lib/api-errors.js"
+import {
+  mockApiFailOnce,
+  mockApiResolvedValue,
+  mockApiResolvedValueOnce,
+  pendingApiOk
+} from "../../lib/api-test-utils.js"
 import type * as ApiModule from "../../lib/api.js"
 import { api, ApiError } from "../../lib/api.js"
 import { makeExamWithQuestions } from "../../test/fixtures/exam.js"
@@ -121,6 +127,56 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
+})
+
+describe("pending PDFs sharing the upload quota", () => {
+  it.each([5, 25, 55])("generates once when ready after %i seconds within nine reads", async (seconds) => {
+    const start = Date.now()
+    mockApi.pdfUploads.get.mockImplementation(async () =>
+      Either.right(
+        Date.now() - start >= seconds * 1000 ? detail("baru", 2) : { status: "processing" }
+      )
+    )
+    await uploadAndGenerate()
+    await flush(seconds === 5 ? 4_000 : 58_000)
+    expect(mockApi.pdfUploads.get.mock.calls.length).toBeLessThanOrEqual(9)
+    expect(mockApi.pdfUploads.create).toHaveBeenCalledOnce()
+    expect(mockApi.ai.generate).toHaveBeenCalledOnce()
+    expect(mockApi.ai.generate).toHaveBeenCalledWith(expect.objectContaining({ pdfUploadId: "baru" }))
+  })
+
+  it("ignores an in-flight ready response after leaving the form", async () => {
+    const read = pendingApiOk(detail("baru", 2))
+    mockApi.pdfUploads.get.mockReturnValueOnce(read.promise)
+    await uploadAndGenerate()
+    cleanup()
+    read.resolve()
+    await flush()
+    expect(mockApi.ai.generate).not.toHaveBeenCalled()
+  })
+
+  it("waits for a slow library refresh and respects Retry-After before refreshing again", async () => {
+    const pending = { items: [{ ...summary("baru"), status: "processing" }] }
+    const read = pendingApiOk(pending)
+    mockApiResolvedValueOnce(mockApi.pdfUploads.list, pending)
+    mockApi.pdfUploads.list.mockReturnValueOnce(read.promise)
+    mockApiFailOnce(mockApi.pdfUploads.list, new RateLimitedClientError({ retryAfterSec: 30 }))
+    mockApiResolvedValue(mockApi.pdfUploads.list, { items: [summary("baru")] })
+    await openPdfForm()
+    fireEvent.click(screen.getByRole("button", { name: /Dari perpustakaan/i }))
+    await flush()
+    await flush(8_000)
+    expect(mockApi.pdfUploads.list).toHaveBeenCalledTimes(2)
+    read.resolve()
+    await flush(2_000)
+    expect(mockApi.pdfUploads.list).toHaveBeenCalledTimes(3)
+    await flush(29_999)
+    expect(mockApi.pdfUploads.list).toHaveBeenCalledTimes(3)
+    await flush(1)
+    expect(mockApi.pdfUploads.list).toHaveBeenCalledTimes(4)
+    await flush(60_000)
+    expect(mockApi.pdfUploads.list).toHaveBeenCalledTimes(4)
+  })
 })
 
 describe("new upload with pages that have no readable text", () => {
