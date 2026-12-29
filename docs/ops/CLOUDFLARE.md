@@ -64,7 +64,7 @@ Secrets, set per env with `pnpm exec wrangler secret put <NAME> --env <env>` (ne
 
 | Name | Required | Notes |
 |---|---|---|
-| `SESSION_SECRET` | yes | ≥ 32 characters; reuse the VPS value so existing sessions stay valid |
+| `SESSION_SECRET` | yes | ≥ 32 characters. Fresh release: generate a new value. Legacy cutover only: reuse the VPS value so existing sessions stay valid |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | yes | add `https://<host>/api/auth/callback/google` to the OAuth client |
 | `OPENAI_API_KEY` | yes with `AI_PROVIDER=openai` | `ANTHROPIC_API_KEY` / `MINIMAX_*` for the other providers |
 | `APP_URL` | yes | public origin; production sets it as a plain var in `wrangler.jsonc`, staging still needs one |
@@ -88,7 +88,7 @@ No export, import, write freeze or file copy: the VPS site is not touched.
 4. **First deploy:** `pnpm exec wrangler deploy --env production --secrets-file <file>` with `SESSION_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `OPENAI_API_KEY`, so the Worker never runs without them. Keep the file outside the repository and delete it afterwards. Later deploys keep the stored secrets and drop the flag. This step also attaches the domain, which creates its DNS record and certificate.
 5. **Check:** `/api/health`, the landing page, and Google sign-in through to `/dashboard`.
 
-**Rollback:** `pnpm exec wrangler rollback --env production` returns to the previous version; D1 data stays as it is. To take the site offline, remove the custom domain from the Worker. The VPS site is independent of both.
+**Rollback:** the first deploy has no earlier version to return to, so fix forward or take the site offline by removing the custom domain from the Worker. The cron keeps running until its trigger is removed too. From the second deploy on, `pnpm exec wrangler rollback --env production` returns to the previous version; D1 data stays as it is. The VPS site is independent of all of this.
 
 ## Live actions (operator, in order, each after approval)
 
