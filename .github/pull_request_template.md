@@ -10,7 +10,7 @@
 
 ## Checklist
 
-- [ ] `pnpm lint && pnpm effect:check && pnpm type-check && pnpm test`
+- [ ] `pnpm lint && pnpm type-check && pnpm --filter @teacher-exam/web build && pnpm exec turbo run test`
 - [ ] Root `effect` imports only (no `effect/Function`, no `flow`, no `import * as` from `"effect"`)
 - [ ] `@effect/platform` / `@effect/sql` use subpath imports (no barrel)
 - [ ] `Effect.gen` for pipelines with 3+ steps or branching
