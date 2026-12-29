@@ -40,20 +40,23 @@ function SheetPreviewDialog({
       return
     }
 
+    let active = true
     setLoading(true)
     setError(null)
     void api.exams
       .get(examId)
       .then((result) => {
-        const response = unwrapApiEither(result)
-        setExam(response)
+        if (active) setExam(unwrapApiEither(result))
       })
       .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : "Gagal memuat lembar")
+        if (active) setError(err instanceof Error ? err.message : "Gagal memuat lembar")
       })
       .finally(() => {
-        setLoading(false)
+        if (active) setLoading(false)
       })
+    return () => {
+      active = false
+    }
   }, [open, examId])
 
   const acceptedQuestions = exam?.questions.filter((q) => q.status === "accepted") ?? []
@@ -66,7 +69,7 @@ function SheetPreviewDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto flex flex-col">
+      <DialogContent aria-describedby={undefined} className="max-w-3xl max-h-[85vh] overflow-y-auto flex flex-col">
         <DialogHeader>
           <DialogTitle>{title ?? exam?.title ?? "Pratinjau lembar"}</DialogTitle>
         </DialogHeader>
