@@ -35,12 +35,7 @@ function ownQuestion(payload: unknown) {
     correctAnswer: "a",
     text: "Perhatikan gambar. Hewan apakah yang ada di dekat rumah?"
   })
-  let selectCount = 0
-  ;(db.select as Mock).mockImplementation(() => {
-    selectCount += 1
-    if (selectCount % 2 === 1) return makeChain([{ questionId: "q-1", examUserId: "test-user-id" }])
-    return makeChain([questionRow])
-  })
+  ;(db.select as Mock).mockReturnValue(makeChain([{ question: questionRow }]))
   const written: Array<Record<string, unknown>> = []
   ;(db.update as Mock).mockImplementation(() => {
     const chain = makeChain([questionRow]) as ReturnType<typeof makeChain> & { set: Mock }
