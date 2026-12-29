@@ -81,9 +81,7 @@ describe("PATCH /api/questions/:id accepts status: pending", () => {
 
   it("returns 200 when status is pending", async () => {
     const questionRow = makeQuestionRow({ status: "pending" })
-    ;(db.select as Mock)
-      .mockReturnValueOnce(makeChain([{ questionId: "q-1", examUserId: "test-user-id" }]))
-      .mockReturnValueOnce(makeChain([questionRow]))
+    ;(db.select as Mock).mockReturnValueOnce(makeChain([{ question: questionRow }]))
     ;(db.update as Mock).mockReturnValue(makeChain([questionRow]))
 
     const app = buildTestApp()

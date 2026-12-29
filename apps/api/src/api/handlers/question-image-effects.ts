@@ -19,27 +19,22 @@ import { AiClient } from "../services/ai"
 import { DbClient } from "../services/db"
 import { SoalImageModel } from "../services/soal-image-model"
 
-function loadOwnedQuestion(id: string) {
+export function loadOwnedQuestion(id: string) {
   return Effect.gen(function*() {
     const { userId } = yield* CurrentUser
     const db = yield* DbClient
-    const ownerRows = yield* runDb(
+    const [owned] = yield* runDb(
       db
-        .select({ questionId: questions.id, examUserId: exams.userId })
+        .select({ question: questions })
         .from(questions)
         .innerJoin(exams, eq(questions.examId, exams.id))
         .where(and(eq(questions.id, id), eq(exams.userId, userId)))
         .limit(1)
     )
-    if (!ownerRows[0]) {
+    if (!owned) {
       return yield* Effect.fail(new ApiNotFound({ error: "Question not found", code: "NOT_FOUND" }))
     }
-    const existingRows = yield* runDb(db.select().from(questions).where(eq(questions.id, id)).limit(1))
-    const row = existingRows[0]
-    if (!row) {
-      return yield* Effect.fail(new ApiNotFound({ error: "Question not found", code: "NOT_FOUND" }))
-    }
-    return { db, row }
+    return { db, row: owned.question }
   })
 }
 

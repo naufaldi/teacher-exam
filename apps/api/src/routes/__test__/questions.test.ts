@@ -62,13 +62,7 @@ describe("PATCH /api/questions/:id", () => {
 
   it("returns 200 with updated question on success", async () => {
     const questionRow = makeQuestionRow({ status: "accepted", examId: "exam-1" })
-
-    let selectCount = 0
-    ;(db.select as Mock).mockImplementation(() => {
-      selectCount++
-      if (selectCount === 1) return makeChain([{ questionId: "q-1", examUserId: "test-user-id" }]) // ownership
-      return makeChain([questionRow]) // re-fetch after update
-    })
+    ;(db.select as Mock).mockReturnValue(makeChain([{ question: questionRow }]))
 
     const updateChain = makeChain([questionRow])
     ;(db.update as Mock).mockReturnValue(updateChain)
@@ -87,13 +81,7 @@ describe("PATCH /api/questions/:id", () => {
 
   it("bumps parent exam updatedAt when question is patched", async () => {
     const questionRow = makeQuestionRow({ status: "accepted", examId: "exam-1" })
-
-    let selectCount = 0
-    ;(db.select as Mock).mockImplementation(() => {
-      selectCount++
-      if (selectCount === 1) return makeChain([{ questionId: "q-1", examUserId: "test-user-id" }])
-      return makeChain([questionRow])
-    })
+    ;(db.select as Mock).mockReturnValue(makeChain([{ question: questionRow }]))
 
     const capturedUpdates: Array<Record<string, unknown>> = []
     ;(db.update as Mock).mockImplementation(() => {
@@ -124,12 +112,7 @@ describe("PATCH /api/questions/:id on a question that failed to generate", () =>
   })
 
   function captureQuestionUpdates(existing: ReturnType<typeof makeQuestionRow>) {
-    let selectCount = 0
-    ;(db.select as Mock).mockImplementation(() => {
-      selectCount++
-      if (selectCount === 1) return makeChain([{ questionId: "q-1", examUserId: "test-user-id" }])
-      return makeChain([existing])
-    })
+    ;(db.select as Mock).mockReturnValue(makeChain([{ question: existing }]))
     const captured: Array<Record<string, unknown>> = []
     ;(db.update as Mock).mockImplementation(() => {
       const chain = makeChain([existing]) as ReturnType<typeof makeChain> & { set: Mock }

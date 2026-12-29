@@ -17,7 +17,12 @@ import { CurrentUser } from "../middleware/auth"
 import { AiClient } from "../services/ai"
 import { CurriculumService } from "../services/curriculum-service"
 import { DbClient } from "../services/db"
-import { removeQuestionImageEffect, setQuestionImageEffect, uploadQuestionImageEffect } from "./question-image-effects"
+import {
+  loadOwnedQuestion,
+  removeQuestionImageEffect,
+  setQuestionImageEffect,
+  uploadQuestionImageEffect
+} from "./question-image-effects"
 
 const REGENERATE_FAILED_MESSAGE = "Soal pengganti gagal dibuat. Coba lagi sebentar lagi."
 
@@ -25,9 +30,7 @@ export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (
   handlers
     .handle("patchQuestion", ({ path, payload }) =>
       Effect.gen(function*() {
-        const { userId } = yield* CurrentUser
         const { id } = path
-        const db = yield* DbClient
 
         const input = yield* decodeOrFail422(UpdateQuestionInputSchema, payload)
 
@@ -42,32 +45,8 @@ export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (
           )
         }
 
-        const ownerRows = yield* runDb(
-          db
-            .select({ questionId: questions.id, examUserId: exams.userId })
-            .from(questions)
-            .innerJoin(exams, eq(questions.examId, exams.id))
-            .where(and(eq(questions.id, id), eq(exams.userId, userId)))
-            .limit(1)
-        )
-
-        if (!ownerRows[0]) {
-          return yield* Effect.fail(
-            new ApiNotFound({ error: "Question not found", code: "NOT_FOUND" })
-          )
-        }
-
-        const existingRows = yield* runDb(
-          db.select().from(questions).where(eq(questions.id, id)).limit(1)
-        )
-
-        if (!existingRows[0]) {
-          return yield* Effect.fail(
-            new ApiNotFound({ error: "Question not found", code: "NOT_FOUND" })
-          )
-        }
-
-        const updateData = buildQuestionUpdate(existingRows[0], input)
+        const { db, row } = yield* loadOwnedQuestion(id)
+        const updateData = buildQuestionUpdate(row, input)
 
         const updatedRows = yield* runDb(
           db.update(questions).set(updateData).where(eq(questions.id, id)).returning()
@@ -80,7 +59,7 @@ export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (
         }
 
         yield* runDb(
-          db.update(exams).set({ updatedAt: new Date() }).where(eq(exams.id, existingRows[0].examId))
+          db.update(exams).set({ updatedAt: new Date() }).where(eq(exams.id, row.examId))
         )
 
         return rowToQuestion(updated)
