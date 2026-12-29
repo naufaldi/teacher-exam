@@ -15,7 +15,7 @@ import type {
   SubmitSessionInput,
   TeacherSessionSummary
 } from "@teacher-exam/shared"
-import { and, count, countDistinct, eq, inArray, isNull } from "drizzle-orm"
+import { and, count, countDistinct, eq, inArray, isNull, sql } from "drizzle-orm"
 import { Context, Data, Effect, Layer, Match } from "effect"
 import { ExamNotFoundError } from "../../errors"
 import { toExam } from "../../lib/exams-query"
@@ -214,7 +214,7 @@ function toSessionSummary(
 
 function studentState(
   session: SessionRow,
-  student: SessionStudentRow,
+  student: Pick<SessionStudentRow, "joinedAt" | "submittedAt">,
   now: Date
 ): SessionMonitorStudent["state"] {
   if (student.submittedAt !== null) return "submitted"
@@ -503,13 +503,39 @@ export const SessionServiceLive = Layer.effect(
 
     const getSessionMonitor: SessionServiceApi["getSessionMonitor"] = (userId, sessionId) =>
       Effect.gen(function*() {
-        const sessionRow = yield* fetchOwnedSession(userId, sessionId)
+        const [monitor] = yield* runDb(
+          db.select({
+            session: examSessions,
+            className: classes.name,
+            totalQuestions: sql<
+              number
+            >`(select count(*) from ${questions} where ${questions.examId} = ${examSessions.examId})`
+          })
+            .from(examSessions)
+            .innerJoin(exams, eq(exams.id, examSessions.examId))
+            .leftJoin(classes, eq(classes.id, examSessions.classId))
+            .where(and(eq(examSessions.id, sessionId), eq(exams.userId, userId)))
+        )
+        if (!monitor) return yield* Effect.fail(new TeacherSessionNotFoundError({ sessionId }))
+        const sessionRow = monitor.session
         const now = new Date()
-        const [classRows, questionCounts, studentRows, resultRows] = yield* Effect.all([
-          runDb(db.select({ name: classes.name }).from(classes).where(eq(classes.id, sessionRow.classId))),
-          runDb(db.select({ total: count() }).from(questions).where(eq(questions.examId, sessionRow.examId))),
-          runDb(db.select().from(sessionStudents).where(eq(sessionStudents.sessionId, sessionRow.id))),
-          runDb(db.select().from(sessionResults).where(eq(sessionResults.sessionId, sessionRow.id)))
+        const [studentRows, resultRows] = yield* Effect.all([
+          runDb(
+            db.select({
+              id: sessionStudents.id,
+              studentName: sessionStudents.studentName,
+              identifier: sessionStudents.identifier,
+              joinedAt: sessionStudents.joinedAt,
+              submittedAt: sessionStudents.submittedAt,
+              answers: sessionStudents.answers
+            }).from(sessionStudents).where(eq(sessionStudents.sessionId, sessionId))
+          ),
+          runDb(
+            db.select({
+              sessionStudentId: sessionResults.sessionStudentId,
+              score: sessionResults.score
+            }).from(sessionResults).where(eq(sessionResults.sessionId, sessionId))
+          )
         ])
         const scores = new Map(resultRows.map((result) => [result.sessionStudentId, result.score]))
         const students = studentRows
@@ -526,12 +552,12 @@ export const SessionServiceLive = Layer.effect(
           }))
           .sort((a, b) => a.studentName.localeCompare(b.studentName, "id"))
         return {
-          session: toSessionSummary(sessionRow, now, classRows[0]?.name ?? null, {
+          session: toSessionSummary(sessionRow, now, monitor.className, {
             joinedCount: studentRows.length,
             submittedCount: studentRows.filter((student) => student.submittedAt !== null).length,
             gradedCount: scores.size
           }),
-          totalQuestions: questionCounts[0]!.total,
+          totalQuestions: monitor.totalQuestions,
           students
         }
       }).pipe(Effect.provideService(DbClient, db))
