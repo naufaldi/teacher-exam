@@ -135,6 +135,7 @@ export class SessionService extends Context.Tag("SessionService")<
 >() {}
 
 type SessionRow = typeof examSessions.$inferSelect
+type SessionWindow = Pick<SessionRow, "closesAt" | "durationMinutes" | "status">
 type SessionStudentRow = typeof sessionStudents.$inferSelect
 
 const SESSION_CODE_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -179,7 +180,7 @@ function toDate(value: Date | string | number): Date {
   return value instanceof Date ? value : new Date(value)
 }
 
-export function attemptDeadline(session: SessionRow, joinedAt: Date): Date {
+export function attemptDeadline(session: SessionWindow, joinedAt: Date): Date {
   const closesAt = toDate(session.closesAt)
   const minutes = session.durationMinutes
   if (minutes === null || minutes <= 0) return closesAt
@@ -232,7 +233,7 @@ function toTime(value: Date | string | number): number {
   return toDate(value).getTime()
 }
 
-function acceptsWrites(session: SessionRow, student: SessionStudentRow, now: Date): boolean {
+function acceptsWrites(session: SessionWindow, student: Pick<SessionStudentRow, "joinedAt">, now: Date): boolean {
   if (session.status === "closed") return false
   const deadline = attemptDeadline(session, toDate(student.joinedAt))
   return now.getTime() <= deadline.getTime() + SUBMIT_GRACE_MS
@@ -329,7 +330,7 @@ export const SessionServiceLive = Layer.effect(
       code: string,
       token: string
     ): Effect.Effect<
-      SessionStudentRow,
+      Pick<SessionStudentRow, "id">,
       | SessionNotFoundError
       | SessionStudentNotFoundError
       | SessionAlreadySubmittedError
@@ -338,8 +339,29 @@ export const SessionServiceLive = Layer.effect(
       DbClient
     > =>
       Effect.gen(function*() {
-        const sessionRow = yield* fetchSessionByCode(code)
-        const studentRow = yield* fetchStudentByToken(sessionRow.id, token)
+        const [sessionRow] = yield* runDb(
+          db.select({
+            status: examSessions.status,
+            closesAt: examSessions.closesAt,
+            durationMinutes: examSessions.durationMinutes,
+            student: {
+              id: sessionStudents.id,
+              joinedAt: sessionStudents.joinedAt,
+              submittedAt: sessionStudents.submittedAt
+            }
+          })
+            .from(examSessions)
+            .leftJoin(
+              sessionStudents,
+              and(eq(sessionStudents.sessionId, examSessions.id), eq(sessionStudents.token, token))
+            )
+            .where(eq(examSessions.sessionCode, code))
+            .limit(1)
+        )
+        if (!sessionRow) {
+          return yield* Effect.fail(new SessionNotFoundError({ code }))
+        }
+        const studentRow = sessionRow.student
         if (!studentRow) {
           return yield* Effect.fail(new SessionStudentNotFoundError({ token }))
         }
