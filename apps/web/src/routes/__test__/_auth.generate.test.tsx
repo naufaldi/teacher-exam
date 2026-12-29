@@ -282,6 +282,7 @@ describe("First screen choices", () => {
   it("leaves the summary subject empty until a class is chosen", () => {
     renderGeneratePage()
 
+    expect(screen.getByRole("progressbar", { name: "Ringkasan Konfigurasi" })).toBeInTheDocument()
     expect(screen.queryByText("BI")).not.toBeInTheDocument()
   })
 

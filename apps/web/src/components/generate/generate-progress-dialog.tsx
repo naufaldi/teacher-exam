@@ -18,6 +18,8 @@ function useElapsedSeconds(active: boolean) {
   return seconds
 }
 
+const TITLE = "Membuat lembar ujian Anda"
+
 const STEPS = [
   { id: 0, threshold: 0 },
   { id: 1, label: "Menyusun soal pilihan ganda", threshold: 20 },
@@ -109,7 +111,7 @@ export function GenerateProgressDialog({
               </div>
             </div>
             <div className="space-y-1">
-              <DialogTitle className="text-h3">Membuat lembar ujian Anda</DialogTitle>
+              <DialogTitle className="text-h3">{TITLE}</DialogTitle>
               <DialogDescription className="text-body-sm">
                 {isPdfGuru
                   ? "AI sedang menyusun soal berdasarkan materi PDF Anda."
@@ -123,6 +125,7 @@ export function GenerateProgressDialog({
           {/* Progress bar + counter */}
           <div className="space-y-2">
             <Progress
+              aria-label={TITLE}
               value={progress}
               className={["h-2", isOvertime ? "animate-pulse" : ""].join(" ")}
             />
