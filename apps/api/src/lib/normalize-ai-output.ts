@@ -1,3 +1,12 @@
+export function stripCodeFence(raw: string): string {
+  const trimmed = raw.trim()
+  if (trimmed.startsWith("```")) {
+    const inner = trimmed.replace(/^```(?:json|markdown)?\n?/i, "").replace(/```\s*$/, "")
+    return inner.trim()
+  }
+  return trimmed
+}
+
 /**
  * Best-effort fixes for common LLM JSON shape mistakes before Effect Schema decode.
  */
