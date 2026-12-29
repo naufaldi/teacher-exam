@@ -1,6 +1,6 @@
 import { classes, exams, examSessions, questions, sessionResults, sessionStudents } from "@teacher-exam/db"
 import type { ClassAnalyticsResponse, ExamAnalyticsResponse, QuestionAnalytics, ScoreBand } from "@teacher-exam/shared"
-import { eq, inArray } from "drizzle-orm"
+import { count, eq, inArray } from "drizzle-orm"
 import { Context, Data, Effect, Layer } from "effect"
 import { ExamNotFoundError } from "../../errors"
 import { toExam } from "../../lib/exams-query"
@@ -152,17 +152,17 @@ export const AnalyticsServiceLive = Layer.effect(
 
         let joinedCount = 0
         if (sessionIds.length > 0) {
-          const studentRows = yield* runDb(
-            db.select().from(sessionStudents).where(inArray(sessionStudents.sessionId, sessionIds))
+          const [students] = yield* runDb(
+            db.select({ total: count() }).from(sessionStudents).where(inArray(sessionStudents.sessionId, sessionIds))
           )
-          joinedCount = studentRows.length
+          joinedCount = students?.total ?? 0
         }
         const completionRate = joinedCount > 0 ? clampRate(Math.round((participantCount / joinedCount) * 100)) : 0
 
-        const questionRows = yield* runDb(
-          db.select().from(questions).where(eq(questions.examId, examId))
+        const [questionCount] = yield* runDb(
+          db.select({ total: count() }).from(questions).where(eq(questions.examId, examId))
         )
-        const perQuestion = aggregatePerQuestion(resultRows, questionRows.length)
+        const perQuestion = aggregatePerQuestion(resultRows, questionCount?.total ?? 0)
 
         return {
           examId: examRow.id as ExamAnalyticsResponse["examId"],
