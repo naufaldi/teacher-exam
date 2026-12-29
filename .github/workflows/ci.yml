@@ -44,11 +44,8 @@ jobs:
         timeout-minutes: 2
         run: bash scripts/smoke-sqlite.sh
 
-      - name: Lint
+      - name: Lint (ESLint and Effect)
         run: pnpm lint
-
-      - name: Effect style check
-        run: pnpm effect:check
 
       - name: Type check
         run: pnpm type-check

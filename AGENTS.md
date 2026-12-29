@@ -318,13 +318,13 @@ Production and CI pin **`effect@3.22.6`** (see root `package.json` `pnpm.overrid
 Before push or PR:
 
 ```bash
-pnpm lint && pnpm effect:check && pnpm type-check && pnpm test
+pnpm lint && pnpm type-check && pnpm exec turbo run test
 ```
 
 | Command | Purpose |
 |---------|---------|
-| `pnpm lint` | `@effect/eslint-plugin` dprint + import rules |
-| `pnpm effect:check` | AGENTS-only rules (flow, Match, client bundle guards) |
+| `pnpm lint` | CI gate: uncached ESLint (zero warnings, dprint, imports, React Hooks) then full `pnpm effect:check` |
+| `pnpm effect:check` | Run just the project rules (flow, Match, client bundle guards) |
 | `pnpm type-check` | Turbo type-check all packages |
 | `pnpm test` | Vitest across packages |
 
@@ -385,4 +385,4 @@ console.log('migrate ok');
 
 ### Verify / CI commands
 
-See the **Commands** and **Lint and CI workflow** sections above: `pnpm lint`, `pnpm effect:check`, `pnpm type-check`, `pnpm test` (use `pnpm exec turbo run test` if `pnpm test` has no script at root).
+See the **Commands** and **Lint and CI workflow** sections above: `pnpm lint`, `pnpm type-check`, `pnpm exec turbo run test`.

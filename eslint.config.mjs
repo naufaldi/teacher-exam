@@ -4,6 +4,7 @@ import { FlatCompat } from "@eslint/eslintrc"
 import js from "@eslint/js"
 import tsParser from "@typescript-eslint/parser"
 import _import from "eslint-plugin-import"
+import reactHooks from "eslint-plugin-react-hooks"
 import simpleImportSort from "eslint-plugin-simple-import-sort"
 import sortDestructureKeys from "eslint-plugin-sort-destructure-keys"
 import path from "node:path"
@@ -22,12 +23,16 @@ export default [
     ignores: [
       "**/dist/**",
       "**/build/**",
+      "dist-worker/**",
+      "**/.wrangler/**",
+      "**/.tanstack/**",
+      "coverage/**",
+      "{apps,packages}/*/coverage/**",
+      ".worktrees/**",
       "**/node_modules/**",
-      "**/routeTree.gen.ts",
+      "apps/web/src/routeTree.gen.ts",
       "**/.test-proof/**",
-      "**/*.md",
-      "**/.pnpmfile.cjs",
-      "**/curriculum/corpus-data.ts"
+      "apps/api/src/curriculum/corpus-data.ts"
     ]
   },
   ...compat.extends(
@@ -45,7 +50,7 @@ export default [
 
     languageOptions: {
       parser: tsParser,
-      ecmaVersion: 2018,
+      ecmaVersion: 2022,
       sourceType: "module"
     },
 
@@ -136,6 +141,29 @@ export default [
           }
         }
       ]
+    }
+  },
+  {
+    files: [".pnpmfile.cjs"],
+    languageOptions: {
+      sourceType: "commonjs",
+      globals: { module: "readonly" }
+    }
+  },
+  {
+    files: ["{apps/web,packages/ui}/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+    plugins: { "react-hooks": reactHooks },
+    rules: {
+      "react-hooks/rules-of-hooks": "error",
+      "react-hooks/exhaustive-deps": "error"
+    }
+  },
+  {
+    files: ["{apps,packages}/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [{ group: ["effect/*"], caseSensitive: true, message: "Use named imports from the effect root." }]
+      }]
     }
   },
   {

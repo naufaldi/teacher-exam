@@ -92,10 +92,25 @@ pnpm dev                      # web :5173  ·  api :3000
 |-------------------|--------------------|
 | Dev all           | `pnpm dev`         |
 | Build all         | `pnpm build`       |
+| Lint (same as CI) | `pnpm lint`        |
 | Type-check        | `pnpm type-check`  |
 | Test (Vitest)     | `pnpm test`        |
 | New migration     | `pnpm db:generate` |
 | Run migration     | `pnpm db:migrate`  |
+
+From the repository root, run `pnpm install --frozen-lockfile` and then `pnpm lint`.
+CI uses the same command. It runs ESLint without a cache or fixes, fails on any warning
+or error, then runs the full `pnpm effect:check` (not just changed files).
+Use `pnpm lint:fix` only when you want ESLint to edit files.
+
+- ESLint checks JS and TypeScript across apps, packages, tests, scripts and config.
+  The web app and UI package also enforce Hook call order and dependency lists.
+  Apps and packages must import from `effect`, not its subpaths.
+- ESLint skips dependencies, build and coverage output, local worktrees, test proof,
+  Wrangler and TanStack state, the generated route tree and the embedded curriculum
+  data. See [eslint.config.mjs](eslint.config.mjs) for the exact paths.
+- The [Effect checker](scripts/check-effect-style.mjs) inspects API and shared `src`
+  plus web `src/{lib,routes,components}` for project-specific Effect and client rules.
 
 After pulling changes that add a new mapel (subject enum), run `pnpm db:migrate` before testing generate for that subject.
 
