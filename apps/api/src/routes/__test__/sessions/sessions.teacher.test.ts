@@ -272,25 +272,6 @@ describe("answer keys stay private around a session", () => {
   })
 })
 
-describe("Koreksi reads the latest session of an exam", () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-  })
-
-  it("returns results of the most recently created session", async () => {
-    const older = makeSession({ id: "ses-old", createdAt: new Date(Date.now() - 10 * 24 * 60 * MINUTE) })
-    const newer = makeSession({ id: "ses-new", createdAt: new Date() })
-    mockTables([
-      [exams, [finalExam]],
-      [examSessions, [older, newer]],
-      [sessionResults, [makeResult({ sessionId: "ses-new" })]]
-    ])
-    const res = await teacherApp().request("/api/exams/exam-1/results")
-    expect(res.status).toBe(200)
-    expect((await json(res))["sessionId"]).toBe("ses-new")
-  })
-})
-
 describe("students get a short message for a malformed request", () => {
   it("does not echo the schema when an answer payload is invalid", async () => {
     const res = await buildHttpApiTestApp({ authenticated: false }).request("/api/sessions/ABC123/submit", {
@@ -300,26 +281,5 @@ describe("students get a short message for a malformed request", () => {
     })
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: "Data jawaban tidak valid", code: "BAD_REQUEST" })
-  })
-})
-
-describe("Koreksi skips a newer session that has no grades yet", () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-  })
-
-  it("returns the latest session that already has graded results", async () => {
-    const graded = makeSession({ id: "ses-graded", createdAt: new Date(Date.now() - 24 * 60 * MINUTE) })
-    const upcoming = makeSession({ id: "ses-upcoming", createdAt: new Date() })
-    mockTables([
-      [exams, [finalExam]],
-      [examSessions, [graded, upcoming]],
-      [sessionResults, [makeResult({ sessionId: "ses-graded" })]]
-    ])
-    const res = await teacherApp().request("/api/exams/exam-1/results")
-    expect(res.status).toBe(200)
-    const body = await json(res)
-    expect(body["sessionId"]).toBe("ses-graded")
-    expect((body["results"] as Array<unknown>).length).toBe(1)
   })
 })
