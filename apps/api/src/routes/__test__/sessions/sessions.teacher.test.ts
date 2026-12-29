@@ -1,7 +1,13 @@
 import { classes, db, exams, examSessions, questions, sessionResults, sessionStudents } from "@teacher-exam/db"
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest"
+import { makeSqliteD1Fixture } from "../../../__test__/sqlite-d1-fixture"
 import { makeChain, makeExamRow, makeQuestionRow, selectByTable } from "../helpers.js"
 import { buildHttpApiTestApp } from "../http-api-setup.js"
+
+vi.mock("@teacher-exam/db", async () => {
+  const { createMockDbModule } = await import("../../../__test__/mock-db")
+  return { ...await import("@teacher-exam/db/schema"), db: createMockDbModule().db }
+})
 
 const MINUTE = 60_000
 
@@ -163,10 +169,7 @@ describe("teacher monitors a live session", () => {
 
   it("lists students with progress and never exposes their tokens", async () => {
     mockTables([
-      [examSessions, [makeSession()]],
-      [exams, [finalExam]],
-      [classes, [ownClass]],
-      [questions, [{ total: 2 }]],
+      [examSessions, [{ session: makeSession(), className: ownClass.name, totalQuestions: 2 }]],
       [sessionStudents, [
         makeStudent({ answers: { "q-1": { _tag: "mcq_single", answer: "a" } } }),
         makeStudent({ id: "ss-2", studentName: "Siti", token: "tok-secret-siti", submittedAt: new Date() }),
@@ -194,9 +197,19 @@ describe("teacher monitors a live session", () => {
     ])
   })
 
-  it("refuses another teacher", async () => {
-    mockTables([[examSessions, [makeSession()]], [exams, [makeExamRow({ status: "final", userId: "other-teacher" })]]])
-    const res = await teacherApp().request("/api/sessions/ses-1/monitor")
+  it("refuses another teacher", async ({ onTestFinished }) => {
+    const { close, layer, store } = makeSqliteD1Fixture()
+    onTestFinished(close)
+    store.exec(`
+      INSERT INTO classes (id, user_id, name) VALUES ('c', 'other', '5A');
+      INSERT INTO exams (id, user_id, title, grade, difficulty)
+        VALUES ('e', 'teacher', 'Ujian', 5, 'sedang');
+      INSERT INTO exam_sessions (id, exam_id, class_id, session_code, opens_at, closes_at)
+        VALUES ('ses-1', 'e', 'c', 'ABC123', 1000, 5000);
+    `)
+    const app = buildHttpApiTestApp({ userId: "other", dbLayer: layer })
+    onTestFinished(() => app.dispose())
+    const res = await app.request("/api/sessions/ses-1/monitor")
     expect(res.status).toBe(404)
   })
 })
