@@ -21,6 +21,7 @@ import { runGenerateObject, runGenerateText, runStreamText } from "../lib/effect
 import { CURRICULUM_VALIDATION_OBJECT_NAME, GENERATED_QUESTIONS_OBJECT_NAME } from "../lib/effect-ai/schema-bridge"
 import { CurriculumValidationBatchSchema } from "../lib/effect-ai/schemas/curriculum-validation"
 import { GeneratedQuestionsBatchSchema } from "../lib/effect-ai/schemas/generated-questions"
+import { stripCodeFence } from "../lib/normalize-ai-output"
 import { parseGeneratedQuestionsStrict } from "../lib/parse-generated-questions"
 import { assertAiProviderReady, readAiProvider } from "../lib/production-ai-config"
 
@@ -92,15 +93,6 @@ function errorContext(config: AiServiceConfig): {
     ...(config.provider !== undefined ? { provider: config.provider } : {}),
     ...(config.baseURL !== undefined ? { baseURL: config.baseURL } : {})
   }
-}
-
-function stripCodeFence(raw: string): string {
-  const trimmed = raw.trim()
-  if (trimmed.startsWith("```")) {
-    const inner = trimmed.replace(/^```(?:json|markdown)?\n?/i, "").replace(/```\s*$/, "")
-    return inner.trim()
-  }
-  return trimmed
 }
 
 function parseCurriculumValidation(
