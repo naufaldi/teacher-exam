@@ -45,6 +45,7 @@ import { PdfLibraryPicker } from "../components/generate/pdf-library-picker.js"
 import { type PdfPageGap, PdfPageGapNotice } from "../components/generate/pdf-page-gap.js"
 import { SectionHeader } from "../components/generate/section-header.js"
 import { TopicMultiSelect } from "../components/generate/topic-multi-select.js"
+import { RateLimitedClientError } from "../lib/api-errors.js"
 import { api, ApiError, RateLimitedError, unwrapApiEither } from "../lib/api.js"
 import { fetchBabTopicLabels } from "../lib/curriculum-bab-topics.js"
 import {
@@ -308,7 +309,7 @@ function GeneratePage() {
         } else if (attempt === 0) {
           setLibraryItems([])
           return
-        } else if (result.left._tag === "RateLimitedClientError") {
+        } else if (result.left instanceof RateLimitedClientError) {
           delay = Math.max(delay, result.left.retryAfterSec * 1000)
         }
         attempt++
