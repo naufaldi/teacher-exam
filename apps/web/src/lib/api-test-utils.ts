@@ -11,6 +11,14 @@ export function apiOk<T>(value: T): Promise<Either.Either<T, never>> {
   return Promise.resolve(Either.right(value))
 }
 
+export function pendingApiOk<T>(value: T) {
+  let resolve!: () => void
+  const promise = new Promise<Either.Either<T, never>>((done) => {
+    resolve = () => done(Either.right(value))
+  })
+  return { promise, resolve }
+}
+
 export function mockApiResolvedValueOnce(mock: ApiMock, value: unknown) {
   mock.mockResolvedValueOnce?.(Either.right(value))
 }
