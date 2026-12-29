@@ -15,7 +15,7 @@ import type {
   SubmitSessionInput,
   TeacherSessionSummary
 } from "@teacher-exam/shared"
-import { and, eq, inArray, isNull } from "drizzle-orm"
+import { and, count, eq, inArray, isNull } from "drizzle-orm"
 import { Context, Data, Effect, Layer, Match } from "effect"
 import { ExamNotFoundError } from "../../errors"
 import { toExam } from "../../lib/exams-query"
@@ -197,6 +197,23 @@ export function effectiveSessionStatus(session: SessionRow, now: Date): SessionS
   return "scheduled"
 }
 
+function toSessionSummary(
+  row: SessionRow,
+  now: Date,
+  className: string | null,
+  students: ReadonlyArray<SessionStudentRow>,
+  gradedCount: number
+): TeacherSessionSummary {
+  return {
+    ...toExamSession(row),
+    effectiveStatus: effectiveSessionStatus(row, now),
+    className,
+    joinedCount: students.length,
+    submittedCount: students.filter((student) => student.submittedAt !== null).length,
+    gradedCount
+  }
+}
+
 function studentState(
   session: SessionRow,
   student: SessionStudentRow,
@@ -356,14 +373,7 @@ export const SessionServiceLive = Layer.effect(
             const graded = new Set(
               resultRows.filter((result) => result.sessionId === row.id).map((result) => result.sessionStudentId)
             )
-            return {
-              ...toExamSession(row),
-              effectiveStatus: effectiveSessionStatus(row, now),
-              className: classNames.get(row.classId) ?? null,
-              joinedCount: students.length,
-              submittedCount: students.filter((student) => student.submittedAt !== null).length,
-              gradedCount: graded.size
-            }
+            return toSessionSummary(row, now, classNames.get(row.classId) ?? null, students, graded.size)
           })
       })
 
@@ -460,9 +470,9 @@ export const SessionServiceLive = Layer.effect(
       Effect.gen(function*() {
         const sessionRow = yield* fetchOwnedSession(userId, sessionId)
         const now = new Date()
-        const [summaries, questionRows, studentRows, resultRows] = yield* Effect.all([
-          summarize([sessionRow], now),
-          runDb(db.select().from(questions).where(eq(questions.examId, sessionRow.examId))),
+        const [classRows, questionCounts, studentRows, resultRows] = yield* Effect.all([
+          runDb(db.select({ name: classes.name }).from(classes).where(eq(classes.id, sessionRow.classId))),
+          runDb(db.select({ total: count() }).from(questions).where(eq(questions.examId, sessionRow.examId))),
           runDb(db.select().from(sessionStudents).where(eq(sessionStudents.sessionId, sessionRow.id))),
           runDb(db.select().from(sessionResults).where(eq(sessionResults.sessionId, sessionRow.id)))
         ])
@@ -481,8 +491,8 @@ export const SessionServiceLive = Layer.effect(
           }))
           .sort((a, b) => a.studentName.localeCompare(b.studentName, "id"))
         return {
-          session: summaries[0]!,
-          totalQuestions: questionRows.length,
+          session: toSessionSummary(sessionRow, now, classRows[0]?.name ?? null, studentRows, scores.size),
+          totalQuestions: questionCounts[0]!.total,
           students
         }
       }).pipe(Effect.provideService(DbClient, db))

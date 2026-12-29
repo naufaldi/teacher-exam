@@ -169,7 +169,7 @@ describe("teacher monitors a live session", () => {
       [examSessions, [makeSession()]],
       [exams, [finalExam]],
       [classes, [ownClass]],
-      [questions, [makeQuestionRow({ id: "q-1" }), makeQuestionRow({ id: "q-2", number: 2 })]],
+      [questions, [{ total: 2 }]],
       [sessionStudents, [
         makeStudent({ answers: { "q-1": { _tag: "mcq_single", answer: "a" } } }),
         makeStudent({ id: "ss-2", studentName: "Siti", token: "tok-secret-siti", submittedAt: new Date() }),
