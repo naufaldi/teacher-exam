@@ -3,7 +3,7 @@ import { SqlClient } from "@effect/sql/SqlClient"
 import { exams, questions, user } from "@teacher-exam/db"
 import { formatExamTitle, resolveExamSubjectLabel, UpdateExamInputSchema } from "@teacher-exam/shared"
 import type { ExamShareResponse, ExamWithQuestions } from "@teacher-exam/shared"
-import { and, desc, eq, inArray, sql } from "drizzle-orm"
+import { and, desc, eq, getTableColumns, sql } from "drizzle-orm"
 import { Effect } from "effect"
 import { buildExamUpdateData, mapDuplicatedQuestionRows } from "../../lib/exams-mutations"
 import { examHasActiveSession, fetchExamWithQuestions, toExam } from "../../lib/exams-query"
@@ -51,27 +51,18 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
       Effect.gen(function*() {
         const { userId } = yield* CurrentUser
         const db = yield* DbClient
+        const accepted = and(eq(questions.examId, exams.id), eq(questions.status, "accepted"))
         const rows = yield* runDb(
-          db.select().from(exams).where(eq(exams.userId, userId)).orderBy(desc(exams.createdAt))
+          db
+            .select({
+              ...getTableColumns(exams),
+              questionCount: sql<number>`(select count(*) from ${questions} where ${accepted})`
+            })
+            .from(exams)
+            .where(eq(exams.userId, userId))
+            .orderBy(desc(exams.createdAt))
         )
-        const examIds = rows.map((row) => row.id)
-        const countRows = examIds.length === 0
-          ? []
-          : yield* runDb(
-            db
-              .select({
-                examId: questions.examId,
-                questionCount: sql<number>`count(*)`
-              })
-              .from(questions)
-              .where(and(inArray(questions.examId, examIds), eq(questions.status, "accepted")))
-              .groupBy(questions.examId)
-          )
-        const counts = new Map(countRows.map((row) => [row.examId, row.questionCount]))
-        return rows.map((r) => ({
-          ...toExam(r),
-          questionCount: counts.get(r.id) ?? 0
-        }))
+        return rows.map((row) => ({ ...toExam(row), questionCount: row.questionCount }))
       }))
     .handle("getExam", ({ path, urlParams }) =>
       Effect.gen(function*() {
