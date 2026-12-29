@@ -489,7 +489,18 @@ export const AdminServiceLive = Layer.effect(
       provide(Effect.gen(function*() {
         const offset = query.offset ?? 0
         const fetched = yield* runDb(
-          db.select({ upload: pdfUploads, ownerEmail: user.email })
+          db.select({
+            upload: {
+              id: pdfUploads.id,
+              fileName: pdfUploads.fileName,
+              fileSize: pdfUploads.fileSize,
+              status: pdfUploads.status,
+              pageCount: pdfUploads.pageCount,
+              uploadedAt: pdfUploads.uploadedAt,
+              deletedAt: pdfUploads.deletedAt
+            },
+            ownerEmail: user.email
+          })
             .from(pdfUploads)
             .innerJoin(user, eq(pdfUploads.userId, user.id))
             .where(search(query.q, pdfUploads.fileName, user.email))

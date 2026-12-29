@@ -67,6 +67,7 @@ function query<T>(file: string, sql: string): Array<T> {
 }
 
 async function loadAdmin(file: string, queries: Array<ReadonlyArray<unknown>> = []) {
+  const statements: Array<string> = []
   vi.resetModules()
   vi.doMock("@teacher-exam/db", async () => await import("@teacher-exam/db/schema"))
   const [admin, { DbClient }, SqliteDrizzle, { SqliteClient }, schema] = await Promise.all([
@@ -82,7 +83,12 @@ async function loadAdmin(file: string, queries: Array<ReadonlyArray<unknown>> = 
       SqliteDrizzle.makeWithConfig(
         {
           schema: schema as Record<string, unknown>,
-          logger: { logQuery: (_query: string, params: ReadonlyArray<unknown>) => queries.push(params) }
+          logger: {
+            logQuery: (query: string, params: ReadonlyArray<unknown>) => {
+              statements.push(query)
+              queries.push(params)
+            }
+          }
         } as Parameters<typeof SqliteDrizzle.makeWithConfig>[0]
       ),
       (db) => db as never
@@ -98,7 +104,7 @@ async function loadAdmin(file: string, queries: Array<ReadonlyArray<unknown>> = 
         }).pipe(Effect.provide(layer))
       )
     )
-  return { run }
+  return { run, dbLayer, statements }
 }
 
 const superAdmins = (file: string) => query<{ id: string }>(file, "SELECT id FROM user WHERE role = 'super_admin'")
@@ -114,6 +120,33 @@ describe("super admin management against SQLite", () => {
     const loaded = await loadAdmin(file)
     return { file, ...loaded }
   }
+
+  it("reads teacher and admin PDF metadata without returning extracted text from SQLite", async () => {
+    const { dbLayer, file, run, statements } = await withAdmin()
+    const { getPdfUploadDetail, listPdfUploads } = await import("../../../lib/pdf-upload-service")
+    const sqlite = new Database(file)
+    try {
+      sqlite.exec(`
+        INSERT INTO pdf_uploads (id, user_id, file_name, file_size, storage_key, status, extracted_text, page_count)
+        VALUES ('doc', 'guru-1', 'materi.pdf', 10, 'key', 'ready', 'private content', 2);
+        INSERT INTO document_chunks (id, doc_id, source, content, metadata)
+        VALUES ('chunk', 'doc', 'teacher_pdf', 'private content', '{"page":1}');
+      `)
+      const list = await Effect.runPromise(listPdfUploads("guru-1").pipe(Effect.provide(dbLayer)))
+      expect(list.items).toMatchObject([{ id: "doc", filename: "materi.pdf", fileSize: 10 }])
+      const detail = await Effect.runPromise(getPdfUploadDetail("guru-1", "doc").pipe(Effect.provide(dbLayer)))
+      expect(detail).toMatchObject({ id: "doc", pageCount: 2, pagesWithoutText: [2] })
+      const admin = Either.getOrThrow(await run((svc) => svc.listMaterials({ q: "materi" })))
+      expect(admin.items).toMatchObject([{ id: "doc", ownerEmail: "guru1@synthetic.test", deleted: false }])
+      const reads = statements.filter((sql) => sql.includes("pdf_uploads"))
+      expect(reads).toHaveLength(3)
+      for (const sql of reads) {
+        expect(sqlite.prepare(sql).columns().map((column) => column.column)).not.toContain("extracted_text")
+      }
+    } finally {
+      sqlite.close()
+    }
+  })
 
   it("lets only the super admin through", async () => {
     const { run } = await withAdmin()
