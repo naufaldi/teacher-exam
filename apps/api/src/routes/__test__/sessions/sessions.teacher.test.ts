@@ -273,8 +273,7 @@ describe("answer keys stay private around a session", () => {
 
   it("keeps questions out of the public session page before it opens", async () => {
     mockTables([
-      [examSessions, [makeSession({ opensAt: new Date(Date.now() + 30 * MINUTE) })]],
-      [exams, [finalExam]],
+      [examSessions, [{ ...makeSession({ opensAt: new Date(Date.now() + 30 * MINUTE) }), exam: finalExam }]],
       [questions, [makeQuestionRow({ text: "Soal rahasia" })]]
     ])
     const res = await buildHttpApiTestApp({ authenticated: false }).request("/api/sessions/ABC123")

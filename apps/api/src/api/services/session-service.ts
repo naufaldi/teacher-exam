@@ -1,5 +1,5 @@
 import { classes, exams, examSessions, questions, sessionResults, sessionStudents } from "@teacher-exam/db"
-import { resolveExamSubjectLabel } from "@teacher-exam/shared"
+import { ExamIdSchema, resolveExamSubjectLabel, UserIdSchema } from "@teacher-exam/shared"
 import type {
   CreateSessionInput,
   ExamSession,
@@ -16,9 +16,8 @@ import type {
   TeacherSessionSummary
 } from "@teacher-exam/shared"
 import { and, count, countDistinct, eq, inArray, isNull, sql } from "drizzle-orm"
-import { Context, Data, Effect, Layer, Match } from "effect"
+import { Context, Data, Effect, Layer, Match, Schema } from "effect"
 import { ExamNotFoundError } from "../../errors"
-import { toExam } from "../../lib/exams-query"
 import { rowToQuestion } from "../../lib/question-mapper"
 import type { ApiDatabaseError } from "../errors/http"
 import { runDb } from "../lib/db-effect"
@@ -580,29 +579,41 @@ export const SessionServiceLive = Layer.effect(
       code: string
     ): Effect.Effect<SessionDetailResponse | null, ApiDatabaseError> =>
       Effect.gen(function*() {
-        const sessionRows = yield* runDb(
-          db.select().from(examSessions).where(eq(examSessions.sessionCode, code)).limit(1)
+        const [sessionRow] = yield* runDb(
+          db.select({
+            sessionCode: examSessions.sessionCode,
+            durationMinutes: examSessions.durationMinutes,
+            opensAt: examSessions.opensAt,
+            closesAt: examSessions.closesAt,
+            status: examSessions.status,
+            exam: {
+              id: exams.id,
+              userId: exams.userId,
+              title: exams.title,
+              subject: exams.subject,
+              subjectLabel: exams.subjectLabel,
+              grade: exams.grade
+            }
+          }).from(examSessions)
+            .innerJoin(exams, eq(exams.id, examSessions.examId))
+            .where(eq(examSessions.sessionCode, code))
+            .limit(1)
         )
-        const sessionRow = sessionRows[0]
         if (!sessionRow) return null
 
-        const examRows = yield* runDb(
-          db.select().from(exams).where(eq(exams.id, sessionRow.examId)).limit(1)
-        )
-        const examRow = examRows[0]
-        if (!examRow) return null
-
+        const { exam } = sessionRow
         const isOpen = Date.now() >= toTime(sessionRow.opensAt)
         const questionRows = isOpen
           ? yield* runDb(
             db
               .select()
               .from(questions)
-              .where(eq(questions.examId, sessionRow.examId))
+              .where(eq(questions.examId, exam.id))
           )
           : []
 
-        const exam = toExam(examRow)
+        Schema.decodeSync(ExamIdSchema)(exam.id)
+        Schema.decodeSync(UserIdSchema)(exam.userId)
         return {
           sessionCode: sessionRow.sessionCode,
           title: exam.title,
