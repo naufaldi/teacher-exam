@@ -264,6 +264,13 @@ it.each(["queued", "running"])("extracts a %s PDF once, including recovery after
   expect(store.prepare("SELECT status FROM ingest_jobs").get()).toEqual({ status: "completed" })
   expect(store.prepare("SELECT status FROM pdf_uploads").get()).toEqual({ status: "ready" })
   expect(store.prepare("SELECT * FROM document_chunks").all()).toHaveLength(17)
+  const pages = store.prepare(`SELECT json_extract(metadata, '$.page') AS page, content, embedding IS NULL AS omitted
+    FROM document_chunks WHERE doc_id = 'pdf' AND source = 'teacher_pdf' ORDER BY page`).all()
+  expect(pages).toEqual(Array.from({ length: 17 }, (_, index) => ({
+    page: index + 1,
+    content: `Materi untuk halaman buku pelajaran nomor ${index + 1}`,
+    omitted: 1
+  })))
   expect(Math.max(...binds)).toBeLessThanOrEqual(100)
 })
 

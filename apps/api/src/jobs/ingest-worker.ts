@@ -12,7 +12,6 @@ import { DEFAULT_STALE_RUNNING_JOB_MS } from "../lib/generation-job-service"
 import { PDF_PAGE_CAP_MESSAGE, SCANNED_PDF_MESSAGE } from "../lib/pdf-limits"
 import { extractPdfText } from "../lib/pdf-text-extract"
 import { chunkPdfPages } from "../lib/retrieval/chunk-text"
-import { embedText } from "../lib/retrieval/embed"
 
 export class IngestJobError extends Data.TaggedError("IngestJobError")<{
   message: string
@@ -100,8 +99,7 @@ export function runIngestJob(
             docId: pdfUploadId,
             source: "teacher_pdf" as const,
             content: chunk.content,
-            metadata: chunk.metadata,
-            embedding: [...embedText(chunk.content)]
+            metadata: chunk.metadata
           })))
         ),
         db.update(pdfUploads).set({
