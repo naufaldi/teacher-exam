@@ -41,9 +41,10 @@ function makeStudent(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function mockTables(session: unknown, students: ReadonlyArray<unknown> = []) {
+function mockTables(session: ReturnType<typeof makeSession>, students: ReadonlyArray<unknown> = []) {
+  const row = { ...session, student: students[0] ?? null }
   ;(db.select as Mock).mockImplementation(
-    selectByTable(new Map<unknown, ReadonlyArray<unknown>>([[examSessions, [session]], [sessionStudents, students]]))
+    selectByTable(new Map<unknown, ReadonlyArray<unknown>>([[examSessions, [row]], [sessionStudents, students]]))
   )
 }
 

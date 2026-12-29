@@ -276,12 +276,7 @@ describe("POST /api/sessions/:code/submit (public)", () => {
   it("stores answers for every supported question type and marks the student submitted", async () => {
     const session = makeSessionRow()
     const student = makeSessionStudentRow({ submittedAt: null, answers: null })
-    let selectCount = 0
-    ;(db.select as Mock).mockImplementation(() => {
-      selectCount++
-      if (selectCount === 1) return makeChain([session])
-      return makeChain([student])
-    })
+    ;(db.select as Mock).mockReturnValue(makeChain([{ ...session, student }]))
     const update = makeChain([{ id: "ss-1" }])
     ;(db.update as Mock).mockReturnValue(update)
     const answers = {
@@ -304,12 +299,7 @@ describe("POST /api/sessions/:code/submit (public)", () => {
   it("accepts a partially answered true_false answer with null for unanswered statements", async () => {
     const session = makeSessionRow()
     const student = makeSessionStudentRow({ submittedAt: null, answers: null })
-    let selectCount = 0
-    ;(db.select as Mock).mockImplementation(() => {
-      selectCount++
-      if (selectCount === 1) return makeChain([session])
-      return makeChain([student])
-    })
+    ;(db.select as Mock).mockReturnValue(makeChain([{ ...session, student }]))
     const update = makeChain([{ id: "ss-1" }])
     ;(db.update as Mock).mockReturnValue(update)
     const answers = {
@@ -342,12 +332,7 @@ describe("POST /api/sessions/:code/submit (public)", () => {
   it("rejects duplicate submit (already submitted)", async () => {
     const session = makeSessionRow()
     const student = makeSessionStudentRow({ submittedAt: new Date(NOW) })
-    let selectCount = 0
-    ;(db.select as Mock).mockImplementation(() => {
-      selectCount++
-      if (selectCount === 1) return makeChain([session])
-      return makeChain([student])
-    })
+    ;(db.select as Mock).mockReturnValue(makeChain([{ ...session, student }]))
 
     const app = publicApp()
     const res = await app.request("/api/sessions/ABC123/submit", {
