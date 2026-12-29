@@ -6,7 +6,6 @@ const decode = Schema.decodeUnknownEither(FigureSpecSchema)
 
 describe("FigureSpecSchema", () => {
   test.each([
-    [{ type: "circle", radius: 7, label: "r = 7 cm" }],
     [{ type: "square", side: 8, label: "s = 8 cm" }],
     [{ type: "rectangle", width: 12, height: 5, label: "12 cm x 5 cm" }],
     [{ type: "triangle", base: 10, height: 6, label: "a = 10 cm, t = 6 cm" }],

@@ -54,6 +54,8 @@ describe("GET /api/templates", () => {
     expect(res.status).toBe(200)
     const body = (await res.json()) as Array<Record<string, unknown>>
     expect(body[0]?.["name"]).toBe("Latihan IPAS")
+    expect(body.every((t) => t["userId"] === "test-user-id")).toBe(true)
+    expect(body).toHaveLength(1)
   })
 
   it("returns empty list when user has no templates", async () => {
@@ -213,25 +215,6 @@ describe("POST /api/templates/:id/apply", () => {
     const app = buildTestApp()
     await app.request("/api/templates/tpl-1/apply", { method: "POST" })
     expect(db.update).toHaveBeenCalled()
-  })
-})
-
-describe("template isolation", () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-  })
-
-  it("lists only the current user's templates (DB filters by userId)", async () => {
-    const ownRow = makeTemplateRow({ id: "tpl-own" }) // The service queries with WHERE userId = current user; the mock simulates
-     // the DB returning only that user's rows.
-    ;(db.select as Mock).mockReturnValue(makeChain([ownRow]))
-
-    const app = buildTestApp()
-    const res = await app.request("/api/templates")
-    expect(res.status).toBe(200)
-    const body = (await res.json()) as Array<Record<string, unknown>>
-    expect(body.every((t) => t["userId"] === "test-user-id")).toBe(true)
-    expect(body).toHaveLength(1)
   })
 })
 

@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { logError } from "../../lib/server-log"
 import { createBridgeServer } from "../bridge/create-bridge-server"
 
 function getPort(): number {
@@ -54,9 +53,5 @@ describe("bridge structured logging", () => {
     expect(typeof extra["url"]).toBe("string")
 
     await bridge.dispose()
-  })
-
-  it("logError is available for the boundary use case (smoke)", () => {
-    expect(typeof logError).toBe("function")
   })
 })

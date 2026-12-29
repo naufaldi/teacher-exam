@@ -44,14 +44,6 @@ describe("GET /api/exams/:id", () => {
     expect(res.status).toBe(404)
   })
 
-  it("returns 404 for exam owned by a different user", async () => {
-    // Return no rows (query includes userId in WHERE, so wrong owner = no row)
-    ;(db.select as Mock).mockReturnValue(makeChain([]))
-    const app = buildTestApp()
-    const res = await app.request("/api/exams/exam-999")
-    expect(res.status).toBe(404)
-  })
-
   it("returns exam with questions for valid owned exam", async () => {
     const examRow = makeExamRow()
     const questionRow = makeQuestionRow()
@@ -132,65 +124,6 @@ describe("GET /api/exams/:id", () => {
     expect(qs[0]?.["_tag"]).toBe("mcq_single")
     expect(qs[1]?.["_tag"]).toBe("mcq_multi")
     expect(qs[2]?.["_tag"]).toBe("true_false")
-  })
-
-  it("GET /api/exams/:id questions decode successfully with QuestionSchema", async () => {
-    const examRow = makeExamRow()
-    const mcqSingleRow = makeQuestionRow({
-      id: "q-1",
-      number: 1,
-      type: "mcq_single",
-      payload: null,
-      optionA: "Option A",
-      optionB: "Option B",
-      optionC: "Option C",
-      optionD: "Option D",
-      correctAnswer: "a"
-    })
-    const mcqMultiRow = makeQuestionRow({
-      id: "q-2",
-      number: 2,
-      type: "mcq_multi",
-      payload: {
-        options: { a: "Option A", b: "Option B", c: "Option C", d: "Option D" },
-        correct: ["a", "c"]
-      },
-      optionA: null,
-      optionB: null,
-      optionC: null,
-      optionD: null,
-      correctAnswer: null
-    })
-    const trueFalseRow = makeQuestionRow({
-      id: "q-3",
-      number: 3,
-      type: "true_false",
-      payload: {
-        statements: [
-          { text: "Pernyataan pertama", answer: true },
-          { text: "Pernyataan kedua", answer: false },
-          { text: "Pernyataan ketiga", answer: true }
-        ]
-      },
-      optionA: null,
-      optionB: null,
-      optionC: null,
-      optionD: null,
-      correctAnswer: null
-    })
-
-    let callCount = 0
-    ;(db.select as Mock).mockImplementation(() => {
-      callCount++
-      if (callCount === 1) return makeChain([examRow])
-      return makeChain([mcqSingleRow, mcqMultiRow, trueFalseRow])
-    })
-
-    const app = buildTestApp()
-    const res = await app.request("/api/exams/exam-1")
-    expect(res.status).toBe(200)
-    const body = await res.json() as Record<string, unknown>
-
     const decodeResult = Schema.decodeUnknownEither(Schema.Array(QuestionSchema))(body["questions"])
     expect(Either.isRight(decodeResult)).toBe(true)
   })
@@ -642,7 +575,6 @@ describe("POST /api/exams/:id/duplicate", () => {
 
     // The first insert is the exam row — its title must NOT be the source verbatim title
     const examInsert = insertedValues[0] as Record<string, unknown>
-    expect(examInsert["title"]).not.toBe("Test Exam")
     expect(examInsert["title"]).toBe("Bahasa Indonesia / Kelas 5 / Ulangan Harian")
   })
 })

@@ -286,7 +286,7 @@ describe("First screen choices", () => {
     expect(screen.queryByText("BI")).not.toBeInTheDocument()
   })
 
-  it("shows kelas, mapel, materi, sumber materi, and kurikulum without Pengaturan lanjutan", () => {
+  it("shows kelas, mapel, materi, sumber materi, and kurikulum", () => {
     renderGeneratePage()
 
     expect(screen.getAllByText("Kelas").length).toBeGreaterThan(0)
@@ -297,7 +297,6 @@ describe("First screen choices", () => {
     expect(screen.getByText("Buku Siswa + PDF saya")).toBeInTheDocument()
     expect(screen.getByText("Kurikulum")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Buat 20 Soal" })).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /pengaturan lanjutan/i })).not.toBeInTheDocument()
     expect(screen.getByText("Pengaturan Soal")).toBeInTheDocument()
     expect(screen.getByText("Jenis Lembar")).toBeInTheDocument()
     expect(screen.getByText("Tingkat Kesulitan")).toBeInTheDocument()
@@ -310,11 +309,9 @@ describe("First screen choices", () => {
     expect(screen.queryByLabelText("Pilih file PDF")).not.toBeInTheDocument()
   })
 
-  it("shows PDF upload from Sumber materi without a lanjutan disclosure", () => {
+  it("shows PDF upload and composition controls for PDF saya saja", () => {
     renderGeneratePage()
 
-    expect(screen.queryByRole("button", { name: /pengaturan lanjutan/i })).not.toBeInTheDocument()
-    expect(screen.getByLabelText("Jumlah Soal")).toBeInTheDocument()
     fireEvent.click(screen.getByText("PDF saya saja"))
     expect(screen.getByLabelText("Pilih file PDF")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /atur komposisi/i })).toBeInTheDocument()

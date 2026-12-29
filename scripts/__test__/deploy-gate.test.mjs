@@ -91,7 +91,6 @@ test("public smoke probes are home, a share path, a static asset, and api health
     { name: "asset", url: "https://ujian-sekolah.naufaldi.com/favicon.svg", expectShell: false },
     { name: "api", url: "https://api-ujian-sekolah.naufaldi.com/api/health", expectShell: false }
   ])
-  assert.equal(JSON.stringify(probes).includes("/health/ai"), false)
 })
 
 test("the AI model probe runs inside the API container against loopback", () => {

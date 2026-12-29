@@ -6,12 +6,7 @@ import type { Mock } from "vitest"
 import { DbClient } from "../../src/api/services/db.js"
 import { TestSqlLayer } from "../../src/api/services/test-db.js"
 import { makeChain } from "../../src/routes/__test__/helpers.js"
-import {
-  buildCorpusChunkRows,
-  corpusDocId,
-  indexCorpusSubjectGrade,
-  listReadyCorpusTargets
-} from "../lib/index-corpus-chunks.js"
+import { buildCorpusChunkRows, indexCorpusSubjectGrade, listReadyCorpusTargets } from "../lib/index-corpus-chunks.js"
 
 const indexLayer = Layer.mergeAll(
   Layer.succeed(DbClient, db as never),
@@ -39,10 +34,6 @@ const baseManifestEntry = {
 } satisfies CurriculumSourceManifestItem
 
 describe("index-corpus-chunks", () => {
-  it("builds corpus doc id from subject and grade", () => {
-    assert.strictEqual(corpusDocId("matematika", 5), "corpus:matematika:5")
-  })
-
   it("chunks markdown by Bab sections with corpus metadata", () => {
     const rows = buildCorpusChunkRows("matematika", 5, SAMPLE_MARKDOWN)
     assert.isTrue(rows.length >= 2)

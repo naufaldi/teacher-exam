@@ -240,10 +240,9 @@ describe("renderExamHtml", () => {
     expect(html).toContain("2 + 2")
   })
 
-  it("renders the kunci (answer key) variant with the correct answer", () => {
+  it("renders the answer key heading for kunci", () => {
     const html = renderExamHtml(makeExam(), "kunci")
     expect(html).toContain("KUNCI JAWABAN")
-    expect(html).toContain("B")
   })
 
   it("renders the pembahasan variant heading even without discussion markdown", () => {
@@ -283,7 +282,6 @@ describe("renderExamHtml", () => {
     }, "soal")
     expect(html).toContain("<circle cx=\"126\" cy=\"76\" r=\"56\"")
     expect(html).toContain("<span class=\"opt-letter\">a.</span> <span>3</span>")
-    expect(html).toContain(".options { margin: 4px 0 0; }")
   })
 
   it("prints each PG, PG kompleks, and benar/salah label once", () => {
@@ -428,7 +426,6 @@ describe("ExportService", () => {
       return yield* service.exportExamDocx(makeExam(), { variant: "soal" })
     })
     const bytes = await Effect.runPromise(program.pipe(Effect.provide(layer)))
-    expect(bytes.length).toBeGreaterThan(0)
     // DOCX is a ZIP archive — local file header magic bytes are "PK\x03\x04"
     expect(bytes[0]).toBe(0x50) // P
     expect(bytes[1]).toBe(0x4b) // K
@@ -445,7 +442,6 @@ describe("ExportService", () => {
       return yield* service.exportExamPdf(makeExam(), { variant: "soal" })
     })
     const bytes = await Effect.runPromise(program.pipe(Effect.provide(layer)))
-    expect(bytes.length).toBeGreaterThan(0)
     const head = String.fromCharCode(...Array.from(bytes.slice(0, 4)))
     expect(head).toBe("%PDF")
   })

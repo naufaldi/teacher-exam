@@ -89,7 +89,6 @@ describe("CURRICULUM_MANIFEST", () => {
 
   it("lists exactly the quality-passing extractable sibi_pdf books", () => {
     const extractable = listExtractableBooks()
-    expect(extractable).toHaveLength(EXPECTED_EXTRACTABLE_SLUGS.length)
     expect(extractable.map((entry) => manifestSlug(entry))).toEqual([...EXPECTED_EXTRACTABLE_SLUGS])
   })
 

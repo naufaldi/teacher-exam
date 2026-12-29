@@ -92,7 +92,7 @@ beforeEach(() => {
 })
 
 describe("Kelas route", () => {
-  it("shows the real class template page instead of coming soon", async () => {
+  it("shows the class and school fields on the Kelas page", async () => {
     mockApiResolvedValueOnce(apiMocks.classesList, [])
 
     renderRoute()
@@ -100,7 +100,6 @@ describe("Kelas route", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Kelas" })).toBeInTheDocument()
     expect(screen.getByLabelText(/nama kelas/i)).toBeInTheDocument()
     expect(screen.getByLabelText(/nama sekolah/i)).toBeInTheDocument()
-    expect(screen.queryByText(/segera hadir/i)).not.toBeInTheDocument()
   })
 
   it("shows full sheet default fields for the class template", async () => {

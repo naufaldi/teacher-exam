@@ -1,10 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import {
-  buildFetchHttpLayer,
-  describeResolvedConfig,
-  resolveMinimaxLayerConfig,
-  resolveOpenAiLayerConfig
-} from "../layers"
+import { describeResolvedConfig, resolveMinimaxLayerConfig, resolveOpenAiLayerConfig } from "../layers"
 
 describe("resolveMinimaxLayerConfig", () => {
   it("uses default MiniMax base URL when env override is empty", () => {
@@ -51,11 +46,5 @@ describe("describeResolvedConfig", () => {
       })
     )
     expect(info.usesMinimaxFetch).toBe(false)
-  })
-})
-
-describe("buildFetchHttpLayer", () => {
-  it("builds a layer without throwing for default fetch", () => {
-    expect(buildFetchHttpLayer()).toBeDefined()
   })
 })

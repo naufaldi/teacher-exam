@@ -1,32 +1,11 @@
 import { Either, Schema } from "effect"
 import { describe, expect, it } from "vitest"
-import {
-  GradeResultInputSchema,
-  QuestionResultSchema,
-  ResultIdSchema,
-  SessionResultSchema,
-  SessionResultsResponseSchema
-} from "../../schemas/results.js"
+import { GradeResultInputSchema, SessionResultSchema, SessionResultsResponseSchema } from "../../schemas/results.js"
 
 const NOW = "2024-01-01T00:00:00.000Z"
 const GRADED = "2024-01-01T10:05:00.000Z"
 
 describe("results schemas", () => {
-  it("decodes ResultIdSchema as a branded string", () => {
-    const decoded = Schema.decodeUnknownEither(ResultIdSchema)("res-1")
-    expect(Either.isRight(decoded)).toBe(true)
-  })
-
-  it("decodes QuestionResultSchema with correctness flag", () => {
-    const decoded = Schema.decodeUnknownEither(QuestionResultSchema)({
-      questionId: "q-1",
-      number: 1,
-      type: "mcq_single",
-      isCorrect: true
-    })
-    expect(Either.isRight(decoded)).toBe(true)
-  })
-
   it("decodes SessionResultSchema with score and per-question results", () => {
     const decoded = Schema.decodeUnknownEither(SessionResultSchema)({
       id: "res-1",

@@ -131,8 +131,6 @@ describe("ApiError", () => {
     expect(err.code).toBe("ERR_TEST")
     expect(err.status).toBe(400)
     expect(err.message).toBe("Oops")
-    expect(err instanceof Error).toBe(true)
-    expect(err instanceof ApiError).toBe(true)
   })
 
   it("stores optional details", () => {

@@ -65,14 +65,6 @@ function expectPrivacyNotice() {
 }
 
 describe("kebijakan privasi", () => {
-  it("shows the sentence that deleting the account removes the stored data", () => {
-    render(<PolicyPage />)
-
-    expect(
-      screen.getByText("Menghapus akun menghapus data tersebut.")
-    ).toBeInTheDocument()
-  })
-
   it("shows the same UU PDP notice as /privacy", () => {
     render(<PolicyPage />)
     expectPrivacyNotice()

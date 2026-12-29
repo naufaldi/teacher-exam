@@ -10,7 +10,6 @@ describe("buildPrompt", () => {
 
     expect(getPromptSystemContent(prompt)).toBe("BASELINE\n## Capaian Pembelajaran\n- foo")
     expect(getPromptUserText(prompt)).toBe("task params")
-    expect(getPromptUserText(prompt)).not.toContain("## Capaian Pembelajaran")
   })
 
   it("omits PDF file part when pdfBytes is absent", () => {
@@ -23,7 +22,6 @@ describe("buildPrompt", () => {
     const prompt = buildPrompt({ system: "s", user: "u", pdfBytes })
     const files = getPromptUserFileParts(prompt)
     expect(files).toHaveLength(1)
-    expect(files[0]?.type).toBe("file")
     expect(files[0]?.mediaType).toBe("application/pdf")
     expect(files[0]?.fileName).toBe("materi.pdf")
   })

@@ -57,32 +57,6 @@ describe("POST /api/ai/generate — composition & totalSoal", () => {
         expect.objectContaining({ totalSoal: 30 })
       )
     })
-
-    it("uses profile defaultTotalSoal when totalSoal omitted (sas → 25)", async () => {
-      setupDbMocks("sas")
-      const app = buildTestApp()
-      await app.request("/api/ai/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...VALID_BODY, examType: "sas" })
-      })
-      expect(buildExamPrompt as Mock).toHaveBeenCalledWith(
-        expect.objectContaining({ totalSoal: 25 })
-      )
-    })
-
-    it("uses profile defaultTotalSoal when totalSoal omitted (latihan → 20)", async () => {
-      setupDbMocks("latihan")
-      const app = buildTestApp()
-      await app.request("/api/ai/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...VALID_BODY, examType: "latihan" })
-      })
-      expect(buildExamPrompt as Mock).toHaveBeenCalledWith(
-        expect.objectContaining({ totalSoal: 20 })
-      )
-    })
   })
 
   describe("composition", () => {
@@ -112,6 +86,7 @@ describe("POST /api/ai/generate — composition & totalSoal", () => {
         composition: { mcqSingle: number; mcqMulti: number; trueFalse: number }
       }
       expect(callArg?.composition).toEqual({ mcqSingle: 20, mcqMulti: 0, trueFalse: 0 })
+      expect(buildMock).toHaveBeenCalledWith(expect.objectContaining({ totalSoal: 20 }))
     })
 
     it("resolves sas composition default {15,5,5} when composition not provided", async () => {
@@ -143,6 +118,7 @@ describe("POST /api/ai/generate — composition & totalSoal", () => {
         composition: { mcqSingle: number; mcqMulti: number; trueFalse: number }
       }
       expect(callArg?.composition).toEqual({ mcqSingle: 15, mcqMulti: 5, trueFalse: 5 })
+      expect(buildMock).toHaveBeenCalledWith(expect.objectContaining({ totalSoal: 25 }))
     })
 
     it("accepts valid composition override and passes it to buildExamPrompt", async () => {
@@ -246,11 +222,7 @@ describe("POST /api/ai/generate — composition & totalSoal", () => {
       const capturedInsertValues = (insertChain["values"] as ReturnType<typeof vi.fn>).mock.calls[1]?.[0] as
         | Array<Record<string, unknown>>
         | undefined
-      expect(capturedInsertValues).toBeDefined()
       const mcqMultiRow = capturedInsertValues?.find((r) => r["type"] === "mcq_multi")
-      expect(mcqMultiRow).toBeDefined()
-      expect(mcqMultiRow?.["type"]).toBe("mcq_multi")
-      expect(mcqMultiRow?.["payload"]).not.toBeNull()
       expect(mcqMultiRow?.["payload"]).toMatchObject({
         options: expect.any(Object),
         correct: expect.any(Array)
@@ -287,7 +259,6 @@ describe("POST /api/ai/generate — composition & totalSoal", () => {
     })
 
     const examInsert = insertedValues[0] as Record<string, unknown>
-    expect(examInsert["title"]).not.toContain("·")
     expect(examInsert["title"]).toBe("Bahasa Indonesia / Kelas 6 / Ulangan Harian")
   })
 })

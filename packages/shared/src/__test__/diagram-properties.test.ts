@@ -154,7 +154,6 @@ describe("diagram property checks", () => {
       const expected = bars.map((bar) => max === 0 ? 0 : Math.round((bar.value / max) * 120))
       expect(heights).toEqual(expected)
       const first = bars[0]
-      expect(first).toBeDefined()
       expectAnswerAgrees(figure, String(first?.value))
     }
   })

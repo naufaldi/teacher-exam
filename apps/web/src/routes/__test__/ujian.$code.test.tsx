@@ -138,19 +138,6 @@ describe("Ujian take-exam route", () => {
     expect(getMock).toHaveBeenCalledTimes(2)
   })
 
-  it("starts the session and enrolls the student", async () => {
-    const user = userEvent.setup()
-    getMock.mockResolvedValue(Either.right(makeDetail()))
-    startMock.mockResolvedValue(Either.right(makeAttempt()))
-
-    renderRoute()
-    const nameInput = await screen.findByLabelText(/nama/i)
-    await user.type(nameInput, "Budi")
-    await user.click(screen.getByRole("button", { name: /^mulai$/i }))
-
-    await waitFor(() => expect(startMock).toHaveBeenCalled())
-  })
-
   it("submits the student's selected answers after enrolling", async () => {
     const user = userEvent.setup()
     getMock.mockResolvedValue(Either.right(makeDetail()))

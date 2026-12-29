@@ -1,15 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process"
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync
-} from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -180,8 +170,6 @@ describe("D1 rehearsal isolation", () => {
       })
       expect(statSync(configPath).mode & 0o777).toBe(0o600)
       expect(statSync(envPath).mode & 0o777).toBe(0o600)
-      expect(existsSync(configPath)).toBe(true)
-      expect(existsSync(envPath)).toBe(true)
     } finally {
       rmSync(tmp, { recursive: true, force: true })
     }

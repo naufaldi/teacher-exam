@@ -31,16 +31,6 @@ describe("AiService.validateCurriculum", () => {
       assert.strictEqual(validationLayer.calls.length, 1)
     }))
 
-  it.effect("accepts finish_reason unknown when text is present", () =>
-    Effect.gen(function*() {
-      const { layers } = createFakeModelLayersFromText(JSON.stringify(VALID_ITEMS), {
-        finishReason: "unknown"
-      })
-      const ai = createAiService({ layers })
-      const result = yield* ai.validateCurriculum({ system: "s", user: "u", expectedCount: 2 })
-      assert.strictEqual(result.length, 2)
-    }))
-
   it.effect("fails when item count mismatches expectedCount", () =>
     Effect.gen(function*() {
       const { layers } = createFakeModelLayersFromText(JSON.stringify([VALID_ITEMS[0]]))

@@ -24,14 +24,12 @@ function seedAcceptedQuestions(count: number) {
 }
 
 describe("PreviewPage bank status", () => {
-  it("shows one auto-save summary instead of per-question Tersimpan badges", () => {
+  it("shows one auto-save summary with a bank link", () => {
     seedAcceptedQuestions(5)
     renderPreviewPage()
 
     expect(screen.getByText(/5 soal tersimpan otomatis di/i)).toBeInTheDocument()
     expect(screen.getByRole("link", { name: /bank soal/i })).toHaveAttribute("href", "/bank-soal")
-    expect(screen.queryByText("Simpan ke bank:")).not.toBeInTheDocument()
-    expect(screen.queryAllByText("Tersimpan")).toHaveLength(0)
   })
 
   it("hides bank status on tabs that do not show soal", async () => {

@@ -102,16 +102,6 @@ describe("ReviewPage — Slow Track Tolak fuses with AI regenerate", () => {
 })
 
 describe("ReviewPage — fused Tolak replaces standalone \"Ganti dengan AI\" button", () => {
-  it("does NOT render a standalone \"Ganti dengan AI\" button on any card", async () => {
-    setReviewSearch({ mode: "slow", examId: "exam_no_ganti_btn" })
-    mockApiResolvedValueOnce(mockExamsGet, makeExamWithQuestions("exam_no_ganti_btn"))
-    await getLoader()({ deps: { examId: "exam_no_ganti_btn" } })
-
-    renderReviewPage()
-
-    expect(screen.queryByText("Ganti dengan AI")).not.toBeInTheDocument()
-  })
-
   it("shows an error toast when Tolak-triggered regenerate fails", async () => {
     const user = userEvent.setup()
     setReviewSearch({ mode: "slow", examId: "exam_tolak_toast" })

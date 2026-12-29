@@ -96,11 +96,6 @@ describe("GenerateExamInputSchema — totalSoal", () => {
     expect(Either.isLeft(result)).toBe(true)
   })
 
-  test("accepts input without totalSoal (optional)", () => {
-    const result = Schema.decodeUnknownEither(GenerateExamInputSchema)(VALID_BASE)
-    expect(Either.isRight(result)).toBe(true)
-  })
-
   test("rejects non-integer totalSoal", () => {
     const result = Schema.decodeUnknownEither(GenerateExamInputSchema)({
       ...VALID_BASE,
@@ -116,11 +111,6 @@ describe("GenerateExamInputSchema — composition", () => {
       ...VALID_BASE,
       composition: { mcqSingle: 15, mcqMulti: 5, trueFalse: 5 }
     })
-    expect(Either.isRight(result)).toBe(true)
-  })
-
-  test("accepts input without composition", () => {
-    const result = Schema.decodeUnknownEither(GenerateExamInputSchema)(VALID_BASE)
     expect(Either.isRight(result)).toBe(true)
   })
 

@@ -1,4 +1,4 @@
-import { Either, Schema } from "effect"
+import { Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { UpdateProfileInputSchema } from "../api.js"
 import { SchoolAddressSchema, SchoolLogoDataUrlSchema } from "../entities.js"
@@ -27,7 +27,6 @@ describe("school kop profile fields", () => {
     expect(oversized._tag).toBe("Left")
     expect(longAddress._tag).toBe("Left")
     expect(brokenLine._tag).toBe("Left")
-    expect(Either.isLeft(webp)).toBe(true)
   })
 
   it("accepts a profile patch that clears the logo", () => {

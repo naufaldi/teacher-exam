@@ -73,7 +73,6 @@ describe("public bank client key", () => {
 
     expect(publicBankClientKey(huge, peer)).toBe("bank:127.0.0.1")
     expect(publicBankClientKey("not an ip", peer)).toBe("bank:127.0.0.1")
-    expect(huge.length).toBeGreaterThan(45)
   })
 
   it("replaces a spoofed peer header with the socket address", () => {

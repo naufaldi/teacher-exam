@@ -4,7 +4,6 @@ import { questions } from "../questions.js"
 describe("questions table schema", () => {
   test("type column exists and has correct config", () => {
     const col = questions.type
-    expect(col).toBeDefined()
     // text column with notNull + default 'mcq_single'
     expect((col as any).notNull).toBe(true)
     expect((col as any).default).toBe("mcq_single")
@@ -12,7 +11,6 @@ describe("questions table schema", () => {
 
   test("payload column exists and is nullable", () => {
     const col = questions.payload
-    expect(col).toBeDefined()
     expect((col as any).notNull).toBeFalsy()
   })
 

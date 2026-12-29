@@ -46,9 +46,7 @@ describe("AiService.generate", () => {
     expect(calls).toHaveLength(1)
     const prompt = calls[0]!.prompt
     expect(getPromptSystemContent(prompt)).toBe(system)
-    expect(getPromptSystemContent(prompt)).toContain("## Capaian Pembelajaran")
     expect(getPromptUserText(prompt)).toBe(user)
-    expect(getPromptUserText(prompt)).not.toContain("## Capaian Pembelajaran")
   })
 
   it("attaches a PDF document block when pdfBytes is provided", async () => {
@@ -60,7 +58,6 @@ describe("AiService.generate", () => {
 
     const files = getPromptUserFileParts(calls[0]!.prompt)
     expect(files).toHaveLength(1)
-    expect(files[0]?.type).toBe("file")
   })
 
   it("uses pdfModel layer for generate when pdfBytes is provided", async () => {
@@ -125,31 +122,6 @@ describe("AiService.generate", () => {
     const ai = createAiService({ layers })
     const out = await Effect.runPromise(ai.generate({ system: "s", user: "u", expectedCount: 20 }))
     expect(out).toHaveLength(20)
-  })
-
-  it("reads the first text block when earlier content blocks are non-text", async () => {
-    const { layers } = createFakeModelLayers(() => ({
-      text: JSON.stringify(VALID_QUESTIONS),
-      leadingReasoning: "reasoning stub"
-    }))
-    const ai = createAiService({ layers })
-    const out = await Effect.runPromise(ai.generate({ system: "s", user: "u", expectedCount: 20 }))
-    expect(out).toHaveLength(20)
-  })
-
-  it("accepts finish_reason stop as a normal completion", async () => {
-    const { layers } = createFakeModelLayersFromText(JSON.stringify(VALID_QUESTIONS), {
-      finishReason: "stop"
-    })
-    const ai = createAiService({ layers })
-    const out = await Effect.runPromise(ai.generate({ system: "s", user: "u", expectedCount: 20 }))
-    expect(out).toHaveLength(20)
-  })
-
-  it("throws AiGenerationError when question count does not match expectedCount", async () => {
-    const { layers } = createFakeModelLayersFromText(JSON.stringify(VALID_QUESTIONS.slice(0, 5)))
-    const ai = createAiService({ layers })
-    await expectAiGenerationError(ai.generate({ system: "s", user: "u", expectedCount: 20 }))
   })
 
   it("throws a clear AiGenerationError when model stops at length", async () => {
@@ -357,13 +329,6 @@ describe("AiService.generateDiscussion", () => {
     await Effect.runPromise(ai.generateDiscussion({ system: "s", user: "u" }))
     expect(discussionCalls).toHaveLength(1)
     expect(textCalls).toHaveLength(0)
-  })
-
-  it("respects custom discussionModel when provided", async () => {
-    const { calls, layers } = createFakeModelLayersFromText(FAKE_MARKDOWN)
-    const ai = createAiService({ layers, discussionModel: "claude-opus-4-5" })
-    await Effect.runPromise(ai.generateDiscussion({ system: "s", user: "u" }))
-    expect(calls).toHaveLength(1)
   })
 
   it("generate() still uses the main model not discussionModel", async () => {

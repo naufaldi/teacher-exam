@@ -61,7 +61,6 @@ describe("classes + students SQLite migration", () => {
   test("creates students table", () => {
     expect(sql).toContain("CREATE TABLE `students`")
     expect(sql).toContain("`class_id` text NOT NULL")
-    expect(sql).toContain("`name` text NOT NULL")
     expect(sql).toContain("`identifier` text")
   })
 
