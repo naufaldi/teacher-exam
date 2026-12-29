@@ -85,13 +85,11 @@ async function bootWorker(env: WorkerBindingsWithDb): Promise<WorkerRuntime> {
         R2BindingObjectStorageLive(env.FILES)
       )
       await Effect.runPromise(
-        processFileDeletions().pipe(Effect.provide(jobLayer), Effect.ignore)
-      )
-      await Effect.runPromise(
-        processQueuedIngestJobs(3).pipe(Effect.provide(jobLayer), Effect.ignore)
-      )
-      await Effect.runPromise(
-        processQueuedGenerationJobs(aiService, 2).pipe(Effect.provide(jobLayer), Effect.ignore)
+        Effect.gen(function*() {
+          yield* Effect.ignore(processFileDeletions())
+          yield* Effect.ignore(processQueuedIngestJobs(3))
+          yield* Effect.ignore(processQueuedGenerationJobs(aiService, 2))
+        }).pipe(Effect.provide(jobLayer))
       )
     }
   }
