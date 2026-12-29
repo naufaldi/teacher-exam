@@ -36,10 +36,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const timers = React.useRef<Set<ReturnType<typeof setTimeout>>>(new Set())
 
   React.useEffect(() => {
+    const activeTimers = timers.current
     setMounted(true)
     return () => {
-      timers.current.forEach(clearTimeout)
-      timers.current.clear()
+      activeTimers.forEach(clearTimeout)
+      activeTimers.clear()
     }
   }, [])
 
