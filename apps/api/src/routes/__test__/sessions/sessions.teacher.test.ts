@@ -130,11 +130,8 @@ describe("teacher lists sessions of an exam", () => {
       [exams, [finalExam]],
       [examSessions, [past, makeSession(), upcoming]],
       [classes, [ownClass]],
-      [sessionStudents, [
-        makeStudent(),
-        makeStudent({ id: "ss-2", studentName: "Siti", submittedAt: new Date() })
-      ]],
-      [sessionResults, [makeResult()]]
+      [sessionStudents, [{ sessionId: "ses-1", joinedCount: 2, submittedCount: 1 }]],
+      [sessionResults, [{ sessionId: "ses-1", gradedCount: 1 }]]
     ])
 
     const res = await teacherApp().request("/api/exams/exam-1/sessions")
