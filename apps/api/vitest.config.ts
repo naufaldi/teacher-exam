@@ -25,7 +25,7 @@ export default defineConfig({
     deps: {
       optimizer: {
         // Every test file runs in its own process. Bundling these packages once per run saves each process
-        // from resolving hundreds of files. Keep packages that import effect or drizzle-orm in this list, so
+        // from resolving hundreds of files. Keep entries that import effect or drizzle-orm in this list, so
         // a test file loads a single copy of each.
         ssr: {
           enabled: true,
@@ -35,6 +35,7 @@ export default defineConfig({
             "@effect/ai/*",
             "@effect/ai-anthropic",
             "@effect/ai-anthropic/*",
+            "@effect/experimental/Reactivity",
             "@effect/opentelemetry",
             "@effect/platform",
             "@effect/platform/*",
