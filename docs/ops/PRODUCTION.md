@@ -213,7 +213,7 @@ Merging or pushing to `main` runs CI only. Deploy with **Actions → Build and D
 
 Routing: `edge-proxy-caddy` on the external `edge` network reads Docker labels on `api` / `web` services (`caddy` = `API_DOMAIN` / `DOMAIN`). The web container serves static assets with embedded Caddy; TLS termination is on the shared edge proxy.
 
-PRs run [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), including a **`db-migrate` job** (empty SQLite → `pnpm db:migrate`, DB package tests including the legacy import) and storage/deploy guard tests (`scripts/__test__/deploy-storage.test.mjs`).
+PRs run [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), including a **`db-migrate` job** (empty SQLite → `pnpm db:migrate`, DB package tests including the legacy import, plus the type check and shared tests) and storage/deploy guard tests (`scripts/__test__/deploy-storage.test.mjs`).
 
 
 ### First-time bootstrap (VPS has no clone yet)

@@ -48,9 +48,11 @@ function d1Binding(store: Database.Database, faults: { readonly loseBatchReply: 
 export function deletionFixture(adapter: "Node SQLite" | "D1", filename: string) {
   vi.stubEnv("DATABASE_URL", filename)
   const store = new Database(filename)
-  for (const file of readdirSync(migrationsDir).filter((name) => name.endsWith(".sql")).sort()) {
-    store.exec(readFileSync(new URL(file, migrationsDir), "utf8"))
-  }
+  store.transaction(() => {
+    for (const file of readdirSync(migrationsDir).filter((name) => name.endsWith(".sql")).sort()) {
+      store.exec(readFileSync(new URL(file, migrationsDir), "utf8"))
+    }
+  })()
   store.exec(`INSERT INTO user (id,name,email,username,role) VALUES
     ('guru-a','A','a@example.invalid','a','teacher'),
     ('guru-b','B','b@example.invalid','b','teacher'),

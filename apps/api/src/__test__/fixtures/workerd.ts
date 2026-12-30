@@ -99,9 +99,7 @@ export function migrationStatements(): Array<string> {
 
 export async function seedDevGuru(mf: Miniflare): Promise<void> {
   const db = await mf.getD1Database("DB")
-  for (const statement of migrationStatements()) {
-    await db.prepare(statement).run()
-  }
+  await db.batch(migrationStatements().map((statement) => db.prepare(statement)))
   const now = Date.now()
   const password = await hashPassword(workerVars["DEV_AUTH_PASSWORD"]!)
   await db.batch([
