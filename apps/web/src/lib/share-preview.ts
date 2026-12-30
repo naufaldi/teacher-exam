@@ -8,6 +8,12 @@ const SUBJECT_LABELS: Record<string, string> = {
 
 export const OG_IMAGE_PATH = "/og.png"
 
+export const OG_IMAGE_TYPE = "image/png"
+export const OG_IMAGE_ALT = "Ujian Sekolah — lembar ujian SD siap cetak"
+export const OG_IMAGE_WIDTH = 1200
+export const OG_IMAGE_HEIGHT = 630
+export const OG_SITE_NAME = "Ujian Sekolah"
+
 const OG_TYPE = "website"
 const OG_LOCALE = "id_ID"
 
@@ -42,7 +48,7 @@ export function sharePreviewFromExam(input: SharePreviewInput): SharePreviewMeta
     title,
     description: `${title}. ${input.subjectLabel} Kelas ${input.grade} SD. Lembar ujian siap cetak.`,
     imageUrl: `${origin}${OG_IMAGE_PATH}`,
-    pageUrl: `${origin}/share/${input.slug}`
+    pageUrl: `${origin}/`
   }
 }
 
@@ -62,7 +68,7 @@ export function injectSharePreview(html: string, meta: SharePreviewMeta): string
   const withoutPreview = html
     .replace(/<title>[\s\S]*?<\/title>/i, `<title>${title}</title>`)
     .replace(
-      /<meta\s+(?:name|property)="(?:description|og:title|og:description|og:image|og:url|og:type|og:locale|twitter:card)"[^>]*>\s*/gi,
+      /<meta\s+(?:name|property)="(?:description|og:title|og:description|og:image|og:image:alt|og:image:width|og:image:height|og:image:type|og:site_name|og:url|og:type|og:locale|twitter:card|twitter:title|twitter:description|twitter:image|twitter:image:alt)"[^>]*>\s*/gi,
       ""
     )
     .replace(/<link\s+rel="canonical"[^>]*>\s*/gi, "")
@@ -71,11 +77,20 @@ export function injectSharePreview(html: string, meta: SharePreviewMeta): string
     `<meta property="og:title" content="${title}" />`,
     `<meta property="og:description" content="${description}" />`,
     `<meta property="og:image" content="${imageUrl}" />`,
+    `<meta property="og:image:type" content="${OG_IMAGE_TYPE}" />`,
+    `<meta property="og:image:width" content="${OG_IMAGE_WIDTH}" />`,
+    `<meta property="og:image:height" content="${OG_IMAGE_HEIGHT}" />`,
+    `<meta property="og:image:alt" content="${OG_IMAGE_ALT}" />`,
+    `<meta property="og:site_name" content="${OG_SITE_NAME}" />`,
     `<meta property="og:url" content="${pageUrl}" />`,
     `<meta property="og:type" content="${OG_TYPE}" />`,
     `<meta property="og:locale" content="${OG_LOCALE}" />`,
     `<link rel="canonical" href="${pageUrl}" />`,
-    `<meta name="twitter:card" content="summary_large_image" />`
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    `<meta name="twitter:title" content="${title}" />`,
+    `<meta name="twitter:description" content="${description}" />`,
+    `<meta name="twitter:image" content="${imageUrl}" />`,
+    `<meta name="twitter:image:alt" content="${OG_IMAGE_ALT}" />`
   ].join("\n    ")
   return withoutPreview.replace(/<\/head>/i, `    ${tags}\n  </head>`)
 }
@@ -113,8 +128,17 @@ export function applyDocumentPreview(meta: SharePreviewMeta): void {
   upsertMeta("property", "og:description", meta.description)
   upsertMeta("property", "og:image", meta.imageUrl)
   upsertMeta("property", "og:url", meta.pageUrl)
+  upsertMeta("property", "og:image:type", OG_IMAGE_TYPE)
+  upsertMeta("property", "og:image:width", String(OG_IMAGE_WIDTH))
+  upsertMeta("property", "og:image:height", String(OG_IMAGE_HEIGHT))
+  upsertMeta("property", "og:image:alt", OG_IMAGE_ALT)
+  upsertMeta("property", "og:site_name", OG_SITE_NAME)
   upsertMeta("property", "og:type", OG_TYPE)
   upsertMeta("property", "og:locale", OG_LOCALE)
   upsertLink("canonical", meta.pageUrl)
   upsertMeta("name", "twitter:card", "summary_large_image")
+  upsertMeta("name", "twitter:title", meta.title)
+  upsertMeta("name", "twitter:description", meta.description)
+  upsertMeta("name", "twitter:image", meta.imageUrl)
+  upsertMeta("name", "twitter:image:alt", OG_IMAGE_ALT)
 }
