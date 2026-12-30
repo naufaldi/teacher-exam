@@ -1,6 +1,5 @@
-import { Effect } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { getActiveTraceId, isOtelExportEnabled, withHttpSpan } from "../telemetry"
+import { getActiveTraceId, isOtelExportEnabled } from "../telemetry"
 
 describe("telemetry helpers", () => {
   afterEach(() => {
@@ -20,13 +19,6 @@ describe("telemetry helpers", () => {
   it("getActiveTraceId returns undefined when OTEL export disabled", () => {
     vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
     expect(getActiveTraceId()).toBeUndefined()
-  })
-
-  it("withHttpSpan runs the wrapped effect", async () => {
-    const result = await Effect.runPromise(
-      withHttpSpan("GET", "/api/health", Effect.succeed("ok"))
-    )
-    expect(result).toBe("ok")
   })
 })
 

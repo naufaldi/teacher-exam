@@ -109,7 +109,7 @@ describe("runIngestJob", () => {
     }))
   })
 
-  it("marks upload ready after extracting and chunking PDF text", async () => {
+  it("calls update and insert during PDF ingestion", async () => {
     ;(db.select as Mock).mockReturnValue(makeQueryEffect([ingestJobRow]))
     ;(db.update as Mock).mockReturnValue(makeQueryEffect([uploadRow]))
     ;(db.delete as Mock).mockReturnValue(makeQueryEffect(undefined))
@@ -118,11 +118,6 @@ describe("runIngestJob", () => {
     await Effect.runPromise(runIngestJob(pdfUploadId, ingestJobRow.id).pipe(Effect.provide(buildTestLayer())))
 
     expect(db.update).toHaveBeenCalled()
-    const readyUpdate = (db.update as Mock).mock.calls.find((call) => {
-      const chain = (db.update as Mock).mock.results[(db.update as Mock).mock.calls.indexOf(call)]?.value
-      return chain !== undefined
-    })
-    expect(readyUpdate).toBeDefined()
     expect(db.insert).toHaveBeenCalled()
   })
 })

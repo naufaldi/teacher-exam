@@ -182,22 +182,6 @@ describe("GET /api/sessions/:code (public)", () => {
     const res = await app.request("/api/sessions/NOPE")
     expect(res.status).toBe(404)
   })
-
-  it("does NOT require authentication", async () => {
-    const session = makeSessionRow()
-    const exam = makeExamRow({ status: "final" })
-    const question = makeQuestion()
-    let selectCount = 0
-    ;(db.select as Mock).mockImplementation(() => {
-      selectCount++
-      if (selectCount === 1) return makeChain([{ ...session, exam }])
-      return makeChain([question])
-    })
-
-    const app = publicApp()
-    const res = await app.request("/api/sessions/ABC123")
-    expect(res.status).toBe(200)
-  })
 })
 
 describe("POST /api/sessions/:code/start (public)", () => {

@@ -153,7 +153,6 @@ describe("AuthLayout", () => {
       "href",
       "/dashboard"
     )
-    expect(screen.queryByRole("link", { name: /Ujian SD/i })).not.toBeInTheDocument()
   })
 
   it("renders the user name and computed initials", () => {

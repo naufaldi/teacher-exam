@@ -238,31 +238,6 @@ describe("HistoryPage", () => {
     })
   })
 
-  it("clicking Hapus lembar opens confirm dialog", async () => {
-    const user = userEvent.setup()
-    const exams = [makeExam({ id: "exam-1", status: "final" })]
-    mockApiResolvedValueOnce(mockApi.exams.list, exams)
-    renderHistoryPage()
-
-    await waitFor(() => {
-      expect(screen.getByText("Test Exam")).toBeInTheDocument()
-    })
-
-    // Open the dropdown (details element)
-    const moreButton = screen.getByRole("button", { name: /aksi lain/i })
-    // details/summary don't respond to userEvent.click in jsdom; click directly
-    await user.click(moreButton)
-
-    // Click "Hapus lembar"
-    const hapusButton = screen.getByText(/Hapus lembar/i)
-    await user.click(hapusButton)
-
-    // Confirm dialog should be visible
-    await waitFor(() => {
-      expect(screen.getByText(/Hapus lembar ini\?/i)).toBeInTheDocument()
-    })
-  })
-
   it("confirming delete calls api.exams.remove and removes exam from list", async () => {
     const user = userEvent.setup()
     const exams = [

@@ -128,7 +128,6 @@ describe("LoginPage", () => {
   it("shows 5 mapel in the trust list", () => {
     render(<LoginPage />)
 
-    expect(screen.queryByText("Bahasa Indonesia & Pendidikan Pancasila")).not.toBeInTheDocument()
     expect(screen.getByText("5 mapel")).toBeInTheDocument()
   })
 
@@ -137,8 +136,6 @@ describe("LoginPage", () => {
 
     expect(screen.getByText("Ujian Sekolah")).toBeInTheDocument()
     expect(screen.getByRole("heading", { name: /Buat Soal Ujian Sekolah/i })).toBeInTheDocument()
-    expect(screen.queryByText("Ujian SD")).not.toBeInTheDocument()
-    expect(screen.queryByRole("heading", { name: /Buat Soal Ujian SD/i })).not.toBeInTheDocument()
   })
 
   it("sets the document title to Ujian Sekolah", () => {

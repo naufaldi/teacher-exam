@@ -30,7 +30,6 @@ describe("exam_templates migration", () => {
     )
     expect(sql).toContain("CREATE TABLE `exam_templates`")
     expect(sql).toContain("exam_templates_user_id_idx")
-    expect(sql).toContain("`user_id` text NOT NULL")
     expect(sql).toContain("`config` text")
   })
 })

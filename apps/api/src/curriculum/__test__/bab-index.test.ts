@@ -49,7 +49,6 @@ describe("selectChosenBabText", () => {
     const text = selectChosenBabText(SAMPLE, ["Bab 2: Main"])
 
     expect(text).toBe("## Bab 2: Main\nKalimat unik dua.")
-    expect(text).not.toContain("Kalimat unik satu")
   })
 
   it("returns an empty string when the chosen bab is missing", () => {

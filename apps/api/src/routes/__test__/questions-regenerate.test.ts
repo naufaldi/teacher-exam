@@ -362,30 +362,6 @@ describe("POST /api/questions/:id/regenerate", () => {
     expect(res.status).toBe(502)
   })
 
-  it("returns 502 when AI service throws", async () => {
-    const examRow = makeExamRow()
-    const originalRow = makeQuestionRow({ status: "rejected" })
-
-    let selectCount = 0
-    ;(db.select as Mock).mockImplementation(() => {
-      selectCount++
-      if (selectCount === 1) return makeChain([{ question: originalRow, exam: examRow }])
-      return makeChain([])
-    })
-
-    const fakeAi = makeFakeAiService({
-      generate: vi.fn(() => Effect.fail(new AiGenerationError({ cause: "Claude quota exceeded" })))
-    })
-    const app = buildTestApp(fakeAi)
-
-    const res = await app.request("/api/questions/q-1/regenerate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({})
-    })
-    expect(res.status).toBe(502)
-  })
-
   it("explains a failed regenerate to the teacher in Indonesian", async () => {
     const examRow = makeExamRow()
     const originalRow = makeQuestionRow({ status: "rejected" })

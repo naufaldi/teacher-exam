@@ -18,7 +18,6 @@ describe("buildRegeneratePrompt", () => {
     expect(system).toContain("# Tujuan")
     expect(system).toContain("# Verifikasi")
     expect(system).toContain("# Aturan berhenti")
-    expect(typeof user).toBe("string")
     expect(JSON.parse(user)).toMatchObject({
       kelas: 5,
       mata_pelajaran: "Matematika",

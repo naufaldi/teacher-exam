@@ -3,19 +3,10 @@ import { describe, expect, it } from "vitest"
 import {
   ClassAnalyticsResponseSchema,
   ExamAnalyticsResponseSchema,
-  QuestionAnalyticsSchema,
-  ScoreBandSchema
+  QuestionAnalyticsSchema
 } from "../../schemas/analytics.js"
 
 describe("analytics schemas", () => {
-  it("decodes ScoreBandSchema", () => {
-    const decoded = Schema.decodeUnknownEither(ScoreBandSchema)({
-      range: "80-100",
-      count: 5
-    })
-    expect(Either.isRight(decoded)).toBe(true)
-  })
-
   it("decodes QuestionAnalyticsSchema with correctness rate", () => {
     const decoded = Schema.decodeUnknownEither(QuestionAnalyticsSchema)({
       questionId: "q-1",

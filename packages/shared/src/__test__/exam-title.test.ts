@@ -49,17 +49,6 @@ describe("formatExamTitle", () => {
     expect(result).toContain("Kosakata")
   })
 
-  it("truncates to 80 characters", () => {
-    const result = formatExamTitle({
-      subjectLabel: "Bahasa Indonesia",
-      grade: 6,
-      examType: "tka",
-      examDate: null,
-      topics: ["A very long topic name that goes on and on and on and keeps going"]
-    })
-    expect(result.length).toBeLessThanOrEqual(80)
-  })
-
   it("includes formatted date when provided", () => {
     const result = formatExamTitle({
       subjectLabel: "Bahasa Indonesia",

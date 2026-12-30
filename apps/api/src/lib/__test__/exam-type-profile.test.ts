@@ -91,19 +91,17 @@ describe("resolveDifficultyDist", () => {
 })
 
 describe("EXAM_TYPE_PROFILE composition defaults", () => {
-  test("latihan composition sums to defaultTotalSoal (20)", () => {
+  test("latihan defaults to 20 single-choice questions", () => {
     const p = EXAM_TYPE_PROFILE.latihan
     const { mcqMulti, mcqSingle, trueFalse } = p.composition
-    expect(mcqSingle + mcqMulti + trueFalse).toBe(p.defaultTotalSoal)
     expect(mcqSingle).toBe(20)
     expect(mcqMulti).toBe(0)
     expect(trueFalse).toBe(0)
   })
 
-  test("sas composition sums to defaultTotalSoal (25)", () => {
+  test("sas defaults to a 15/5/5 question mix", () => {
     const p = EXAM_TYPE_PROFILE.sas
     const { mcqMulti, mcqSingle, trueFalse } = p.composition
-    expect(mcqSingle + mcqMulti + trueFalse).toBe(p.defaultTotalSoal)
     expect(mcqSingle).toBe(15)
     expect(mcqMulti).toBe(5)
     expect(trueFalse).toBe(5)

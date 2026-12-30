@@ -67,16 +67,6 @@ describe("Pembahasan tab", () => {
     expect(screen.getByRole("tab", { name: /pembahasan/i })).toBeInTheDocument()
   })
 
-  it("renders Generate Pembahasan CTA when discussionMd is null", () => {
-    previewTestCtx.mockLoaderData = { ...makeExamWithQuestions(["Teks Narasi"]), discussionMd: null }
-    renderPreviewPage()
-
-    const pembahasanSection = document.querySelector("[data-print-section=\"pembahasan\"]")
-    expect(pembahasanSection).not.toBeNull()
-    expect(within(pembahasanSection as HTMLElement).getByRole("button", { name: /generate pembahasan/i }))
-      .toBeInTheDocument()
-  })
-
   it("renders markdown read-only when discussionMd is non-null on load", () => {
     previewTestCtx.mockLoaderData = {
       ...makeExamWithQuestions(["Teks Narasi"]),

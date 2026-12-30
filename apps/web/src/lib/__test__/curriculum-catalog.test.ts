@@ -97,14 +97,12 @@ describe("subjectOptionsForGrade", () => {
 describe("formatSubjectGradeOptionLabel", () => {
   it("appends availability suffix for non-ready subjects", () => {
     const stubbed = subjectOptionsForGrade(CATALOG, 5).find((subject) => subject.value === "matematika")
-    expect(stubbed).toBeDefined()
     if (stubbed === undefined) throw new Error("expected matematika option")
     expect(formatSubjectGradeOptionLabel(stubbed)).toBe("Matematika — Sedang dipersiapkan")
   })
 
   it("marks optional ready subjects", () => {
     const optional = subjectOptionsForGrade(CATALOG, 4).find((subject) => subject.value === "bahasa_inggris")
-    expect(optional).toBeDefined()
     if (optional === undefined) throw new Error("expected bahasa inggris option")
     expect(formatSubjectGradeOptionLabel(optional)).toBe("Bahasa Inggris (Opsional)")
   })

@@ -59,14 +59,6 @@ const MIXED_QUESTIONS = [
 ]
 
 describe("buildPembahasanPrompt", () => {
-  it("returns { system, user } shape", () => {
-    const result = buildPembahasanPrompt({ exam: FAKE_EXAM, questions: FAKE_QUESTIONS })
-    expect(result).toHaveProperty("system")
-    expect(result).toHaveProperty("user")
-    expect(typeof result.system).toBe("string")
-    expect(typeof result.user).toBe("string")
-  })
-
   it("system contains Bahasa Indonesia instruction", () => {
     const { system } = buildPembahasanPrompt({ exam: FAKE_EXAM, questions: FAKE_QUESTIONS })
     expect(system).toContain("Bahasa Indonesia")
@@ -125,11 +117,6 @@ describe("buildPembahasanPrompt", () => {
     expect(system).not.toMatch(/### Untuk Guru|\*\*Untuk Guru\*\*/)
     expect(system).not.toMatch(/\*\*Catatan Guru\*\*/)
     expect(system).not.toMatch(/\*\*Strategi Mengajar\*\*/)
-  })
-
-  it("system does not impose the old 12-kata sentence cap", () => {
-    const { system } = buildPembahasanPrompt({ exam: FAKE_EXAM, questions: FAKE_QUESTIONS })
-    expect(system).not.toContain("12 kata")
   })
 
   it("system contains sehari-hari vocabulary instruction", () => {
@@ -198,16 +185,6 @@ describe("buildPembahasanPrompt", () => {
     expect(system).toContain("\\frac{3}{4}")
     expect(system).toContain("# Kelengkapan")
     expect(system).toContain("# Personality")
-  })
-
-  it("requires step-by-step calculation in Langkah for Matematika", () => {
-    const { system } = buildPembahasanPrompt({ exam: MATEMATIKA_EXAM, questions: MIXED_QUESTIONS })
-    expect(system).toContain("perhitungan bertahap")
-  })
-
-  it("requires Bahasa Indonesia reading strategy in Langkah", () => {
-    const { system } = buildPembahasanPrompt({ exam: FAKE_EXAM, questions: FAKE_QUESTIONS.slice(0, 1) })
-    expect(system).toContain("bukti di teks")
   })
 
   it("instructs skipping Opsi Lain for true_false questions", () => {

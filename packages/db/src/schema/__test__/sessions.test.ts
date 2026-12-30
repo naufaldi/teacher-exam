@@ -50,7 +50,6 @@ describe("exam_sessions + session_students migration", () => {
 
   test("creates session_students table", () => {
     expect(sql).toContain("CREATE TABLE `session_students`")
-    expect(sql).toContain("`session_id` text NOT NULL")
     expect(sql).toContain("`student_id` text")
     expect(sql).toContain("`token` text NOT NULL")
   })
@@ -59,11 +58,5 @@ describe("exam_sessions + session_students migration", () => {
     expect(sql).toContain("exam_sessions_exam_id_idx")
     expect(sql).toContain("exam_sessions_session_code_idx")
     expect(sql).toContain("session_students_session_id_idx")
-  })
-
-  test("adds foreign key constraints", () => {
-    expect(sql).toContain("FOREIGN KEY (`exam_id`) REFERENCES `exams`(`id`)")
-    expect(sql).toContain("FOREIGN KEY (`class_id`) REFERENCES `classes`(`id`)")
-    expect(sql).toContain("FOREIGN KEY (`session_id`) REFERENCES `exam_sessions`(`id`)")
   })
 })

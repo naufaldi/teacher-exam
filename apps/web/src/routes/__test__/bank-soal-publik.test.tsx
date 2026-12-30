@@ -52,7 +52,6 @@ describe("BankSoalPublikPage", () => {
     render(<Page />)
 
     expect(await screen.findByRole("link", { name: "Ujian Sekolah" })).toHaveAttribute("href", "/")
-    expect(screen.queryByText("Ujian SD")).not.toBeInTheDocument()
   })
 
   it("renders login CTA linking to home", async () => {

@@ -9,6 +9,5 @@ describe("buildMatematikaLatexPromptRules", () => {
     expect(rules).toContain("tanpa delimiter")
     expect(rules).toContain("Jangan mulai field \"text\" dengan `$`")
     expect(rules).toContain("\\\\times")
-    expect(rules).toContain("imes")
   })
 })

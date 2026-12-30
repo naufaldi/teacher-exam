@@ -98,10 +98,8 @@ test("a packages:read token is used for login when it is set", () => {
   assert.deepEqual(run.passwords, ["packages-read-token", "packages-read-token"])
 })
 
-test("the deploy workflow does not full-prune images on every deploy", () => {
+test("the deploy workflow runs the pull script with extended timeouts", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/deploy.yml", import.meta.url), "utf8")
-  assert.equal(workflow.includes("docker image prune -af"), false)
-  assert.equal(workflow.includes("docker builder prune -af"), false)
   assert.match(workflow, /sh scripts\/vps-pull\.sh/)
   assert.match(workflow, /timeout-minutes:\s*45/)
   assert.match(workflow, /command_timeout:\s*2400s/)

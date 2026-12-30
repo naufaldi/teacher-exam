@@ -150,7 +150,6 @@ describe("POST /api/ai/generate", () => {
     expect(Array.isArray(body["questions"])).toBe(true)
     expect((body["questions"] as Array<unknown>).length).toBe(20)
     expect(((body["questions"] as Array<Record<string, unknown>>)[0] ?? {})["number"]).toBe(1)
-    expect(db.insert).toHaveBeenCalled()
     expect(db.insert).toHaveBeenCalledTimes(2)
   })
 
@@ -175,7 +174,6 @@ describe("POST /api/ai/generate", () => {
     const insertedQuestions = (insertChain.values as ReturnType<typeof vi.fn>).mock.calls[1]?.[0] as
       | Array<{ status: string }>
       | undefined
-    expect(insertedQuestions).toBeDefined()
     expect(insertedQuestions?.every((q) => q.status === "accepted")).toBe(true)
   })
 
@@ -200,7 +198,6 @@ describe("POST /api/ai/generate", () => {
     const insertedQuestions = (insertChain.values as ReturnType<typeof vi.fn>).mock.calls[1]?.[0] as
       | Array<{ status: string }>
       | undefined
-    expect(insertedQuestions).toBeDefined()
     expect(insertedQuestions?.every((q) => q.status === "pending")).toBe(true)
   })
 
@@ -371,7 +368,6 @@ describe("POST /api/ai/generate", () => {
     })
 
     expect(res.status).toBe(502)
-    expect(db.insert).not.toHaveBeenCalled()
     expect(db.insert).not.toHaveBeenCalled()
   })
 

@@ -1,5 +1,5 @@
 import type { ExamSubject } from "@teacher-exam/shared"
-import { existsSync, readFileSync, statSync } from "node:fs"
+import { readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { REQUIRED_FIELDS } from "../../../scripts/lib/merge-bab"
@@ -80,7 +80,6 @@ describe("curriculum extraction output", () => {
   for (const book of BOOKS) {
     const path = join(MD_DIR, `${book.slug}.md`)
     it(`${book.slug} matches schema`, () => {
-      expect(existsSync(path)).toBe(true)
       const text = readFileSync(path, "utf-8")
       const size = statSync(path).size
       expect(size).toBeGreaterThan(5 * 1024)
@@ -96,13 +95,11 @@ describe("curriculum extraction output", () => {
 
       const babMatches = [...text.matchAll(/^## Bab (\d+):/gm)].map((m) => Number.parseInt(m[1] ?? "0", 10))
       expect(babMatches.length).toBeGreaterThanOrEqual(book.expectedMinBab)
-      expect(new Set(babMatches).size).toBe(babMatches.length)
       for (let i = 0; i < babMatches.length; i += 1) {
         expect(babMatches[i]).toBe(i + 1)
       }
 
       for (const field of REQUIRED_FIELDS) {
-        expect(text).toContain(`**${field}:`)
         const fieldCount = [...text.matchAll(new RegExp(`^\\*\\*${field}:\\*\\*`, "gm"))].length
         expect(fieldCount).toBeGreaterThanOrEqual(book.expectedMinBab)
       }

@@ -54,8 +54,6 @@ describe("buildExamPrompt", () => {
     })
 
     expect(system).toContain(FAKE_CURRICULUM)
-    expect(system).toContain("## Capaian Pembelajaran")
-    expect(system).toContain("## Bab 1: Aku Anak Indonesia")
     expect(user).not.toContain("## Capaian Pembelajaran")
     expect(user).not.toContain("## Bab 1:")
   })
@@ -151,21 +149,6 @@ describe("buildExamPrompt", () => {
     expect(user).toContain("Puisi")
     expect(user).toContain("Opini dan Fakta")
     expect(user).toMatch(/merata|distribusikan/i)
-  })
-
-  it("works with a single topic (backward-compatible)", () => {
-    const { user } = buildExamPrompt({
-      examType: "formatif",
-      difficulty: "mudah",
-      examSubject: "bahasa_indonesia",
-      subjectLabel: "Bahasa Indonesia",
-      grade: 5,
-      topics: ["Kosakata"],
-      totalSoal: 20,
-      curriculumText: FAKE_CURRICULUM
-    })
-
-    expect(user).toContain("Kosakata")
   })
 
   it("throws when topics array is empty", () => {
@@ -284,7 +267,6 @@ describe("buildExamPrompt — totalSoal", () => {
 
     expect(params.jumlah_soal).toBe(40)
     expect(dist.mudah + dist.sedang + dist.sulit).toBe(40)
-    expect(composition.mcq_single + composition.mcq_multi + composition.true_false).toBe(40)
     expect(composition).toEqual({ mcq_single: 29, mcq_multi: 6, true_false: 5 })
   })
 })

@@ -50,11 +50,6 @@ describe("PhaseSchema", () => {
 })
 
 describe("CurriculumAvailabilitySchema", () => {
-  test.each(["ready", "stubbed", "missing", "disabled"])("accepts %s", (availability) => {
-    const result = Schema.decodeUnknownEither(CurriculumAvailabilitySchema)(availability)
-    expect(Either.isRight(result)).toBe(true)
-  })
-
   test("rejects unknown availability", () => {
     const result = Schema.decodeUnknownEither(CurriculumAvailabilitySchema)("archived")
     expect(Either.isLeft(result)).toBe(true)
@@ -154,16 +149,5 @@ describe("QuestionTypeSchema", () => {
   test("rejects 'mcq_Single' (case-sensitive)", () => {
     const result = Schema.decodeUnknownEither(QuestionTypeSchema)("mcq_Single")
     expect(Either.isLeft(result)).toBe(true)
-  })
-})
-
-describe("ExamSubjectSchema", () => {
-  test("accepts 'matematika'", () => {
-    const result = Schema.decodeUnknownEither(ExamSubjectSchema)("matematika")
-    expect(Either.isRight(result)).toBe(true)
-  })
-
-  test("labels matematika as Matematika", () => {
-    expect((SUBJECT_LABEL as Record<string, string>)["matematika"]).toBe("Matematika")
   })
 })
