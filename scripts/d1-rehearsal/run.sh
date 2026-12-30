@@ -106,7 +106,8 @@ step "web build + local fake OpenAI + wrangler dev (local D1 + R2, dev auth off)
 VITE_API_URL=/api VITE_DELIVERY_ENABLED=true pnpm --silent --filter @teacher-exam/web build:bundle >"$work/web-build.log" 2>&1
 node scripts/d1-rehearsal/fake-openai.mjs "$ai_port" "$work/fake-openai.jsonl" &
 ai_pid=$!
-"$wrangler" dev --local --persist-to "$work/state" --ip 127.0.0.1 --port "$port" \
+# Inspector port 0 lets the OS pick one; two rehearsals would otherwise race for 9229.
+"$wrangler" dev --local --persist-to "$work/state" --ip 127.0.0.1 --port "$port" --inspector-port 0 \
   >"$work/wrangler-dev.log" 2>&1 &
 dev_pid=$!
 for _ in $(seq 1 90); do
