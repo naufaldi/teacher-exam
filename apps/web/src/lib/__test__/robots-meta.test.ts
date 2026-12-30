@@ -18,6 +18,7 @@ describe("robotsMetaForPath", () => {
         "/admin",
         "/onboarding",
         "/preview",
+        "/bank-soal",
         "/correction/exam-1",
         "/ujian-online/exam-1",
         "/help/notasi-matematika"

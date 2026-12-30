@@ -8,6 +8,7 @@ const SUBJECT_LABELS: Record<string, string> = {
 
 export const OG_IMAGE_PATH = "/og.png"
 
+export const OG_IMAGE_TYPE = "image/png"
 export const OG_IMAGE_ALT = "Ujian Sekolah — lembar ujian SD siap cetak"
 export const OG_IMAGE_WIDTH = 1200
 export const OG_IMAGE_HEIGHT = 630
@@ -47,7 +48,7 @@ export function sharePreviewFromExam(input: SharePreviewInput): SharePreviewMeta
     title,
     description: `${title}. ${input.subjectLabel} Kelas ${input.grade} SD. Lembar ujian siap cetak.`,
     imageUrl: `${origin}${OG_IMAGE_PATH}`,
-    pageUrl: `${origin}/share/${input.slug}`
+    pageUrl: `${origin}/`
   }
 }
 
@@ -76,6 +77,7 @@ export function injectSharePreview(html: string, meta: SharePreviewMeta): string
     `<meta property="og:title" content="${title}" />`,
     `<meta property="og:description" content="${description}" />`,
     `<meta property="og:image" content="${imageUrl}" />`,
+    `<meta property="og:image:type" content="${OG_IMAGE_TYPE}" />`,
     `<meta property="og:image:width" content="${OG_IMAGE_WIDTH}" />`,
     `<meta property="og:image:height" content="${OG_IMAGE_HEIGHT}" />`,
     `<meta property="og:image:alt" content="${OG_IMAGE_ALT}" />`,
@@ -126,6 +128,7 @@ export function applyDocumentPreview(meta: SharePreviewMeta): void {
   upsertMeta("property", "og:description", meta.description)
   upsertMeta("property", "og:image", meta.imageUrl)
   upsertMeta("property", "og:url", meta.pageUrl)
+  upsertMeta("property", "og:image:type", OG_IMAGE_TYPE)
   upsertMeta("property", "og:image:width", String(OG_IMAGE_WIDTH))
   upsertMeta("property", "og:image:height", String(OG_IMAGE_HEIGHT))
   upsertMeta("property", "og:image:alt", OG_IMAGE_ALT)

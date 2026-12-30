@@ -146,6 +146,8 @@ describe("public preview files", () => {
         "/onboarding",
         "/preview",
         "/correction/",
+        "/help/",
+        "/bank-soal",
         "/ujian-online/",
         "/ujian/",
         "/masuk-admin",
@@ -181,7 +183,8 @@ describe("sharePreviewFromExam", () => {
     expect(meta.description).toContain("Kelas 4 SD")
     expect(meta.description.toLowerCase()).toContain("siap cetak")
     expect(meta.imageUrl).toBe("https://ujian-sekolah.naufaldi.com/og.png")
-    expect(meta.pageUrl).toBe("https://ujian-sekolah.naufaldi.com/share/share-abc")
+    expect(meta.pageUrl).toBe("https://ujian-sekolah.naufaldi.com/")
+    expect(meta.pageUrl).not.toContain("share-abc")
   })
 })
 
@@ -207,7 +210,7 @@ describe("injectSharePreview", () => {
     expect(html).not.toContain("Ujian Sekolah — Generator Soal")
   })
 
-  it("replaces the landing url with the share page url, type, locale, and canonical link", () => {
+  it("replaces the landing url with the home url, type, locale, and canonical link", () => {
     const html = injectSharePreview(
       [
         "<!doctype html><html><head>",
@@ -220,23 +223,18 @@ describe("injectSharePreview", () => {
         title: "Ulangan Narasi",
         description: "Ulangan Narasi. Bahasa Indonesia Kelas 4 SD. Lembar ujian siap cetak.",
         imageUrl: "https://ujian-sekolah.naufaldi.com/og.png",
-        pageUrl: "https://ujian-sekolah.naufaldi.com/share/share-abc"
+        pageUrl: "https://ujian-sekolah.naufaldi.com/"
       }
     )
 
-    expect(html).toContain(
-      "property=\"og:url\" content=\"https://ujian-sekolah.naufaldi.com/share/share-abc\""
-    )
+    expect(html).toContain("property=\"og:url\" content=\"https://ujian-sekolah.naufaldi.com/\"")
     expect(html).toContain("property=\"og:type\" content=\"website\"")
     expect(html).toContain("property=\"og:locale\" content=\"id_ID\"")
-    expect(html).toContain(
-      "rel=\"canonical\" href=\"https://ujian-sekolah.naufaldi.com/share/share-abc\""
-    )
+    expect(html).toContain("rel=\"canonical\" href=\"https://ujian-sekolah.naufaldi.com/\"")
     expect(html.match(/property="og:url"/g)).toHaveLength(1)
     expect(html.match(/property="og:type"/g)).toHaveLength(1)
     expect(html.match(/rel="canonical"/g)).toHaveLength(1)
-    expect(html).not.toContain("content=\"https://ujian-sekolah.naufaldi.com/\"")
-    expect(html).not.toContain("href=\"https://ujian-sekolah.naufaldi.com/\"")
+    expect(html).not.toContain("share-abc")
   })
 
   it("injects twitter and og image detail tags exactly once", () => {
@@ -266,7 +264,50 @@ describe("injectSharePreview", () => {
     expect(html).toContain("property=\"og:image:width\" content=\"1200\"")
     expect(html).toContain("property=\"og:image:height\" content=\"630\"")
     expect(html).toContain("property=\"og:site_name\" content=\"Ujian Sekolah\"")
+    expect(html).toContain("property=\"og:image:type\" content=\"image/png\"")
     expect(countMatches(html, "property=\"og:image\"")).toBe(1)
+    expect(countMatches(html, "property=\"og:image:type\"")).toBe(1)
     expect(countMatches(html, "name=\"twitter:title\"")).toBe(1)
+  })
+
+  it("keeps a sentinel share slug out of the real shell head while keeping exam preview text", () => {
+    const shell = readFileSync(join(webRoot, "index.html"), "utf8")
+    const meta = sharePreviewFromExam({
+      title: "Ulangan Narasi",
+      subjectLabel: "Bahasa Indonesia",
+      grade: 4,
+      origin: "https://ujian-sekolah.naufaldi.com",
+      slug: "SENTINEL-123"
+    })
+    const html = injectSharePreview(shell, meta)
+
+    expect(html).not.toContain("SENTINEL-123")
+    expect(html).toContain("property=\"og:title\" content=\"Ulangan Narasi\"")
+    expect(html).toContain("property=\"og:url\" content=\"https://ujian-sekolah.naufaldi.com/\"")
+    expect(html).toContain("rel=\"canonical\" href=\"https://ujian-sekolah.naufaldi.com/\"")
+    for (
+      const tag of [
+        "property=\"og:title\"",
+        "property=\"og:description\"",
+        "property=\"og:image\"",
+        "property=\"og:image:type\"",
+        "property=\"og:image:width\"",
+        "property=\"og:image:height\"",
+        "property=\"og:image:alt\"",
+        "property=\"og:site_name\"",
+        "property=\"og:url\"",
+        "property=\"og:type\"",
+        "property=\"og:locale\"",
+        "name=\"description\"",
+        "name=\"twitter:card\"",
+        "name=\"twitter:title\"",
+        "name=\"twitter:description\"",
+        "name=\"twitter:image\"",
+        "name=\"twitter:image:alt\"",
+        "rel=\"canonical\""
+      ]
+    ) {
+      expect(countMatches(html, tag), tag).toBe(1)
+    }
   })
 })
