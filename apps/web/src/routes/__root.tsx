@@ -1,5 +1,8 @@
-import { createRootRoute, Link, Outlet } from "@tanstack/react-router"
+import { createRootRoute, Link, Outlet, useLocation } from "@tanstack/react-router"
 import { Button, EmptyState, ToastProvider } from "@teacher-exam/ui"
+import { useEffect } from "react"
+
+import { syncRobotsMeta } from "../lib/robots-meta.js"
 
 export const Route = createRootRoute({
   component: RootLayout,
@@ -8,6 +11,12 @@ export const Route = createRootRoute({
 })
 
 function RootLayout() {
+  const pathname = useLocation({ select: (location) => location.pathname })
+
+  useEffect(() => {
+    syncRobotsMeta(pathname)
+  }, [pathname])
+
   return (
     <ToastProvider>
       <Outlet />

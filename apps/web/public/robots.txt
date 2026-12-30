@@ -1,7 +1,25 @@
 User-agent: *
 Allow: /
-Allow: /share/
 Allow: /bank-soal-publik
+Allow: /share/
 Disallow: /dashboard
 Disallow: /generate
+Disallow: /review
+Disallow: /history
+Disallow: /kelas
+Disallow: /analytics
+Disallow: /templates
+Disallow: /profile
+Disallow: /akun
+Disallow: /admin
+Disallow: /onboarding
+Disallow: /preview
+Disallow: /correction/
+Disallow: /help/
+Disallow: /ujian-online/
+Disallow: /ujian/
+Disallow: /bank-soal
+Disallow: /masuk-admin
 Disallow: /api/
+
+Sitemap: https://ujian-sekolah.naufaldi.com/sitemap.xml
