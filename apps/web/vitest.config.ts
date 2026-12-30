@@ -35,7 +35,7 @@ export default defineConfig({
       optimizer: {
         client: {
           enabled: true,
-          include: ["react-day-picker", "react-day-picker/locale", "date-fns", "date-fns/locale"]
+          include: ["react-day-picker", "react-day-picker/locale", "date-fns", "date-fns/locale", "effect"]
         }
       }
     },

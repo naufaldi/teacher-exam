@@ -47,12 +47,6 @@ jobs:
       - name: Lint (ESLint and Effect)
         run: pnpm lint
 
-      - name: Type check
-        run: pnpm type-check
-
-      - name: Shared test
-        run: pnpm --filter @teacher-exam/shared test
-
       - name: Apply migrations
         env:
           DATABASE_URL: file:./data/ci-teacher-exam.sqlite
@@ -91,6 +85,13 @@ jobs:
           DATABASE_URL: file:./data/ci-teacher-exam.sqlite
         run: pnpm --filter @teacher-exam/db db:migrate
 
+      # Both run here because this job has time to spare next to quality and web.
+      - name: Type check
+        run: pnpm type-check
+
+      - name: Shared test
+        run: pnpm --filter @teacher-exam/shared test
+
   web:
     runs-on: ubuntu-latest
     steps:
@@ -108,8 +109,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Web build
-        run: pnpm --filter @teacher-exam/web build
+      - name: Web build (types are checked in db-migrate)
+        run: pnpm --filter @teacher-exam/web build:bundle
 
       - name: Web test
         run: pnpm --filter @teacher-exam/web test
@@ -142,15 +143,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Postgres to local D1 rehearsal on Wrangler
+      - name: Postgres to local D1 rehearsal on Wrangler, clean and with conflicting local env
         env:
           WRANGLER_SEND_METRICS: "false"
-        run: bash scripts/d1-rehearsal/run.sh
-
-      - name: Postgres to local D1 rehearsal with conflicting local env
-        env:
-          WRANGLER_SEND_METRICS: "false"
-        run: bash scripts/d1-rehearsal/with-conflicting-env.sh
+        run: bash scripts/d1-rehearsal/run-both.sh
 
   caddy:
     runs-on: ubuntu-latest

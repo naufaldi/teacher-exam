@@ -103,7 +103,7 @@ REHEARSAL_ADMIN_PASSWORD="$admin_password" REHEARSAL_D1_DATABASE="$database" \
   node scripts/d1-rehearsal/admin-bootstrap.mjs "$work/state" "$admin_email" "$google_email"
 
 step "web build + local fake OpenAI + wrangler dev (local D1 + R2, dev auth off)"
-VITE_API_URL=/api VITE_DELIVERY_ENABLED=true pnpm --silent --filter @teacher-exam/web build >"$work/web-build.log" 2>&1
+VITE_API_URL=/api VITE_DELIVERY_ENABLED=true pnpm --silent --filter @teacher-exam/web build:bundle >"$work/web-build.log" 2>&1
 node scripts/d1-rehearsal/fake-openai.mjs "$ai_port" "$work/fake-openai.jsonl" &
 ai_pid=$!
 "$wrangler" dev --local --persist-to "$work/state" --ip 127.0.0.1 --port "$port" \
