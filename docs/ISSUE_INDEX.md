@@ -57,7 +57,7 @@ Updated by `scripts/sync-github-progress.mjs` on merged PRs; edit rows here when
 | M3 | — | — | M3.7 Browser verification diagrams | open | — | — |
 | M4 | #70 | #70 | E0 PRD v4 Bank Soal tracking epic | closed | apps/web/src/routes/_auth.bank-soal.tsx | PR #196 |
 | M4 | #70 | — | M4 per-lembar bank via bankedAt | closed | packages/db/src/migrations/0014_exam_banked_at.sql | PR #196 |
-| M4 | #70 | — | M4 bank sheets API | closed | apps/api/src/routes/__test__/bank/bank-sheets.test.ts | PR #196 |
+| M4 | #70 | — | M4 bank sheets API | closed | apps/api/src/routes/__test__/bank.test.ts | PR #196 |
 | M4 | #70 | — | M4 Bank Soal UI | closed | apps/web/src/components/bank/bank-sheet-table.tsx | PR #196 |
 | M4 | #70 | — | M4 public bank browse | closed | apps/web/src/routes/bank-soal-publik.tsx | — |
 | M4 | #70 | #177 | Verify Bank Soal legacy visibility | closed | — | audit 2026-06 superseded |
@@ -126,13 +126,13 @@ Updated by `scripts/sync-github-progress.mjs` on merged PRs; edit rows here when
 | Extra | — | #397 | Immediate PDF ingest on Workers | open | apps/api/src/__test__/ingest-immediate-workerd.test.ts | — |
 | Extra | — | #398 | Smaller question images | open | apps/web/src/lib/__test__/soal-image-resize.test.ts | — |
 | Extra | — | #399 | Faster page loads | open | apps/web/public/_headers | — |
-| Extra | — | #371 | Let teachers remove, add, reorder and hand-write questions in Review | open | apps/api/src/api/handlers/__test__/questions-compose.test.ts | — |
+| Extra | — | #371 | Let teachers remove, add, reorder and hand-write questions in Review | open | apps/api/src/routes/__test__/questions.test.ts | — |
 | Extra | — | #373 | Fix "Pakai lembar" and make saved sheets easier to find and name | open | apps/web/src/routes/__test__/bank-soal-reuse.test.tsx | — |
-| Extra | — | #374 | Let teachers fix a finalized sheet and keep pembahasan in sync | open | apps/api/src/api/handlers/__test__/discussion-lifecycle.test.ts | — |
+| Extra | — | #374 | Let teachers fix a finalized sheet and keep pembahasan in sync | open | apps/api/src/routes/__test__/discussion.test.ts | — |
 | Extra | — | #376 | Reuse Generate settings: working templates, regenerate with the same setup, profile defaults | open | apps/web/src/routes/__test__/templates-reuse.test.tsx | — |
-| Extra | — | #394 | Deliver pembahasan to the page and stream it as it is written | open | apps/api/src/api/handlers/__test__/discussion-stream.sqlite.test.ts | — |
-| Extra | — | #396 | Make multi-row writes D1-safe and cut sequential D1 round trips | open | apps/api/src/api/handlers/__test__/exam-copy-d1.test.ts | — |
-| Extra | — | #372 | Guided question replacement with undo | open | apps/api/src/api/handlers/__test__/regenerate-guided.test.ts | — |
+| Extra | — | #394 | Deliver pembahasan to the page and stream it as it is written | open | apps/api/src/routes/__test__/discussion.test.ts | — |
+| Extra | — | #396 | Make multi-row writes D1-safe and cut sequential D1 round trips | open | apps/api/src/routes/__test__/exams.test.ts | — |
+| Extra | — | #372 | Guided question replacement with undo | open | apps/api/src/routes/__test__/regenerate.test.ts | — |
 | Extra | — | #387 | Strict structured output and targeted repair | open | apps/api/src/lib/effect-ai/schemas/generated-questions-wire.ts | — |
 | Extra | — | #388 | Answer key and sheet quality checks | open | apps/api/src/lib/question-quality-checks.ts | — |
 | Extra | — | #389 | Reuse exam grounding and fix prompt conflicts | open | apps/api/src/lib/exam-grounding.ts | — |
