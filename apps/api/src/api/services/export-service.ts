@@ -301,6 +301,25 @@ function createBrowserLifecycle(
   return { acquireLease, dispose }
 }
 
+async function rasterizeLocally(lifecycle: ReturnType<typeof createBrowserLifecycle>, html: string): Promise<string> {
+  const lease = await lifecycle.acquireLease()
+  try {
+    const page = await lease.browser.newPage().catch(async (e: unknown) => {
+      await lease.retire()
+      throw e
+    })
+    try {
+      if (page.runScript === undefined) return ""
+      await page.setContent(html)
+      return await page.runScript(RASTER_SCRIPT)
+    } finally {
+      await page.close().catch(() => undefined)
+    }
+  } finally {
+    await lease.release()
+  }
+}
+
 export function makeExportServiceLive(options: ExportServiceOptions = {}) {
   return Layer.scoped(
     ExportService,
@@ -370,25 +389,6 @@ export function makeExportServiceLive(options: ExportServiceOptions = {}) {
           })
         )
 
-      const rasterizeLocally = async (html: string): Promise<string> => {
-        const lease = await lifecycle.acquireLease()
-        try {
-          const page = await lease.browser.newPage().catch(async (e: unknown) => {
-            await lease.retire()
-            throw e
-          })
-          try {
-            if (page.runScript === undefined) return ""
-            await page.setContent(html)
-            return await page.runScript(RASTER_SCRIPT)
-          } finally {
-            await page.close().catch(() => undefined)
-          }
-        } finally {
-          await lease.release()
-        }
-      }
-
       const rasterize: Rasterize = async (fragments) => {
         const html = rasterPageHtml(fragments)
         const browserRun = getWorkerBrowserRun()
@@ -397,7 +397,7 @@ export function makeExportServiceLive(options: ExportServiceOptions = {}) {
             try: () =>
               browserRun !== undefined
                 ? runScriptWithBrowserRun(browserRun, html, RASTER_SCRIPT, RASTER_DONE_SELECTOR)
-                : rasterizeLocally(html),
+                : rasterizeLocally(lifecycle, html),
             catch: (e) => new ExportError({ reason: "Failed to rasterize DOCX images", cause: e })
           })).pipe(
             Effect.timeout("20 seconds"),
