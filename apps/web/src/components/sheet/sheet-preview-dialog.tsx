@@ -9,9 +9,17 @@ import {
   DialogTitle,
   LoadingSpinner
 } from "@teacher-exam/ui"
-import { useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import { api, unwrapApiEither } from "../../lib/api.js"
-import { BankQuestionReadonlyBody } from "../bank/bank-question-readonly-body.js"
+
+const loadQuestions = () => import("./sheet-preview-questions.js")
+const SheetPreviewQuestions = lazy(() => loadQuestions().then((mod) => ({ default: mod.SheetPreviewQuestions })))
+
+const loadingFallback = (
+  <div className="flex justify-center py-12">
+    <LoadingSpinner />
+  </div>
+)
 
 interface SheetPreviewDialogProps {
   examId: string | null
@@ -43,6 +51,7 @@ function SheetPreviewDialog({
     let active = true
     setLoading(true)
     setError(null)
+    loadQuestions().catch(() => undefined)
     void api.exams
       .get(examId)
       .then((result) => {
@@ -73,13 +82,7 @@ function SheetPreviewDialog({
         <DialogHeader>
           <DialogTitle>{title ?? exam?.title ?? "Pratinjau lembar"}</DialogTitle>
         </DialogHeader>
-        {loading ?
-          (
-            <div className="flex justify-center py-12">
-              <LoadingSpinner />
-            </div>
-          ) :
-          null}
+        {loading ? loadingFallback : null}
         {!loading && error ?
           <p className="text-body-sm text-danger-700">{error}</p> :
           null}
@@ -92,16 +95,9 @@ function SheetPreviewDialog({
           null}
         {!loading && !error && acceptedQuestions.length > 0 ?
           (
-            <div className="space-y-6 flex-1 overflow-y-auto">
-              {acceptedQuestions.map((question) => (
-                <div key={question.id} className="rounded-md border border-border-default p-4">
-                  <p className="text-caption font-semibold text-text-tertiary mb-2">
-                    Soal {question.number}
-                  </p>
-                  <BankQuestionReadonlyBody question={question} />
-                </div>
-              ))}
-            </div>
+            <Suspense fallback={loadingFallback}>
+              <SheetPreviewQuestions questions={acceptedQuestions} />
+            </Suspense>
           ) :
           null}
         <DialogFooter className="gap-2 sm:gap-2 pt-4 border-t border-border-default mt-4">

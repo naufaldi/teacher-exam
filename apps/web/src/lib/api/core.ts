@@ -66,7 +66,7 @@ export function unwrapApiEither<A>(result: Either.Either<A, ApiClientFailure>): 
 const PREFETCH_PREFIX = "prefetch:"
 const PREFETCH_TTL_MS = 10_000
 
-/** Starts a GET early; the next GET of the same path reuses it once if it succeeded. */
+/** Starts a GET early; the next GET of the same path reuses its result once. */
 export function prefetchApi(path: string): void {
   const key = PREFETCH_PREFIX + path
   if (readCache(key)) return
@@ -87,8 +87,7 @@ export async function apiFetchEither<T>(
   const prefetched = readCache<Either.Either<T, ApiClientFailure>>(key)
   if (!prefetched) return requestEither<T>(path, init)
   dropCache(key)
-  const result = await prefetched.catch(() => undefined)
-  return result && Either.isRight(result) ? result : requestEither<T>(path, init)
+  return prefetched
 }
 
 async function requestEither<T>(

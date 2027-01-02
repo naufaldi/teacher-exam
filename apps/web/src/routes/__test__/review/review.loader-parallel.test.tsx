@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest"
-import { pendingApiOk } from "../../../lib/api-test-utils"
 import { api } from "../../../lib/api"
+import { pendingApiOk } from "../../../lib/api-test-utils"
 import { makeExamWithQuestions } from "./fixtures"
 import { getLoader, mockApiResolvedValueOnce, mockExamsGet } from "./setup"
 

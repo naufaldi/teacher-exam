@@ -115,12 +115,11 @@ describe("prefetchApi", () => {
     expect(calls("/exams")).toBe(2)
   })
 
-  it("refetches when the prefetched list failed", async () => {
-    mockFetch.mockImplementation(async (url: string) => url.endsWith("/exams") ? json({}, 500) : respond(url))
+  it("does not repeat a rate-limited prefetch", async () => {
+    mockFetch.mockResolvedValueOnce(json({}, 429))
     prefetchApi("/exams")
-    mockFetch.mockImplementation(async (url: string) => respond(url))
-    expect(Either.isRight(await examsApi.list())).toBe(true)
-    expect(calls("/exams")).toBe(2)
+    expect(Either.isLeft(await examsApi.list())).toBe(true)
+    expect(calls("/exams")).toBe(1)
   })
 
   it("ignores a stale prefetch", async () => {
