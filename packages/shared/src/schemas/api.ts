@@ -3,7 +3,7 @@ import { ExamDateInputSchema } from "../exam-date.js"
 import { EXAM_TITLE_MAX_LENGTH } from "../exam-title.js"
 import { SubjectCatalogItemSchema } from "./catalog.js"
 import { PdfUploadIdSchema, SchoolAddressSchema, SchoolLogoDataUrlSchema } from "./entities.js"
-import type { ExamWithQuestions, PublicExamWithQuestions } from "./entities.js"
+import type { ExamWithQuestions } from "./entities.js"
 import { SourceModeSchema } from "./pdf-upload.js"
 import {
   AnswerKeyCheckModeSchema,
@@ -156,7 +156,6 @@ export type HealthResponse = typeof HealthResponseSchema.Type
 
 // ── API Response type aliases ──────────────────────────────
 export type ExamDetailResponse = ExamWithQuestions
-export type PublicExamDetailResponse = PublicExamWithQuestions
 
 // Re-export entity types for convenient single-import in apps/web
 export type { Exam, ExamWithQuestions, PdfUpload, Question, UserProfile } from "./entities.js"

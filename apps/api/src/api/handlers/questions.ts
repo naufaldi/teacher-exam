@@ -15,10 +15,9 @@ import { readSnapshot } from "../../lib/question-snapshot"
 import { buildQuestionUpdate, hasContentEdit, hasQuestionChanges } from "../../lib/question-update"
 import { TeacherExamApi } from "../definition"
 import { runDb } from "../lib/db-effect"
-import { aiError, rejected } from "../lib/exam-errors"
 import { decodeOrFail422 } from "../lib/validate-payload"
 import { AiClient } from "../services/ai"
-import { conflict, databaseError } from "./http-errors"
+import { aiError, conflict, databaseError, rejected } from "./http-errors"
 import { addQuestionEffect, deleteQuestionEffect, reorderQuestionsEffect } from "./question-compose-effects"
 import {
   removeQuestionImageEffect,

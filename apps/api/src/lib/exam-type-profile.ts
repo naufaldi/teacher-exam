@@ -26,7 +26,6 @@ type DifficultyDist = Record<QuestionDifficulty, number>
 /** Sheet defaults shared with the Generate page. */
 const sheetDefaults = (type: ExamType) => ({
   defaultTotalSoal: DEFAULT_TOTAL_SOAL[type],
-  kopLabel: EXAM_TYPE_KOP_LABELS[type],
   composition: DEFAULT_COMPOSITION[type]
 })
 
@@ -41,8 +40,6 @@ export interface ExamTypeProfile {
   stemHint: string
   /** 1-2 sentence framing that opens the prompt. */
   promptPreamble: string
-  /** Uppercase label printed on the exam sheet header (kop). */
-  kopLabel: string
   /** Default question-type composition summing to defaultTotalSoal. Use resolveComposition() to scale to other totals. */
   composition: Composition
 }
@@ -103,7 +100,7 @@ export function resolveExamGuidance(
     return {
       cognitiveLevels: ["C1", "C2"],
       promptPreamble: `Lembar ini untuk ${
-        EXAM_TYPE_PROFILE[examType].kopLabel
+        EXAM_TYPE_KOP_LABELS[examType]
       } bagi pembaca awal. Ukur pengenalan dan pemahaman konkret.`,
       stemHint: "Gunakan stimulus sangat singkat (1-2 kalimat sederhana) dan situasi yang akrab bagi anak."
     }

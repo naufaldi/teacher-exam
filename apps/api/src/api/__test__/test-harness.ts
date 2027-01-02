@@ -48,7 +48,6 @@ import type { ExportService } from "../services/export-service"
 import { ExportServiceLive } from "../services/export-service"
 import { FilesystemObjectStorageLive } from "../services/object-storage-filesystem"
 import { TestSoalImageModelLive } from "../services/soal-image-model"
-import { createTestDbLayer, TestSqlLayer } from "../services/test-db"
 
 import type { AiService } from "../../services/AiService"
 
@@ -125,11 +124,8 @@ function createMiddlewareLayer(opts: {
   return Layer.mergeAll(authMiddlewareLayer, superAdminLayer, rateLayer, aiRateLayer, publicBankRateLayer)
 }
 
-const TestDbLayer = createTestDbLayer(db as unknown as AppDb)
-
 export function createHttpApiTestLayer(opts: {
   userId?: string
-  authenticated?: boolean
   aiService?: AiService
   rateLimit?: {
     windows: ReadonlyArray<{ windowMs: number; max: number }>
@@ -143,9 +139,9 @@ export function createHttpApiTestLayer(opts: {
   authLayer?: Layer.Layer<AuthService>
   curriculumLayer?: Layer.Layer<CurriculumService>
   exportServiceLayer?: Layer.Layer<ExportService>
-  dbLayer?: Layer.Layer<DbClient | SqlClient>
-} = {}) {
-  const dbLayer = opts.dbLayer ?? Layer.merge(TestDbLayer, TestSqlLayer)
+  dbLayer: Layer.Layer<DbClient | SqlClient>
+}) {
+  const { dbLayer } = opts
   const apiLayer = HttpApiBuilder.api(TeacherExamApi).pipe(
     Layer.provide(HandlerLayers),
     Layer.provide(
@@ -176,7 +172,7 @@ export function createHttpApiTestLayer(opts: {
   )
 }
 
-export function buildTestHandler(opts: Parameters<typeof createHttpApiTestLayer>[0] = {}) {
+export function buildTestHandler(opts: Parameters<typeof createHttpApiTestLayer>[0]) {
   const { dispose, handler } = HttpApiBuilder.toWebHandler(createHttpApiTestLayer(opts))
 
   return {

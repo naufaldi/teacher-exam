@@ -1,11 +1,13 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
+import { Either } from "effect"
 import { expect, it, vi } from "vitest"
-import { apiOk, pendingApiOk } from "../../../lib/api-test-utils"
 import { useAdminPages } from "../use-admin-data"
+
+const apiOk = <T>(value: T) => Promise.resolve(Either.right(value))
 
 it.each(["unmount", "search"])("stops an in-flight multi-page reload on %s", async (action) => {
   const firstPage = { items: ["A"], nextOffset: 1 }
-  const pending = pendingApiOk(firstPage)
+  const pending = Promise.withResolvers<Either.Either<typeof firstPage>>()
   const load = vi.fn((offset: number) => apiOk(offset === 0 ? firstPage : { items: ["B"], nextOffset: null }))
   const search = vi.fn(() => apiOk({ items: ["C"], nextOffset: null }))
   const { rerender, result, unmount } = renderHook(
@@ -20,7 +22,7 @@ it.each(["unmount", "search"])("stops an in-flight multi-page reload on %s", asy
 
   if (action === "unmount") unmount()
   else rerender("filtered")
-  await act(async () => pending.resolve())
+  await act(async () => pending.resolve(Either.right(firstPage)))
 
   expect(load.mock.calls).toEqual([[0], [1], [0]])
   if (action === "search") {

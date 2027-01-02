@@ -19,7 +19,6 @@ import { logAiEvent } from "./ai-log"
 import { traceScores } from "./ai-tracing"
 import { checkAnswerKeys } from "./answer-key-check"
 import { attachTopicDiagram } from "./attach-topic-diagram"
-import { EXAM_SUBJECT_ENUM_MIGRATE_MESSAGE, isExamSubjectEnumMismatch } from "./db-errors"
 import { generationBudgetMs } from "./effect-ai/settings"
 import { EXAM_TYPE_PROFILE, resolveComposition, resolveDifficultyDist } from "./exam-type-profile"
 import { fetchExamWithQuestions } from "./exams-query"
@@ -341,7 +340,6 @@ export function executeGenerateExam(
     const inserted = yield* Effect.either(writeBatch(writes, lease))
     if (Either.isLeft(inserted)) {
       const err = inserted.left
-      if (isExamSubjectEnumMismatch(err)) return databaseFailure(EXAM_SUBJECT_ENUM_MIGRATE_MESSAGE)
       return databaseFailure(err instanceof Error ? err.message : "Database error")
     }
 

@@ -162,15 +162,6 @@ export class ApiInvalidJsonBody400 extends Schema.TaggedError<ApiInvalidJsonBody
   HttpApiSchema.annotations({ status: 400 })
 ) {}
 
-export class ApiInvalidJsonBodyWithCode extends Schema.TaggedError<ApiInvalidJsonBodyWithCode>()(
-  "ApiInvalidJsonBodyWithCode",
-  {
-    error: Schema.Literal("Invalid JSON body"),
-    code: Schema.Literal("BAD_REQUEST")
-  },
-  HttpApiSchema.annotations({ status: 400 })
-) {}
-
 export class ApiValidationError422NoDetails extends Schema.TaggedError<ApiValidationError422NoDetails>()(
   "ApiValidationError422NoDetails",
   {

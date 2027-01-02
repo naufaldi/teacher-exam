@@ -8,8 +8,8 @@ import { examHasActiveSession, fetchQuestionRows, ownedExam } from "../../lib/ex
 import { TeacherExamApi } from "../definition"
 import { browseSheets, findSheet, inBank, toBankSheet } from "../lib/bank-kit"
 import { runDb } from "../lib/db-effect"
-import { invalidInput } from "../lib/exam-errors"
 import { userContext } from "../lib/route-kit"
+import { invalidInput } from "./http-errors"
 
 const ownSheets = (userId: string) => and(inBank, eq(exams.userId, userId))
 

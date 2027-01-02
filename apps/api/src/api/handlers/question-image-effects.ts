@@ -16,13 +16,13 @@ import { requireOwnedQuestion } from "../../lib/exams-query"
 import { detectGptImageMediaType, stimulusSvgPrompt } from "../../lib/gpt-image"
 import { questionToRow, rowToQuestion } from "../../lib/question-mapper"
 import { runDb } from "../lib/db-effect"
-import { aiError, invalidInput } from "../lib/exam-errors"
 import { writeOne } from "../lib/route-kit"
 import { decodeOrFail422 } from "../lib/validate-payload"
 import { AiClient } from "../services/ai"
 import { DbClient } from "../services/db"
 import { SoalImageModel } from "../services/soal-image-model"
 import { questionsChanged } from "./discussion-effects"
+import { aiError, invalidInput } from "./http-errors"
 
 /** Writes columns of one question and touches its exam. */
 export function writeQuestion(

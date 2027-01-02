@@ -33,7 +33,7 @@ export const authClient = createAuthClient({
   ]
 })
 
-export const { getSession, signIn, useSession } = authClient
+export const { getSession, signIn } = authClient
 
 /** Signs out and forgets everything cached for the session. */
 export async function signOut() {

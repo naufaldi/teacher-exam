@@ -2,10 +2,10 @@ import * as HttpApiBuilder from "@effect/platform/HttpApiBuilder"
 import { Effect, Match } from "effect"
 import { generateExam } from "../../lib/ai-generate"
 import { TeacherExamApi } from "../definition"
-import { ApiAiGenerationError, ApiValidationError400, ApiValidationError422 } from "../errors/http"
+import { ApiAiGenerationError, ApiValidationError400 } from "../errors/http"
 import { CurrentUser } from "../middleware/auth"
 import { AiClient } from "../services/ai"
-import { conflict, databaseError } from "./http-errors"
+import { conflict, databaseError, invalidInput } from "./http-errors"
 
 export const AiLive = HttpApiBuilder.group(
   TeacherExamApi,
@@ -31,8 +31,7 @@ export const AiLive = HttpApiBuilder.group(
           Match.tag("conflict_error", ({ details }) => conflict(details)),
           Match.tag(
             "insufficient_materi",
-            ({ details }) =>
-              Effect.fail(new ApiValidationError422({ error: "Validation failed", code: "VALIDATION_ERROR", details }))
+            ({ details }) => invalidInput(details)
           ),
           Match.tag(
             "ai_error",

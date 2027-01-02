@@ -19,12 +19,11 @@ import {
 import { questionToRow } from "../../lib/question-mapper"
 import { recordQuestionDeletion } from "../../lib/question-quality"
 import { runDb } from "../lib/db-effect"
-import { rejected } from "../lib/exam-errors"
 import { decodeOrFail422 } from "../lib/validate-payload"
 import { writeBatch } from "../lib/write-batch"
 import { type AppDb, DbClient } from "../services/db"
 import { questionsChanged } from "./discussion-effects"
-import { conflict, notFound } from "./http-errors"
+import { conflict, notFound, rejected } from "./http-errors"
 
 type Write = Parameters<typeof writeBatch>[0][number]
 
