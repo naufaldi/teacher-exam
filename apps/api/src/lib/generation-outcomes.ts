@@ -6,7 +6,9 @@ import { Cause, Effect, Exit, Match, Option } from "effect"
 import { runDb } from "../api/lib/db-effect"
 import { DbClient } from "../api/services/db"
 import type { GenerateExamResult } from "./ai-generate"
+import { traceOperation } from "./ai-tracing"
 import { EXAM_TYPE_PROFILE } from "./exam-type-profile"
+import { pruneQuestionQualityEvents, recordGeneratedQuestions } from "./question-quality"
 
 export const GENERATION_OUTCOME_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
 
@@ -86,6 +88,42 @@ function requestFields(input: GenerateExamInput) {
   }
 }
 
+/** Traces one generation attempt, links the trace to its outcome row and records the provenance of its questions. */
+export function observeGeneration<E, R>(
+  outcomeId: string,
+  mode: "direct" | "queued",
+  input: GenerateExamInput,
+  generation: Effect.Effect<GenerateExamResult, E, R>
+): Effect.Effect<GenerateExamResult, E, R | DbClient> {
+  return traceOperation("exam.generate", generation, {
+    attributes: () => {
+      const fields = requestFields(input)
+      return {
+        outcome_id: outcomeId,
+        mode,
+        subject: fields.subject ?? "custom",
+        grade: fields.grade,
+        exam_type: fields.examType,
+        source_mode: fields.sourceMode,
+        review_mode: fields.reviewMode,
+        questions_target: fields.questionsTarget,
+        answer_key_check: input.answerKeyCheck ?? "off"
+      }
+    },
+    summarize: (exit) => {
+      const outcome = classifyGenerationExit(exit)
+      return {
+        failed: outcome.status === "failed",
+        attributes: {
+          outcome: outcome.status,
+          failure_stage: outcome.failureStage,
+          questions_count: outcome.questionsCount
+        }
+      }
+    }
+  }).pipe(Effect.onExit((exit) => recordGeneratedQuestions(input, exit)))
+}
+
 function bestEffort<A, E, R>(write: Effect.Effect<A, E, R>): Effect.Effect<void, never, R> {
   return write.pipe(
     Effect.asVoid,
@@ -123,7 +161,7 @@ export function trackDirectGeneration<E, R>(
         })
       )
     ))
-    const exit = yield* Effect.exit(generation)
+    const exit = yield* Effect.exit(observeGeneration(id, "direct", input, generation))
     const finishedAt = new Date()
     yield* bestEffort(Effect.suspend(() =>
       runDb(
@@ -246,6 +284,7 @@ export function pruneGenerationOutcomes(now: Date = new Date()): Effect.Effect<v
   return Effect.gen(function*() {
     const db = yield* DbClient
     const cutoff = new Date(now.getTime() - GENERATION_OUTCOME_RETENTION_MS)
+    yield* pruneQuestionQualityEvents(cutoff)
     yield* runDb(db.delete(generationOutcomes).where(lt(generationOutcomes.createdAt, cutoff)))
   }).pipe((write) => bestEffort(write))
 }

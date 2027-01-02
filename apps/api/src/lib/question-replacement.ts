@@ -71,7 +71,7 @@ export function planReplacement(args: {
     classContext: exam.classContext
   })
 
-  const toColumns = (reply: GeneratedQuestion) => {
+  const toQuestion = (reply: GeneratedQuestion) => {
     const generated = { ...(isMath ? normalizeGeneratedQuestionLatexFields(reply) : reply), topic, difficulty }
     const converted = convertGeneratedToQuestion(
       generated,
@@ -84,10 +84,13 @@ export function planReplacement(args: {
       },
       isMath ? validateGeneratedQuestionLatex(generated) : { _tag: "valid" }
     )
-    const next = citeQuestionSourcePage(
+    return citeQuestionSourcePage(
       applyQualityFindings(converted, checkReplacementQuality(converted, siblings)),
       grounding.material
     )
+  }
+
+  const toColumns = (next: Question) => {
     const columns = questionToRow(next)
     return {
       ...columns,
@@ -104,6 +107,7 @@ export function planReplacement(args: {
   return {
     type,
     request: { ...prompt, expectedCount: 1, figures: isMath, operation: "regenerate" as const },
+    toQuestion,
     toColumns
   }
 }

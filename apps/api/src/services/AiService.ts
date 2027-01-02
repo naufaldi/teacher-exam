@@ -8,6 +8,7 @@ import type { Stream } from "effect"
 import { Duration, Effect, Either, Schedule, Schema } from "effect"
 import { AiGenerationError } from "../errors"
 import { logAiEvent } from "../lib/ai-log"
+import { traceAiService } from "../lib/ai-tracing"
 import { DEFAULT_DISCUSSION_MODEL, DEFAULT_MODEL } from "../lib/effect-ai/constants"
 import {
   createModelLayersFromResolved,
@@ -418,14 +419,14 @@ function wrapPdfAnthropicProxy(primary: AiService, getAnthropicService: () => Ai
 
 function createAiServiceFromResolved(config: ResolvedModelLayerConfig): AiService {
   const layers = createModelLayersFromResolved(config)
-  return createAiService({
+  return traceAiService(createAiService({
     layers,
     provider: config.provider,
     ...(config.apiUrl !== undefined ? { baseURL: config.apiUrl } : {}),
     model: config.model,
     pdfModel: config.pdfModel,
     discussionModel: config.discussionModel
-  })
+  }))
 }
 
 export function createDefaultAiService(): AiService {

@@ -51,3 +51,15 @@ export function listBabTopicsFromMarkdown(
       label: formatBabLabel(block.num, block.title)
     }))
 }
+
+export function parseChosenBabNumbers(topics: ReadonlyArray<string>): ReadonlyArray<number> {
+  const numbers: Array<number> = []
+  for (const topic of topics) {
+    const match = /^Bab\s+(\d+)/i.exec(topic.trim())
+    const raw = match?.[1]
+    if (raw === undefined) continue
+    const bab = Number.parseInt(raw, 10)
+    if (!numbers.includes(bab)) numbers.push(bab)
+  }
+  return numbers
+}

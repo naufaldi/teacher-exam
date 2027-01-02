@@ -1,4 +1,6 @@
 /**
+ * @deprecated Legacy. Use the eval suite in apps/api/evals (docs/qa/generation-evals.md).
+ *
  * PRD v3 Phase 1 live QA sampling — 50 questions per (subject × grade).
  *
  * Usage:

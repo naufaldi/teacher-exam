@@ -1,5 +1,7 @@
 # C8 Matematika LaTeX QA Checklist
 
+> **Legacy:** `qa:samples` is superseded by the [generation eval suite](generation-evals.md).
+
 ## Automated Fixture Run
 
 Run 50 fixture samples without calling a paid AI provider:

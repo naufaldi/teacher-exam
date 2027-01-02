@@ -17,6 +17,7 @@ import {
   reclaimStaleRunningJobs
 } from "../lib/generation-job-service"
 import {
+  observeGeneration,
   pruneGenerationOutcomes,
   recordQueuedGenerationFinished,
   recordQueuedGenerationStarted
@@ -71,7 +72,9 @@ function runClaimedGenerationJob(
     }
 
     const { userId, ...input } = stored
-    const generation = yield* Effect.exit(executeGenerateExam(userId, input, aiService, { examId, lease }))
+    const generation = yield* Effect.exit(
+      observeGeneration(lease.jobId, "queued", input, executeGenerateExam(userId, input, aiService, { examId, lease }))
+    )
     yield* recordQueuedGenerationFinished(lease.jobId, lease.startedAt, generation)
     const result = yield* generation.pipe(
       Effect.catchTag(

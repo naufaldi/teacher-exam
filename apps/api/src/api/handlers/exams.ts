@@ -5,6 +5,7 @@ import { duplicateExamTitle, resolveExamSubjectLabel, UpdateExamInputSchema } fr
 import type { ExamShareResponse, ExamWithQuestions } from "@teacher-exam/shared"
 import { and, desc, eq, getTableColumns, sql } from "drizzle-orm"
 import { Effect } from "effect"
+import { traceOperation } from "../../lib/ai-tracing"
 import { cloneExam, COPIED_EXAM_FIELDS } from "../../lib/exam-clone"
 import { buildExamUpdateData } from "../../lib/exams-mutations"
 import { examHasActiveSession, fetchExamWithQuestions, toExam } from "../../lib/exams-query"
@@ -270,7 +271,9 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
         const { id } = path
         const aiService = yield* AiClient
 
-        const result = yield* validateExamCurriculum(id, userId, aiService).pipe(
+        const result = yield* traceOperation("exam.validate", validateExamCurriculum(id, userId, aiService), {
+          retrieval: true
+        }).pipe(
           Effect.mapError(
             () =>
               new ApiDatabaseError({

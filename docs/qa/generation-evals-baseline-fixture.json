@@ -1,0 +1,208 @@
+{
+  "source": "offline-fixture",
+  "note": "OFFLINE FIXTURE BASELINE. Scored from synthetic, script-generated outputs in apps/api/evals/fixtures/outputs.json. This is NOT output from gpt-6-luna or any other model. To record the first live baseline run: AI_PROVIDER=openai AI_MODEL=gpt-6-luna pnpm --filter @teacher-exam/api eval:live --confirm-spend --limit all --max-cost-usd 2 --record-baseline docs/qa/generation-evals-baseline-live.json",
+  "model": "none (synthetic fixtures)",
+  "judgeModel": null,
+  "promptVersion": "71591ed8802a",
+  "createdAt": "2027-01-02T09:38:27.289Z",
+  "datasetVersion": "v1",
+  "plannedCases": 24,
+  "stopReason": null,
+  "metrics": { "validOutput": 0.9958, "typeMix": 0.9917, "difficultyMix": 0.9542, "topicCoverage": 0.9545, "uniqueness": 0.9958, "answerBalance": 0.9336, "latexValidity": 0.9857, "diagramValidity": 0.75, "qualityChecks": 0.9625, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+  "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 },
+  "cases": [
+    {
+      "id": "ipas-5-sts",
+      "scores": { "validOutput": 0.9, "typeMix": 0.9, "difficultyMix": 0.9, "topicCoverage": 1, "uniqueness": 1, "answerBalance": 1, "latexValidity": null, "diagramValidity": null, "qualityChecks": 1, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "mtk-4-formatif",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": null, "uniqueness": 1, "answerBalance": 0.8571428571428572, "latexValidity": 1, "diagramValidity": 0.5, "qualityChecks": 1, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "bindo-2-latihan",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 0, "topicCoverage": null, "uniqueness": 1, "answerBalance": 1, "latexValidity": null, "diagramValidity": null, "qualityChecks": 0.7, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "bing-5-sas",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": 1, "uniqueness": 1, "answerBalance": 1, "latexValidity": null, "diagramValidity": null, "qualityChecks": 1, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "pancasila-4-formatif",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": null, "uniqueness": 1, "answerBalance": 1, "latexValidity": null, "diagramValidity": null, "qualityChecks": 1, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "ipas-5-pdf-guru",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": null, "uniqueness": 1, "answerBalance": 1, "latexValidity": null, "diagramValidity": null, "qualityChecks": 1, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "mtk-1-latihan",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": null, "uniqueness": 1, "answerBalance": 1, "latexValidity": 1, "diagramValidity": null, "qualityChecks": 1, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "ipas-3-formatif",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": null, "uniqueness": 1, "answerBalance": 1, "latexValidity": null, "diagramValidity": null, "qualityChecks": 1, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "bindo-5-tka",
+      "scores": { "validOutput": 1, "typeMix": 0.9, "difficultyMix": 1, "topicCoverage": 1, "uniqueness": 1, "answerBalance": 0.8, "latexValidity": null, "diagramValidity": null, "qualityChecks": 0.9, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "pancasila-1-latihan",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": null, "uniqueness": 1, "answerBalance": 1, "latexValidity": null, "diagramValidity": null, "qualityChecks": 1, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "bing-3-formatif",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": null, "uniqueness": 1, "answerBalance": 0, "latexValidity": null, "diagramValidity": null, "qualityChecks": 0.7, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "mtk-5-tka",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": 1, "uniqueness": 1, "answerBalance": 1, "latexValidity": 1, "diagramValidity": 1, "qualityChecks": 1, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "mtk-4-pdf-combine",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": null, "uniqueness": 1, "answerBalance": 1, "latexValidity": 1, "diagramValidity": null, "qualityChecks": 1, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "ipas-4-sas",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": 1, "uniqueness": 0.9, "answerBalance": 0.75, "latexValidity": null, "diagramValidity": null, "qualityChecks": 0.9, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "bindo-1-formatif",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": null, "uniqueness": 1, "answerBalance": 1, "latexValidity": null, "diagramValidity": null, "qualityChecks": 1, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "pancasila-5-sts",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": 0.5, "uniqueness": 1, "answerBalance": 1, "latexValidity": null, "diagramValidity": null, "qualityChecks": 0.9, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "bing-6-tka",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": null, "uniqueness": 1, "answerBalance": 1, "latexValidity": null, "diagramValidity": null, "qualityChecks": 1, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "mtk-2-formatif",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": null, "uniqueness": 1, "answerBalance": 1, "latexValidity": 1, "diagramValidity": null, "qualityChecks": 1, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "bindo-3-sts",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": 1, "uniqueness": 1, "answerBalance": 1, "latexValidity": null, "diagramValidity": null, "qualityChecks": 1, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "ipas-6-tka",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": 1, "uniqueness": 1, "answerBalance": 1, "latexValidity": null, "diagramValidity": null, "qualityChecks": 1, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "mtk-6-sas",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": 1, "uniqueness": 1, "answerBalance": 1, "latexValidity": 0.9, "diagramValidity": null, "qualityChecks": 1, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "pancasila-6-sas",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": 1, "uniqueness": 1, "answerBalance": 1, "latexValidity": null, "diagramValidity": null, "qualityChecks": 1, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "bing-4-latihan",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": null, "uniqueness": 1, "answerBalance": 1, "latexValidity": null, "diagramValidity": null, "qualityChecks": 1, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    },
+    {
+      "id": "mtk-3-sts",
+      "scores": { "validOutput": 1, "typeMix": 1, "difficultyMix": 1, "topicCoverage": 1, "uniqueness": 1, "answerBalance": 1, "latexValidity": 1, "diagramValidity": null, "qualityChecks": 1, "keyCheckPass": null, "replacementValid": null, "answerAgreement": null, "grounding": null, "gradeFit": null, "distractors": null, "clarity": null },
+      "questions": [],
+      "disagreements": [],
+      "verdicts": [],
+      "usage": { "calls": 0, "failedCalls": 0, "inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0, "costUsd": 0 }
+    }
+  ],
+  "calls": []
+}

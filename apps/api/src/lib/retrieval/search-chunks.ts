@@ -5,7 +5,7 @@ import { Effect } from "effect"
 import type { ApiDatabaseError } from "../../api/errors/http"
 import { runDb } from "../../api/lib/db-effect"
 import { DbClient } from "../../api/services/db"
-import { cosineSimilarity, embedText } from "./embed"
+import { searchTerms } from "./select-chunks"
 import { makeWordRanking } from "./word-ranking"
 
 export interface RetrievalChunk {
@@ -45,19 +45,22 @@ function insertTopK(top: Array<RetrievalChunk>, chunk: RetrievalChunk, topK: num
   if (top.length > topK) top.pop()
 }
 
-export function rankDocumentChunks(
-  filters: ChunkFilters,
-  queries: ReadonlyArray<string>,
-  topK = TOP_K
-): Effect.Effect<RankedChunks, ApiDatabaseError, DbClient | SqlClient> {
+export type StoredChunk = Omit<RetrievalChunk, "score">
+
+export interface LoadedChunks {
+  readonly chunks: ReadonlyArray<StoredChunk>
+  readonly scanned: number
+  readonly capped: boolean
+}
+
+/** Reads the chunks of the given documents in insertion order, up to `MAX_SCANNED_CHUNKS`. */
+export function loadDocumentChunks(
+  filters: ChunkFilters
+): Effect.Effect<LoadedChunks, ApiDatabaseError, DbClient | SqlClient> {
   return Effect.gen(function*() {
     const db = yield* DbClient
     const rowid = sql<number>`${documentChunks}.rowid`
-    const isTeacherPdf = filters.source === "teacher_pdf"
-    const queryVectors = isTeacherPdf ? [] : queries.map((query) => embedText(query))
-    const wordRanking = makeWordRanking(isTeacherPdf ? queries : [])
-    const pdfChunks: Array<Omit<RetrievalChunk, "score">> = []
-    const tops = queries.map((): Array<RetrievalChunk> => [])
+    const chunks: Array<StoredChunk> = []
     const babSet = filters.source === "corpus" && filters.babNumbers !== undefined
       ? new Set(filters.babNumbers.map((bab) => String(bab)))
       : null
@@ -80,8 +83,7 @@ export function rankDocumentChunks(
               rowid,
               id: documentChunks.id,
               content: documentChunks.content,
-              metadata: documentChunks.metadata,
-              embedding: isTeacherPdf ? sql<null>`null` : documentChunks.embedding
+              metadata: documentChunks.metadata
             })
             .from(documentChunks)
             .where(
@@ -94,23 +96,7 @@ export function rankDocumentChunks(
           const metadata = (row.metadata ?? {}) as Record<string, unknown>
           const babNumber = metadata["babNumber"] !== undefined ? String(metadata["babNumber"]) : null
           if (babSet !== null && babNumber !== null && !babSet.has(babNumber)) continue
-          if (isTeacherPdf) {
-            wordRanking.add(row.content)
-            pdfChunks.push({ id: row.id, content: row.content, metadata })
-            continue
-          }
-          const stored = row.embedding ?? []
-          const embedding = stored.length > 0 ? stored : embedText(row.content)
-          queryVectors.forEach((vector, index) => {
-            const top = tops[index]
-            if (top === undefined) return
-            insertTopK(top, {
-              id: row.id,
-              content: row.content,
-              metadata,
-              score: cosineSimilarity(vector, embedding)
-            }, topK)
-          })
+          chunks.push({ id: row.id, content: row.content, metadata })
         }
         scanned += rows.length
         const last = rows[rows.length - 1]
@@ -119,13 +105,24 @@ export function rankDocumentChunks(
         if (scanned >= MAX_SCANNED_CHUNKS) capped = true
       }
     }
-    if (isTeacherPdf) {
-      wordRanking.scores().forEach((scores, query) => {
-        const top = tops[query]
-        if (top === undefined) return
-        pdfChunks.forEach((chunk, index) => insertTopK(top, { ...chunk, score: scores[index] ?? 0 }, topK))
-      })
-    }
-    return { perQuery: tops, scanned, capped }
+    return { chunks, scanned, capped }
+  })
+}
+
+/** Returns the `topK` best BM25 matches per query, filling with unmatched chunks in document order. */
+export function rankDocumentChunks(
+  filters: ChunkFilters,
+  queries: ReadonlyArray<string>,
+  topK = TOP_K
+): Effect.Effect<RankedChunks, ApiDatabaseError, DbClient | SqlClient> {
+  return Effect.map(loadDocumentChunks(filters), ({ capped, chunks, scanned }) => {
+    const wordRanking = makeWordRanking(queries.map((query) => searchTerms(query)))
+    for (const chunk of chunks) wordRanking.add(chunk.content)
+    const perQuery = wordRanking.scores().map((scores) => {
+      const top: Array<RetrievalChunk> = []
+      chunks.forEach((chunk, index) => insertTopK(top, { ...chunk, score: scores[index] ?? 0 }, topK))
+      return top
+    })
+    return { perQuery, scanned, capped }
   })
 }

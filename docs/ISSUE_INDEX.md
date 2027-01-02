@@ -137,6 +137,9 @@ Updated by `scripts/sync-github-progress.mjs` on merged PRs; edit rows here when
 | Extra | — | #388 | Answer key and sheet quality checks | open | apps/api/src/lib/question-quality-checks.ts | — |
 | Extra | — | #389 | Reuse exam grounding and fix prompt conflicts | open | apps/api/src/lib/exam-grounding.ts | — |
 | Extra | — | #395 | Bounded AI calls and parallel generation | open | apps/api/src/lib/generation-plan.ts | — |
+| Extra | — | #385 | Trace AI calls with Langfuse over OpenTelemetry | open | apps/api/src/api/__test__/ai-tracing.test.ts | — |
+| Extra | — | #386 | Eval suite for generated question quality | open | apps/api/evals/ | — |
+| Extra | — | #390 | Question quality signals from teacher edits | open | packages/db/src/schema/question-quality-events.ts | — |
 | M7 | #204 | — | M7 PRD v8 + RFC generate PDF enhancement docs | open | docs/PRD-v8-generate-pdf-enhancement.md | PR #203 |
 | M7 | #204 | #216 | M7.F0 corpus v2 richer text | open | apps/api/src/curriculum/md/ | — |
 | M7 | #204 | #207 | M7.F1 R2 upload + 3-mode schema + basic generate | open | apps/api/src/lib/pdf-upload-service.ts | PR #203 scaffold |
@@ -157,6 +160,7 @@ Updated by `scripts/sync-github-progress.mjs` on merged PRs; edit rows here when
 | M7 | #204 | #235 | P2 Bank privacy defaults | open | packages/db/src/schema/exams.ts | — |
 | M7 | #204 | #236 | P3 Real RAG + R2 + imageRefs | open | apps/api/src/lib/retrieval/ | — |
 | M7 | #204 | #237 | P4 Learning-loop data foundation | open | packages/db/src/schema/classes.ts | — |
+| M7 | #204 | #391 | Retrieval recall, per-topic quotas and citations | open | apps/api/src/lib/retrieval/__test__/retrieval-recall.test.ts | — |
 
 ## Related PRs (recent)
 

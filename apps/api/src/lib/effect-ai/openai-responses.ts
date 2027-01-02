@@ -38,6 +38,7 @@ export interface OpenAiFinishPart {
     readonly outputTokens: number
     readonly totalTokens: number
     readonly cachedInputTokens?: number
+    readonly reasoningTokens?: number
   }
 }
 
@@ -304,16 +305,19 @@ interface OpenAiUsageBody {
   readonly input_tokens?: number
   readonly input_tokens_details?: { readonly cached_tokens?: number }
   readonly output_tokens?: number
+  readonly output_tokens_details?: { readonly reasoning_tokens?: number }
   readonly total_tokens?: number
 }
 
 function readUsage(body: { readonly usage?: OpenAiUsageBody }): OpenAiFinishPart["usage"] {
   const cached = body.usage?.input_tokens_details?.cached_tokens
+  const reasoning = body.usage?.output_tokens_details?.reasoning_tokens
   return {
     inputTokens: body.usage?.input_tokens ?? 0,
     outputTokens: body.usage?.output_tokens ?? 0,
     totalTokens: body.usage?.total_tokens ?? 0,
-    ...(cached !== undefined ? { cachedInputTokens: cached } : {})
+    ...(cached !== undefined ? { cachedInputTokens: cached } : {}),
+    ...(reasoning !== undefined ? { reasoningTokens: reasoning } : {})
   }
 }
 

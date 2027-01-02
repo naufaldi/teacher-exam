@@ -47,7 +47,7 @@ export function validateExamCurriculum(
       return yield* fetchExamWithQuestions(examId)
     }
 
-    const grounding = yield* resolveExamGrounding(examRow)
+    const grounding = yield* resolveExamGrounding(examRow, { questionCount: questionsForCurriculum.length })
 
     const validationUpdates = yield* validateQuestionBatch({
       aiService,

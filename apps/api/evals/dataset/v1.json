@@ -1,0 +1,320 @@
+{
+  "version": "v1",
+  "cases": [
+    {
+      "id": "ipas-5-sts",
+      "subject": "ipas",
+      "grade": 5,
+      "examType": "sts",
+      "difficulty": "campuran",
+      "topics": [
+        "Bab 3: Harmoni dalam Ekosistem",
+        "Bab 4: Air Sumber Kehidupan"
+      ],
+      "totalSoal": 10
+    },
+    {
+      "id": "mtk-4-formatif",
+      "subject": "matematika",
+      "grade": 4,
+      "examType": "formatif",
+      "difficulty": "campuran",
+      "topics": [
+        "Bab 2: Pecahan"
+      ],
+      "totalSoal": 10
+    },
+    {
+      "id": "bindo-2-latihan",
+      "subject": "bahasa_indonesia",
+      "grade": 2,
+      "examType": "latihan",
+      "difficulty": "mudah",
+      "topics": [
+        "Bab 2: Menjaga Kesehatan"
+      ],
+      "totalSoal": 10
+    },
+    {
+      "id": "bing-5-sas",
+      "subject": "bahasa_inggris",
+      "grade": 5,
+      "examType": "sas",
+      "difficulty": "campuran",
+      "topics": [
+        "Bab 2: In the Kitchen",
+        "Bab 4: A Market Day",
+        "Bab 5: At the Library"
+      ],
+      "totalSoal": 10
+    },
+    {
+      "id": "pancasila-4-formatif",
+      "subject": "pendidikan_pancasila",
+      "grade": 4,
+      "examType": "formatif",
+      "difficulty": "sedang",
+      "topics": [
+        "Bab 2: Aku Anak yang Disiplin"
+      ],
+      "totalSoal": 10
+    },
+    {
+      "id": "ipas-5-pdf-guru",
+      "subject": "ipas",
+      "grade": 5,
+      "examType": "formatif",
+      "difficulty": "campuran",
+      "topics": [
+        "Bab 4: Air Sumber Kehidupan"
+      ],
+      "totalSoal": 10,
+      "composition": {
+        "mcqSingle": 6,
+        "mcqMulti": 2,
+        "trueFalse": 2
+      },
+      "pdf": {
+        "mode": "pdf_guru",
+        "freeTopic": "Siklus air dan cara menghemat air di rumah",
+        "attachPdf": false,
+        "pages": [
+          "Siklus air adalah perputaran air dari bumi ke udara lalu kembali ke bumi. Tahap pertama siklus air adalah evaporasi atau penguapan. Panas matahari menguapkan air laut, sungai, dan danau menjadi uap air. Tumbuhan juga melepaskan uap air melalui daun. Proses ini disebut transpirasi.",
+          "Uap air yang naik ke udara menjadi dingin dan berubah menjadi titik-titik air. Tahap ini disebut kondensasi atau pengembunan. Titik-titik air berkumpul membentuk awan. Ketika awan sudah jenuh, air jatuh ke bumi sebagai hujan. Tahap ini disebut presipitasi. Air hujan meresap ke dalam tanah melalui proses infiltrasi dan menjadi air tanah. Air yang mengalir di permukaan tanah menuju sungai dan laut.",
+          "Kita perlu menghemat air di rumah. Tutup keran setelah dipakai dan saat menggosok gigi. Perbaiki keran yang bocor. Gunakan air bekas cucian sayur untuk menyiram tanaman. Membuat lubang biopori dan sumur resapan membantu air hujan meresap ke dalam tanah sehingga cadangan air tanah tetap terjaga."
+        ]
+      }
+    },
+    {
+      "id": "mtk-1-latihan",
+      "subject": "matematika",
+      "grade": 1,
+      "examType": "latihan",
+      "difficulty": "mudah",
+      "topics": [
+        "Bab 2: Penjumlahan sampai dengan 10"
+      ],
+      "totalSoal": 10
+    },
+    {
+      "id": "ipas-3-formatif",
+      "subject": "ipas",
+      "grade": 3,
+      "examType": "formatif",
+      "difficulty": "campuran",
+      "topics": [
+        "Bab 8: Rahasia Tiga Wujud Zat"
+      ],
+      "totalSoal": 10,
+      "composition": {
+        "mcqSingle": 6,
+        "mcqMulti": 2,
+        "trueFalse": 2
+      }
+    },
+    {
+      "id": "bindo-5-tka",
+      "subject": "bahasa_indonesia",
+      "grade": 5,
+      "examType": "tka",
+      "difficulty": "campuran",
+      "topics": [
+        "Bab 2: Buku Jendela Dunia",
+        "Bab 4: Belajar Berwirausaha"
+      ],
+      "totalSoal": 10
+    },
+    {
+      "id": "pancasila-1-latihan",
+      "subject": "pendidikan_pancasila",
+      "grade": 1,
+      "examType": "latihan",
+      "difficulty": "campuran",
+      "topics": [
+        "Bab 2: Aku Patuh pada Aturan"
+      ],
+      "totalSoal": 10
+    },
+    {
+      "id": "bing-3-formatif",
+      "subject": "bahasa_inggris",
+      "grade": 3,
+      "examType": "formatif",
+      "difficulty": "mudah",
+      "topics": [
+        "Bab 2: My Family"
+      ],
+      "totalSoal": 10
+    },
+    {
+      "id": "mtk-5-tka",
+      "subject": "matematika",
+      "grade": 5,
+      "examType": "tka",
+      "difficulty": "campuran",
+      "topics": [
+        "Bab 4: Keliling Bangun Datar",
+        "Bab 5: Luas Daerah Bangun Datar"
+      ],
+      "totalSoal": 10
+    },
+    {
+      "id": "mtk-4-pdf-combine",
+      "subject": "matematika",
+      "grade": 4,
+      "examType": "latihan",
+      "difficulty": "campuran",
+      "topics": [
+        "Bab 4: Pengukuran Luas dan Volume"
+      ],
+      "totalSoal": 10,
+      "pdf": {
+        "mode": "combine",
+        "attachPdf": true,
+        "pages": [
+          "Pengukuran luas dan volume. Luas adalah besar daerah pada permukaan bangun datar. Luas dapat diukur dengan menghitung banyaknya persegi satuan yang menutupi permukaan. Lantai kelas Bu Rina ditutupi 24 ubin persegi satuan, jadi luasnya 24 satuan persegi. Meja belajar Andi ditutupi 6 lembar kertas persegi satuan, jadi luasnya 6 satuan persegi.",
+          "Volume adalah besar ruang yang ditempati suatu benda. Volume benda padat dapat diukur dengan menghitung banyaknya kubus satuan. Sebuah kotak berisi 12 kubus satuan, jadi volumenya 12 kubus satuan. Volume zat cair diukur dalam mililiter dan liter. Satu liter sama dengan 1000 mililiter. Botol minum Sinta berisi 500 mililiter, yaitu setengah liter."
+        ]
+      }
+    },
+    {
+      "id": "ipas-4-sas",
+      "subject": "ipas",
+      "grade": 4,
+      "examType": "sas",
+      "difficulty": "campuran",
+      "topics": [
+        "Bab 1: Mengubah Bentuk Energi",
+        "Bab 2: Gaya di Sekitar Kita",
+        "Bab 4: Iklim dan Perubahannya"
+      ],
+      "totalSoal": 10
+    },
+    {
+      "id": "bindo-1-formatif",
+      "subject": "bahasa_indonesia",
+      "grade": 1,
+      "examType": "formatif",
+      "difficulty": "mudah",
+      "topics": [
+        "Bab 3: Awas Kuman!"
+      ],
+      "totalSoal": 10
+    },
+    {
+      "id": "pancasila-5-sts",
+      "subject": "pendidikan_pancasila",
+      "grade": 5,
+      "examType": "sts",
+      "difficulty": "campuran",
+      "topics": [
+        "Bab 2: Norma dalam Kehidupanku",
+        "Bab 3: Keragaman Budaya Indonesiaku"
+      ],
+      "totalSoal": 10
+    },
+    {
+      "id": "bing-6-tka",
+      "subject": "bahasa_inggris",
+      "grade": 6,
+      "examType": "tka",
+      "difficulty": "sulit",
+      "topics": [
+        "Bab 3: A Trip to the Zoo"
+      ],
+      "totalSoal": 10
+    },
+    {
+      "id": "mtk-2-formatif",
+      "subject": "matematika",
+      "grade": 2,
+      "examType": "formatif",
+      "difficulty": "sedang",
+      "topics": [
+        "Bab 6: Pengukuran"
+      ],
+      "totalSoal": 10,
+      "composition": {
+        "mcqSingle": 6,
+        "mcqMulti": 2,
+        "trueFalse": 2
+      }
+    },
+    {
+      "id": "bindo-3-sts",
+      "subject": "bahasa_indonesia",
+      "grade": 3,
+      "examType": "sts",
+      "difficulty": "campuran",
+      "topics": [
+        "Bab 2: Yuk, Berpendapat!",
+        "Bab 4: Menyelamatkan Lingkungan"
+      ],
+      "totalSoal": 10
+    },
+    {
+      "id": "ipas-6-tka",
+      "subject": "ipas",
+      "grade": 6,
+      "examType": "tka",
+      "difficulty": "campuran",
+      "topics": [
+        "Bab 5: Energi untuk Masa Depan",
+        "Bab 6: Mengembara di Jagat Raya"
+      ],
+      "totalSoal": 10
+    },
+    {
+      "id": "mtk-6-sas",
+      "subject": "matematika",
+      "grade": 6,
+      "examType": "sas",
+      "difficulty": "sulit",
+      "topics": [
+        "Bab 1: Pecahan dan Desimal",
+        "Bab 3: Kubus dan Balok"
+      ],
+      "totalSoal": 10
+    },
+    {
+      "id": "pancasila-6-sas",
+      "subject": "pendidikan_pancasila",
+      "grade": 6,
+      "examType": "sas",
+      "difficulty": "campuran",
+      "topics": [
+        "Bab 5: Menghormati Perbedaan Budaya dan Agama dalam Kehidupan Sehari-hari",
+        "Bab 7: Menjaga Persatuan dan Kesatuan dengan Gotong Royong"
+      ],
+      "totalSoal": 10
+    },
+    {
+      "id": "bing-4-latihan",
+      "subject": "bahasa_inggris",
+      "grade": 4,
+      "examType": "latihan",
+      "difficulty": "campuran",
+      "topics": [
+        "Bab 2: Meal Time"
+      ],
+      "totalSoal": 10,
+      "composition": {
+        "mcqSingle": 6,
+        "mcqMulti": 2,
+        "trueFalse": 2
+      }
+    },
+    {
+      "id": "mtk-3-sts",
+      "subject": "matematika",
+      "grade": 3,
+      "examType": "sts",
+      "difficulty": "campuran",
+      "topics": [
+        "Bab 3: Pengukuran Panjang dan Berat",
+        "Bab 4: Unsur-Unsur Bangun Datar"
+      ],
+      "totalSoal": 10
+    }
+  ]
+}

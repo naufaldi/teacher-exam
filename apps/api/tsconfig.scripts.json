@@ -26,6 +26,6 @@
       }
     ]
   },
-  "include": ["scripts"],
-  "exclude": ["scripts/**/__test__/**"]
+  "include": ["scripts", "evals"],
+  "exclude": ["scripts/**/__test__/**", "evals/**/__test__/**"]
 }

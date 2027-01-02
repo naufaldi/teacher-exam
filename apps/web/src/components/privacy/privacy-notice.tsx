@@ -9,6 +9,7 @@ const privacySections = [
       "Ujian Sekolah menyimpan nama, email, foto profil, dan nama pengguna dari akun yang dipakai untuk masuk. Akun itu bisa akun Google atau akun dev.",
       "Aplikasi juga menyimpan profil guru. Profil itu dapat berisi sekolah, alamat sekolah, logo sekolah, kelas yang diampu, dan mata pelajaran yang diampu.",
       "Aplikasi menyimpan ujian yang dibuat, soal di dalam ujian, dan berkas PDF yang diunggah.",
+      "Aplikasi mencatat apakah soal buatan AI diubah atau diganti, bagian yang diubah, besarnya perubahan, arahan penggantian yang dipilih, dan jenis temuan pemeriksaan otomatis. Catatan mutu soal itu tidak berisi teks soal atau alasan yang guru tulis.",
       "Jika guru mengisi kelas, aplikasi menyimpan nama kelas, nama siswa, dan nomor identitas siswa yang guru masukkan.",
       "Cookie sesi menyimpan status masuk. Sesi juga menyimpan alamat IP dan identitas peramban. Cookie itu ada selama guru masih masuk."
     ]
@@ -19,7 +20,9 @@ const privacySections = [
     paragraphs: [
       "Data akun dipakai untuk membuat akun guru dan menjaga sesi masuk.",
       "Teks soal, berkas PDF, dan data kelas dipakai untuk menyusun, menyimpan, dan mencetak ujian.",
-      "Laporan kesalahan dipakai untuk mencari gangguan pada aplikasi ketika pemantauan kesalahan dinyalakan."
+      "Catatan mutu soal dipakai untuk menilai dan memperbaiki mutu soal buatan AI.",
+      "Laporan kesalahan dipakai untuk mencari gangguan pada aplikasi ketika pemantauan kesalahan dinyalakan.",
+      "Langfuse menerima data teknis pemakaian AI, seperti model, jumlah token, lama proses, mata pelajaran, dan kelas, ketika pemantauan AI dinyalakan. Data itu tidak berisi teks soal, berkas PDF, nama, atau email."
     ]
   },
   {
@@ -27,6 +30,7 @@ const privacySections = [
     heading: "Jangka waktu penyimpanan",
     paragraphs: [
       "Cookie sesi ada selama guru masih masuk. Sesi berakhir pada waktu kedaluwarsa sesi.",
+      "Catatan mutu soal disimpan paling lama 90 hari dan ikut terhapus ketika soalnya dihapus.",
       "[PLACEHOLDER] jangka waktu penyimpanan akun dan profil guru belum ditetapkan.",
       "[PLACEHOLDER] jangka waktu penyimpanan ujian, soal, dan berkas PDF belum ditetapkan.",
       "[PLACEHOLDER] jangka waktu penyimpanan laporan kesalahan di Sentry belum ditetapkan."

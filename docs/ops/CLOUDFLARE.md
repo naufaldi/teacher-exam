@@ -66,6 +66,7 @@ Secrets, set per env with `pnpm exec wrangler secret put <NAME> --env <env>` (ne
 | `OPENAI_API_KEY` | yes with `AI_PROVIDER=openai` | `ANTHROPIC_API_KEY` / `MINIMAX_*` for the other providers |
 | `APP_URL` | yes | public origin, for example `https://ujian-sekolah.naufaldi.com`; a plain var is fine |
 | `OPENAI_BASE_URL`, `AI_MODEL`, `AI_DISCUSSION_MODEL`, `BETTER_AUTH_URL`, `AUTH_TRUSTED_ORIGINS` | optional | same meaning as on the VPS |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | optional | metadata-only AI traces; see [AI-TRACING.md](AI-TRACING.md) |
 
 Never set on the Worker: `DEV_AUTH_*` (fails closed), `SENTRY_DSN` (Node SDK only), `DATABASE_URL` and `OBJECT_STORAGE_BACKEND` (ignored; the Worker always uses `DB` and `FILES`).
 
@@ -115,7 +116,7 @@ Never set on the Worker: `DEV_AUTH_*` (fails closed), `SENTRY_DSN` (Node SDK onl
 - D1 has no interactive transactions. `withTransaction` runs its steps one by one on the Worker.
 - The PDF upload rate limiter is in memory per isolate on the Worker. Other limits persist in D1.
 - Four concurrent near-limit PDF uploads in one isolate peak at about 99-129 MiB in local workerd (138-182 MiB before NAU-1637). A PDF with very many objects can still pass 128 MB, and local workerd does not enforce the limit. Watch `exceededMemory` on staging.
-- Sentry and the OpenTelemetry Node SDK stay on the VPS path. The Worker relies on Cloudflare observability (enabled in `wrangler.jsonc`).
+- Sentry and the OpenTelemetry Node SDK stay on the VPS path. The Worker relies on Cloudflare observability (enabled in `wrangler.jsonc`) and, when configured, [AI traces](AI-TRACING.md).
 - KaTeX CSS for PDF exports falls back to a CDN `@import` on the Worker, because the Worker has no `node_modules` on disk. Math-heavy PDFs were not checked.
 - The cron runs every minute and processes up to 20 file removals, three ingest and two generation jobs per run.
 - A PDF upload runs its ingest job before responding, so a readable PDF comes back `ready`. A failed ingest (for example a scanned PDF) responds `processing` and the form reads the error from the upload's detail. Each isolate ingests one upload at a time; overlapping uploads stay queued for the cron. The cron also reclaims an ingest left `running` for more than two minutes, for example after a client disconnects. The atomic job claim keeps a job from running twice at once.

@@ -199,3 +199,16 @@ it("does not paste excerpts into a combined sheet when the teacher attaches the 
   expect(aiInputs[0]?.pdfBytes).toBeDefined()
   expect(outgoing()).not.toContain("tahun 2187")
 })
+
+it("sends only the relevant textbook passages for a custom topic by default", async () => {
+  const result = await generate({ sourceMode: "default", subject: "ipas", grade: 4, topics: ["Kutub magnet"] })
+  expect(result._tag).toBe("success")
+  expect(outgoing()).toContain("## Bab 2: Gaya di Sekitar Kita")
+  expect(outgoing()).not.toContain("## Bab 7:")
+})
+
+it("sizes the PDF excerpts to the number of questions", async () => {
+  seedUpload(60, 1, 60)
+  await generate(PDF_GURU)
+  expect(occurrences(outgoing(), "[hal. ")).toBe(8)
+})

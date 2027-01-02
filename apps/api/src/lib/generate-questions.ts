@@ -3,6 +3,7 @@ import { Duration, Effect, Either } from "effect"
 import { AiGenerationError } from "../errors"
 import type { AiService } from "../services/AiService"
 import { failureReasonForNumber, generatedDiagramNeedsRetry, makeFakeQuestionShape } from "./ai-generate-mappers"
+import { annotateTrace, withTraceDeadline, withTraceTags } from "./ai-tracing"
 import { aiTimeoutError } from "./effect-ai/errors"
 import type { PlannedSlot } from "./generation-plan"
 import { type LatexValidationResult, validateGeneratedQuestionLatex } from "./latex-validator"
@@ -21,6 +22,7 @@ export interface AcceptedQuestion {
 export interface GeneratedSheet {
   accepted: Map<number, AcceptedQuestion>
   failures: Map<number, string>
+  repairRounds: number
 }
 
 interface SheetRequest {
@@ -35,12 +37,15 @@ interface SheetRequest {
 
 /** Fails with the timeout error, interrupting the call, once `deadline` passes. */
 export function withinDeadline<A>(effect: Effect.Effect<A, AiGenerationError>, deadline: number) {
-  return Effect.suspend(() =>
-    effect.pipe(
-      Effect.timeoutFail({
-        duration: Duration.millis(Math.max(0, deadline - Date.now())),
-        onTimeout: () => aiTimeoutError()
-      })
+  return withTraceDeadline(
+    deadline,
+    Effect.suspend(() =>
+      effect.pipe(
+        Effect.timeoutFail({
+          duration: Duration.millis(Math.max(0, deadline - Date.now())),
+          onTimeout: () => aiTimeoutError()
+        })
+      )
     )
   )
 }
@@ -56,7 +61,12 @@ function isRetryable(error: AiGenerationError): boolean {
   return error.kind === "transient" || error.kind === "timeout" || error.kind === "decode_failed"
 }
 
-function generatePart(request: SheetRequest, part: ReadonlyArray<PlannedSlot>, sheet: GeneratedSheet) {
+function generatePart(
+  request: SheetRequest,
+  part: ReadonlyArray<PlannedSlot>,
+  sheet: GeneratedSheet,
+  index: number
+) {
   return Effect.gen(function*() {
     const parallel = request.parts.length > 1
     const simulate = process.env["DEV_SIMULATE_SALVAGE"] === "1"
@@ -68,6 +78,7 @@ function generatePart(request: SheetRequest, part: ReadonlyArray<PlannedSlot>, s
       const open = part.filter((slot) => !isDone(slot))
       if (open.length === 0 || (round > 0 && Date.now() >= request.deadline)) break
       const repairing = open.length < part.length
+      if (round > 0) sheet.repairRounds += 1
       const { system, user } = buildExamPrompt(
         repairing || parallel
           ? {
@@ -81,12 +92,19 @@ function generatePart(request: SheetRequest, part: ReadonlyArray<PlannedSlot>, s
       const raw = simulate
         ? Either.right(simulatedReply(part.length))
         : yield* Effect.either(withinDeadline(
-          request.aiService.generateRaw({
-            system,
-            user,
-            figures: request.figures,
-            ...(request.pdfBytes !== undefined ? { pdfBytes: request.pdfBytes } : {})
-          }),
+          withTraceTags(
+            {
+              stage: round === 0 ? "generate" : "repair",
+              requested: open.length,
+              ...(parallel ? { part: index + 1 } : {})
+            },
+            request.aiService.generateRaw({
+              system,
+              user,
+              figures: request.figures,
+              ...(request.pdfBytes !== undefined ? { pdfBytes: request.pdfBytes } : {})
+            })
+          ),
           request.deadline
         ))
       if (Either.isLeft(raw)) {
@@ -128,12 +146,13 @@ function generatePart(request: SheetRequest, part: ReadonlyArray<PlannedSlot>, s
 /** Generates every part, keeping valid questions and repairing only the rest within the deadline. */
 export function generateQuestions(request: SheetRequest): Effect.Effect<GeneratedSheet, AiGenerationError> {
   return Effect.gen(function*() {
-    const sheet: GeneratedSheet = { accepted: new Map(), failures: new Map() }
+    const sheet: GeneratedSheet = { accepted: new Map(), failures: new Map(), repairRounds: 0 }
     const errors = yield* Effect.forEach(
       request.parts,
-      (part) => generatePart(request, part, sheet),
+      (part, index) => generatePart(request, part, sheet, index),
       { concurrency: MAX_PARALLEL_PARTS }
     )
+    yield* annotateTrace({ parts: request.parts.length, repair_rounds: sheet.repairRounds })
     if (sheet.accepted.size === 0) {
       return yield* Effect.fail(
         errors.find((error) => error !== undefined) ??

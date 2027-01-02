@@ -79,7 +79,10 @@ it("grounds replacement, validation and duplicates in the stored PDF", async ({ 
   const aiService = {
     generate: (input: GenerateInput) => {
       systems.push(input.system)
-      return Effect.succeed([fakeQuestion({ nomor: 1, jenis: "mcq_single", kesulitan: "sedang", topik: "x" }, 1)])
+      return Effect.succeed([{
+        ...fakeQuestion({ nomor: 1, jenis: "mcq_single", kesulitan: "sedang", topik: "x" }, 1),
+        text: "Siapa yang menemukan Kristal Velanthor?"
+      }])
     },
     validateCurriculum: (input: ValidateCurriculumInput) => {
       systems.push(input.system)
@@ -102,4 +105,25 @@ it("grounds replacement, validation and duplicates in the stored PDF", async ({ 
     expect(system).toContain("KUTIPAN PDF MATERI GURU")
     expect(system).toContain("tahun 2187")
   }
+})
+
+it("retrieves passages for custom topics", async () => {
+  const filler = "Pembahasan umum tentang kegiatan belajar di sekolah bersama teman. ".repeat(400)
+  const book = `## Bab 1: Energi\n${filler}\n\n${FACT}\n\n${filler}\n\n## Bab 2: Gaya\n${filler} penutupgaya`
+  const resolveIn = (source: Record<string, unknown>) =>
+    Effect.runPromise(
+      resolveExamGrounding(source as never).pipe(
+        Effect.provide(Layer.mergeAll(fixture.layer, TestCurriculumLayer(book)))
+      )
+    )
+  const custom = { ...combined, sourceMode: "default", pdfUploadId: null, topics: ["Kristal Velanthor"] }
+  const { material } = await resolveIn(custom)
+  expect(material).toContain("Saridewi")
+  expect(material).not.toContain("penutupgaya")
+})
+
+it("falls back to the corpus when PDF chunks cannot be read", async () => {
+  fixture.store.exec("DROP TABLE document_chunks")
+  expect(await resolve(combined)).toEqual({ mode: "default", material: "## Bab 1: Energi\nisi energi" })
+  await expect(resolve(exam)).rejects.toThrow()
 })

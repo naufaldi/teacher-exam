@@ -91,6 +91,10 @@ services:
       R2_BUCKET_NAME: ${R2_BUCKET_NAME}
       API_PORT: 3001
       SENTRY_DSN: ${SENTRY_DSN:-}
+      AI_LOG: ${AI_LOG:-}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
     volumes:
       - sqlite_data:/data
     networks:

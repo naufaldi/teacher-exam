@@ -7,9 +7,27 @@ export interface WordRanking {
   readonly add: (text: string) => void
   /** BM25 score per query, then per text in the order the texts were added. */
   readonly scores: () => ReadonlyArray<ReadonlyArray<number>>
+  /** Share (0..1) of each query's term weight found in each text, in the same order as `scores`. */
+  readonly coverage: () => ReadonlyArray<ReadonlyArray<number>>
+  /** Number of distinct terms of each query found in each text, in the same order as `scores`. */
+  readonly overlap: () => ReadonlyArray<ReadonlyArray<number>>
 }
 
-function tokenize(text: string): ReadonlyArray<string> {
+const STOPWORDS = new Set(
+  ("yang dan di ke dari pada untuk dengan dalam atau ini itu adalah ialah yaitu yakni sebagai oleh akan juga " +
+    "serta secara tentang mengenai terhadap bagi antara para suatu sebuah ada apa apakah bagaimana mengapa " +
+    "kenapa siapa kapan mana berapa tersebut dapat bisa telah sudah saat ketika karena agar supaya bahwa " +
+    "jika kalau maka lebih sangat tidak bukan kita kami saya aku kamu mereka dia ia nya " +
+    "materi topik soal pembahasan jelaskan sebutkan " +
+    "the and of to in on for with is are was what how why about").split(" ")
+)
+
+/** Words of a text, lower-cased, without function words. */
+export function contentWords(text: string): ReadonlyArray<string> {
+  return tokenize(text).filter((token) => !STOPWORDS.has(token))
+}
+
+export function tokenize(text: string): ReadonlyArray<string> {
   return text.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? []
 }
 
@@ -74,6 +92,20 @@ export function makeWordRanking(queries: ReadonlyArray<string>): WordRanking {
               : sum, 0)
         })
       )
-    }
+    },
+    coverage: () => {
+      const weights = textsWithTerm.map((_, term) => inverseFrequency(term))
+      return queryTerms.map((terms) => {
+        let total = 0
+        for (const term of terms) total += weights[term] ?? 0
+        return texts.map(({ frequencies }) =>
+          total === 0
+            ? 0
+            : frequencies.reduce((sum, [term]) => terms.has(term) ? sum + (weights[term] ?? 0) : sum, 0) / total
+        )
+      })
+    },
+    overlap: () =>
+      queryTerms.map((terms) => texts.map(({ frequencies }) => frequencies.filter(([term]) => terms.has(term)).length))
   }
 }

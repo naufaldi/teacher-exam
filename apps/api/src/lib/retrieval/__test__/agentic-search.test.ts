@@ -56,7 +56,7 @@ function seed(store: Database.Database, topics: ReadonlyArray<string>) {
   insert.run("other-doc", "pdf-2", "teacher_pdf", "pecahan pecahan pecahan", "{}", null)
 }
 
-it("reads the teacher PDF chunks once while ranking all three search steps", async () => {
+it("reads the teacher PDF chunks once while ranking every topic", async () => {
   const { chunkReads, layer, store } = fixture()
   seed(store, [
     "pecahan senilai",
@@ -67,29 +67,25 @@ it("reads the teacher PDF chunks once while ranking all three search steps", asy
   ])
 
   const result = await Effect.runPromise(
-    agenticSearch({ query: "pecahan", docIds: ["pdf-1"], source: "teacher_pdf", ownerUserId: "teacher" }).pipe(
+    agenticSearch({ query: "pecahan, waktu", docIds: ["pdf-1"], source: "teacher_pdf", ownerUserId: "teacher" }).pipe(
       Effect.provide(layer)
     )
   )
 
-  expect(result.trace).toEqual([
-    "step1:pecahan:5",
-    "step2:pecahan penjelasan materi:5",
-    "step3:pecahan contoh soal latihan:5"
-  ])
-  expect(result.material.split("\n\n").sort()).toEqual([
-    "bangun datar persegi",
-    "contoh soal latihan pecahan",
-    "jam dan waktu",
+  expect(result.trace).toEqual(["bm25", "per-topic", "neighbours"])
+  expect(result.matchedChunks).toBe(4)
+  expect(result.material.split("\n\n")).toEqual([
     "pecahan senilai",
-    "penjelasan materi pecahan"
+    "penjelasan materi pecahan",
+    "contoh soal latihan pecahan",
+    "bangun datar persegi",
+    "jam dan waktu"
   ])
-  expect(result.material.split("\n\n")[0]).toBe("pecahan senilai")
   expect(result.material).not.toContain("pecahan pecahan pecahan")
   expect(chunkReads).toHaveLength(1)
 })
 
-it("stops after the first step once enough material is collected, with one read", async () => {
+it("takes the default budget of matching chunks, with one read", async () => {
   const { chunkReads, layer, store } = fixture()
   seed(store, Array.from({ length: 20 }, (_, index) => "pecahan bagian " + index + " " + "isi materi ".repeat(30)))
 
@@ -99,7 +95,7 @@ it("stops after the first step once enough material is collected, with one read"
     )
   )
 
-  expect(result.trace).toEqual(["step1:pecahan:15"])
+  expect(result.trace).toEqual(["bm25"])
   expect(result.material.split("\n\n")).toHaveLength(15)
   expect(chunkReads).toHaveLength(1)
 })

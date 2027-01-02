@@ -1,5 +1,7 @@
 # M1 Phase 1 QA sampling (issue #33)
 
+> **Legacy:** `qa:phase1` is superseded by the [generation eval suite](generation-evals.md).
+
 Target: **50 samples × 4 combos = 200** generations, **≥90% pass** per combo without heavy edit.
 
 ## Combos

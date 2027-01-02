@@ -6,6 +6,7 @@ import { Duration, Effect, Option, Stream } from "effect"
 import type { Layer, Schema } from "effect"
 import { withAiSpan } from "../../api/telemetry"
 import { AiGenerationError } from "../../errors"
+import { traceModelCall, traceModelStream } from "../ai-tracing"
 import { aiTimeoutError, mapAiError, type ProviderErrorContext } from "./errors"
 import { logGenerateTextFailure, logGenerateTextSuccess } from "./logging"
 import { AI_TIMEOUT_DEFAULTS_MS } from "./settings"
@@ -46,7 +47,11 @@ export interface RunGenerateTextInput {
   timeoutMs?: number
 }
 
-export function runGenerateText(
+export function runGenerateText(input: RunGenerateTextInput): Effect.Effect<string, AiGenerationError> {
+  return traceModelCall("generateText", input, () => generateText(input))
+}
+
+function generateText(
   input: RunGenerateTextInput
 ): Effect.Effect<string, AiGenerationError> {
   return withAiSpan(
@@ -102,7 +107,11 @@ export function runGenerateText(
   )
 }
 
-export function runStreamText(
+export function runStreamText(input: RunGenerateTextInput): Stream.Stream<string, AiGenerationError> {
+  return traceModelStream(input, streamText(input))
+}
+
+function streamText(
   input: RunGenerateTextInput
 ): Stream.Stream<string, AiGenerationError> {
   const expired = Effect.sleep(Duration.millis(input.timeoutMs ?? AI_TIMEOUT_DEFAULTS_MS.discussion)).pipe(
@@ -130,6 +139,12 @@ export interface RunGenerateObjectInput<A, I extends Record<string, unknown>> {
 }
 
 export function runGenerateObject<A, I extends Record<string, unknown>>(
+  input: RunGenerateObjectInput<A, I>
+): Effect.Effect<A, AiGenerationError> {
+  return traceModelCall("generateObject", input, () => generateObject(input))
+}
+
+function generateObject<A, I extends Record<string, unknown>>(
   input: RunGenerateObjectInput<A, I>
 ): Effect.Effect<A, AiGenerationError> {
   return withAiSpan(

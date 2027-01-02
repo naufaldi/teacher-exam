@@ -1,3 +1,4 @@
+/** @deprecated Legacy. Use the eval suite in apps/api/evals (docs/qa/generation-evals.md). */
 import { FigureSpecSchema, type GeneratedQuestion } from "@teacher-exam/shared"
 import { Either, Schema } from "effect"
 import { mkdir, writeFile } from "node:fs/promises"

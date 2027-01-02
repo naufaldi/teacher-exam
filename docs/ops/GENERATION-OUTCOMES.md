@@ -111,7 +111,9 @@ ORDER BY created_at
 
 ## Token usage
 
-Token counts live in the API logs, one line per AI call, not one per attempt. A single attempt can make several calls: salvage retries, LaTeX retries, curriculum validation and discussion. These lines cannot be joined to `generation_outcomes` rows, so do not add them up and call the result a per-attempt total.
+For per-attempt tokens and cost, turn on [AI tracing](AI-TRACING.md). Each generation trace carries `outcome_id`, which equals `generation_outcomes.id`, and groups every model call of that attempt.
+
+Token counts also appear in the API logs, one line per AI call. A single attempt can make several calls, and validation and discussion log the same way. With tracing on, each line has a `traceId` that groups the calls of one operation. Without it, these lines cannot be joined to `generation_outcomes` rows, so do not add them up and call the result a per-attempt total.
 
 A successful call logs a line like this:
 

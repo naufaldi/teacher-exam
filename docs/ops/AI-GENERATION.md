@@ -64,7 +64,7 @@ Replacement uses the generation cap and effort. The answer-key check uses the va
 
 ## Quality checks
 
-Every generation checks type and difficulty mix, topic coverage, duplicate options, near-duplicate questions and answer-letter balance. Flagged questions stay `pending` with `needs_review`, also in Cepat mode. Scores (share of questions passing each check) go to the `exam.quality` span as `quality.<check>` and, with `AI_LOG=1`, to the `api.ai.generate.quality` log.
+Every generation checks type and difficulty mix, topic coverage, duplicate options, near-duplicate questions and answer-letter balance. Flagged questions stay `pending` with `needs_review`, also in Cepat mode. Scores (share of questions passing each check) go to the `exam.quality` span as `quality.<check>` and, with `AI_LOG=1`, to the `api.ai.generate.quality` log. They also reach the `quality` span in [AI traces](AI-TRACING.md), the `qualityChecks` metric in [generation evals](../qa/generation-evals.md), and finding codes are kept with [quality signals](QUESTION-QUALITY.md).
 
 `answerKeyCheck` on the generate request (`off` by default, `sampled`, `always`) solves questions again without their keys. `sampled` takes a quarter of the sheet, at least 3. A failed check flags nothing. In the same simulation a 20-question sheet took 16 s and about 3,300 input tokens more with `sampled`, and 37 s and about 3,900 more with `always`.
 

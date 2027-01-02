@@ -1,5 +1,6 @@
 import { trace } from "@opentelemetry/api"
 import { Effect, Layer } from "effect"
+import { activeAiTraceId } from "../lib/ai-trace-context"
 import { AppConfig } from "./services/app-config"
 
 export function createTelemetryLayer(): Layer.Layer<never, never, AppConfig> {
@@ -58,6 +59,8 @@ export function isOtelExportEnabled(): boolean {
 }
 
 export function getActiveTraceId(): string | undefined {
+  const aiTraceId = activeAiTraceId()
+  if (aiTraceId !== undefined) return aiTraceId
   if (!isOtelExportEnabled()) return undefined
   const span = trace.getActiveSpan()
   const traceId = span?.spanContext().traceId
