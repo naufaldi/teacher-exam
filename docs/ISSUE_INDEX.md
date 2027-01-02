@@ -121,6 +121,11 @@ Updated by `scripts/sync-github-progress.mjs` on merged PRs; edit rows here when
 | Extra | — | #192 | Real PDF/DOCX export | closed | apps/api/src/api/services/export-service.ts | PR #194 |
 | Extra | — | #193 | Student delivery + analytics | closed | apps/web/src/routes/_auth.analytics.tsx | PR #194 |
 | Extra | — | #183 | Codex security remediation | closed | docs/security/2026-06-24-codex-security-remediation.md | PR #184 |
+| Extra | — | #370 | PDF and DOCX exports match the preview | open | apps/api/src/api/services/__test__/export-fidelity.test.ts | — |
+| Extra | — | #375 | One export menu for every sheet part | open | apps/web/src/components/__test__/export-section-menu.test.tsx | — |
+| Extra | — | #397 | Immediate PDF ingest on Workers | open | apps/api/src/__test__/ingest-immediate-workerd.test.ts | — |
+| Extra | — | #398 | Smaller question images | open | apps/web/src/lib/__test__/soal-image-resize.test.ts | — |
+| Extra | — | #399 | Faster page loads | open | apps/web/public/_headers | — |
 | M7 | #204 | — | M7 PRD v8 + RFC generate PDF enhancement docs | open | docs/PRD-v8-generate-pdf-enhancement.md | PR #203 |
 | M7 | #204 | #216 | M7.F0 corpus v2 richer text | open | apps/api/src/curriculum/md/ | — |
 | M7 | #204 | #207 | M7.F1 R2 upload + 3-mode schema + basic generate | open | apps/api/src/lib/pdf-upload-service.ts | PR #203 scaffold |
