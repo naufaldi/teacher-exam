@@ -1,11 +1,7 @@
 import type { CurriculumTipsResponse } from "@teacher-exam/shared"
 import { CheckCircle } from "lucide-react"
 
-interface CurriculumTipsCardProps {
-  tips: CurriculumTipsResponse
-}
-
-function CurriculumTipsCard({ tips }: CurriculumTipsCardProps) {
+export function CurriculumTipsCard({ tips }: { tips: CurriculumTipsResponse }) {
   return (
     <div className="bg-bg-surface border border-border-default rounded-md p-6 flex flex-col overflow-hidden h-full">
       <span className="text-caption font-semibold tracking-wider uppercase text-secondary-700">
@@ -42,5 +38,3 @@ function CurriculumTipsCard({ tips }: CurriculumTipsCardProps) {
     </div>
   )
 }
-
-export { CurriculumTipsCard }

@@ -5,7 +5,6 @@ interface HistoryPaginationProps {
   page: number
   pageSize: number
   totalItems: number
-  pageSizeOptions?: ReadonlyArray<number>
   onPageChange: (page: number) => void
   onPageSizeChange: (size: number) => void
 }
@@ -23,14 +22,11 @@ function getPageNumbers(page: number, totalPages: number): Array<number | "...">
   return [1, "...", page - 1, page, page + 1, "...", totalPages]
 }
 
-const DEFAULT_PAGE_SIZE_OPTIONS: ReadonlyArray<number> = [8, 16, 32]
-
-function HistoryPagination({
+export function HistoryPagination({
   onPageChange,
   onPageSizeChange,
   page,
   pageSize,
-  pageSizeOptions = DEFAULT_PAGE_SIZE_OPTIONS,
   totalItems
 }: HistoryPaginationProps) {
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize))
@@ -48,7 +44,7 @@ function HistoryPagination({
           onChange={(e) => onPageSizeChange(Number(e.target.value))}
           className="h-8 rounded-sm border border-border-default bg-bg-surface px-2 text-body-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-primary-600"
         >
-          {pageSizeOptions.map((opt) => (
+          {[8, 16, 32].map((opt) => (
             <option key={opt} value={opt}>
               {opt}
             </option>
@@ -109,4 +105,18 @@ function HistoryPagination({
   )
 }
 
-export { HistoryPagination }
+/** Count of shown sheets beside the pager, clamping `page` to the last page. */
+export function HistoryPaginationFooter({ shown, ...props }: HistoryPaginationProps & { shown: number }) {
+  return (
+    <div className="flex items-center justify-between gap-4 pt-1 flex-wrap">
+      <span className="text-body-sm text-text-tertiary">
+        Menampilkan <span className="text-text-primary font-semibold tabular-nums">{shown}</span> dari{" "}
+        <span className="tabular-nums">{props.totalItems}</span> lembar yang cocok
+      </span>
+      <HistoryPagination
+        {...props}
+        page={Math.min(props.page, Math.max(1, Math.ceil(props.totalItems / props.pageSize)))}
+      />
+    </div>
+  )
+}

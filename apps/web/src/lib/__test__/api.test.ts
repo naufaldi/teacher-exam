@@ -249,6 +249,8 @@ describe("endpoint wrappers", () => {
   })
 
   it("keeps decoded extras for correction and class rosters", async () => {
+    reply(sheet)
+    expect(unwrapApiEither(await api.exams.get("e1")).questions).toHaveLength(2)
     reply({ ...sheet, invalidQuestions })
     expect(unwrapApiEither(await api.exams.getForCorrection("e1")).invalidQuestions).toEqual(invalidQuestions)
     reply([{ ...makeClass(), students }])

@@ -1,39 +1,31 @@
 import { useNavigate, useRouter } from "@tanstack/react-router"
 import type { Exam } from "@teacher-exam/shared"
-import { useToast } from "@teacher-exam/ui"
 import { useState } from "react"
-import { api, ApiError, unwrapApiEither } from "../lib/api.js"
+import { api, unwrapApiEither } from "../lib/api.js"
+import { serverErrorOr } from "../lib/server-error.js"
+import { useToastAction } from "./use-action.js"
 
 export function useDuplicateExam() {
   const navigate = useNavigate()
   const router = useRouter()
-  const { toast } = useToast()
+  const action = useToastAction()
   const [confirmingExam, setConfirmingExam] = useState<Exam | null>(null)
-  const [isPending, setIsPending] = useState(false)
-
-  function openFor(exam: Exam) {
-    setConfirmingExam(exam)
-  }
-
-  function close() {
-    setConfirmingExam(null)
-  }
+  const close = () => setConfirmingExam(null)
 
   async function confirm() {
     if (!confirmingExam) return
-    setIsPending(true)
-    try {
-      const newExam = unwrapApiEither(await api.exams.duplicate(confirmingExam.id))
+    await action.run(async () => {
+      const copy = unwrapApiEither(await api.exams.duplicate(confirmingExam.id))
       await router.invalidate()
-      setConfirmingExam(null)
-      void navigate({ to: "/review", search: { examId: newExam.id, mode: newExam.reviewMode } })
-    } catch (err) {
-      const message = err instanceof ApiError ? err.message : "Gagal menduplikat lembar"
-      toast({ variant: "error", title: message })
-    } finally {
-      setIsPending(false)
-    }
+      return copy
+    }, {
+      error: serverErrorOr("Gagal menduplikat lembar"),
+      onSuccess: (copy) => {
+        close()
+        void navigate({ to: "/review", search: { examId: copy.id, mode: copy.reviewMode } })
+      }
+    })
   }
 
-  return { confirmingExam, isPending, openFor, close, confirm }
+  return { confirmingExam, isPending: action.pending, openFor: setConfirmingExam, close, confirm }
 }

@@ -7,148 +7,62 @@ import type {
   SheetTableVariant
 } from "./sheet-table.types.js"
 
-function getSheetColumns(variant: SheetTableVariant): ReadonlyArray<SheetColumnId> {
-  switch (variant) {
-    case "dashboard-recent":
-      return ["lembar", "subject", "date", "status", "actions"]
-    case "history":
-      return ["lembar", "subject", "date", "soal", "status", "actions"]
-    case "bank-mine":
-      return ["lembar", "subject", "date", "soal", "visibility", "actions"]
-    case "bank-public":
-      return ["lembar", "subject", "date", "soal", "author", "actions"]
-    default: {
-      const _exhaustive: never = variant
-      return _exhaustive
-    }
-  }
+const columns = (...middle: Array<SheetColumnId>): ReadonlyArray<SheetColumnId> => [
+  "lembar",
+  "subject",
+  "date",
+  ...middle,
+  "actions"
+]
+
+export const SHEET_COLUMNS: Record<SheetTableVariant, ReadonlyArray<SheetColumnId>> = {
+  "dashboard-recent": columns("status"),
+  history: columns("soal", "status"),
+  "bank-mine": columns("soal", "visibility"),
+  "bank-public": columns("soal", "author")
 }
 
-function showExamTypeInSubtitle(variant: SheetTableVariant): boolean {
-  return variant !== "dashboard-recent"
-}
+const action = (id: SheetActionId, placement: SheetActionDef["placement"], label: string): SheetActionDef => ({
+  id,
+  placement,
+  label
+})
 
-function isDraft(row: SheetTableRow): boolean {
-  return row.status === "draft"
-}
-
-function isFinal(row: SheetTableRow): boolean {
-  return row.status === "final" || row.source === "bank"
-}
-
-function pushAction(actions: Array<SheetActionDef>, action: SheetActionDef | null): void {
-  if (action) {
-    actions.push(action)
-  }
-}
-
-function reuseSettingsAction(variant: SheetTableVariant): SheetActionDef | null {
-  return variant === "history"
-    ? { id: "reuse-settings", placement: "overflow", label: "Buat lagi dengan pengaturan ini" }
-    : null
-}
-
-function getSheetActions(
+/** Actions offered for a row, in display order. */
+export function getSheetActions(
   variant: SheetTableVariant,
   row: SheetTableRow,
-  options?: { readOnly?: boolean }
+  readOnly = false
 ): ReadonlyArray<SheetActionDef> {
-  const readOnly = options?.readOnly ?? false
-  const actions: Array<SheetActionDef> = []
-  const draft = isDraft(row)
-  const final = isFinal(row)
-
+  const actions: Array<SheetActionDef | false> = []
   if (variant === "bank-mine" || variant === "bank-public") {
-    if (!readOnly) {
-      pushAction(actions, {
-        id: "use-sheet",
-        placement: "primary",
-        label: "Pakai lembar"
-      })
+    actions.push(
+      !readOnly && action("use-sheet", "primary", "Pakai lembar"),
+      action("preview", "icon", "Pratinjau"),
+      variant === "bank-mine" && row.isPublic !== undefined &&
+        action("toggle-public", "overflow", row.isPublic ? "Jadikan privat" : "Jadikan publik")
+    )
+  } else {
+    const history = variant === "history"
+    if (row.status === "draft") {
+      actions.push(action("edit", "primary", "Edit"), action("duplicate", history ? "icon" : "primary", "Duplikat"))
+    } else {
+      actions.push(
+        history ? action("preview", "primary", "Preview") : action("preview", "icon", "Pratinjau"),
+        {
+          ...action("correction", history ? "icon" : "primary", "Koreksi"),
+          disabled: !KOREKSI_ENABLED,
+          ...(KOREKSI_ENABLED ? {} : { disabledTitle: KOREKSI_DISABLED_TITLE })
+        },
+        DELIVERY_ENABLED && action("online-exam", "overflow", "Ujian online"),
+        history && action("share", "icon", "Bagikan"),
+        action("duplicate", "overflow", "Duplikat sebagai draft")
+      )
     }
-    pushAction(actions, {
-      id: "preview",
-      placement: "icon",
-      label: "Pratinjau"
-    })
-    if (variant === "bank-mine" && row.visibility !== undefined) {
-      pushAction(actions, {
-        id: "toggle-public",
-        placement: "overflow",
-        label: row.visibility === "public" ? "Jadikan privat" : "Jadikan publik"
-      })
-    }
-    return actions
+    actions.push(
+      history && action("reuse-settings", "overflow", "Buat lagi dengan pengaturan ini"),
+      action("delete", "overflow", "Hapus lembar")
+    )
   }
-
-  if (draft) {
-    pushAction(actions, {
-      id: "edit",
-      placement: "primary",
-      label: "Edit"
-    })
-    pushAction(actions, {
-      id: "duplicate",
-      placement: variant === "dashboard-recent" ? "primary" : "icon",
-      label: "Duplikat"
-    })
-    pushAction(actions, reuseSettingsAction(variant))
-    pushAction(actions, {
-      id: "delete",
-      placement: "overflow",
-      label: "Hapus lembar"
-    })
-    return actions
-  }
-
-  if (final) {
-    pushAction(actions, {
-      id: "preview",
-      placement: variant === "dashboard-recent" ? "icon" : "primary",
-      label: variant === "history" ? "Preview" : "Pratinjau"
-    })
-    pushAction(actions, {
-      id: "correction",
-      placement: variant === "dashboard-recent" ? "primary" : "icon",
-      label: "Koreksi",
-      disabled: !KOREKSI_ENABLED,
-      ...(KOREKSI_ENABLED ? {} : { disabledTitle: KOREKSI_DISABLED_TITLE })
-    })
-    if (DELIVERY_ENABLED) {
-      pushAction(actions, {
-        id: "online-exam",
-        placement: "overflow",
-        label: "Ujian online"
-      })
-    }
-    if (variant === "history") {
-      pushAction(actions, {
-        id: "share",
-        placement: "icon",
-        label: "Bagikan"
-      })
-    }
-    pushAction(actions, {
-      id: "duplicate-overflow",
-      placement: "overflow",
-      label: "Duplikat sebagai draft"
-    })
-    pushAction(actions, reuseSettingsAction(variant))
-    pushAction(actions, {
-      id: "delete",
-      placement: "overflow",
-      label: "Hapus lembar"
-    })
-  }
-
-  return actions
+  return actions.filter((a): a is SheetActionDef => a !== false)
 }
-
-function resolveTitleClickAction(row: SheetTableRow): SheetActionId {
-  if (isDraft(row)) {
-    return "edit"
-  }
-  return "preview"
-}
-
-export { getSheetActions, getSheetColumns, resolveTitleClickAction, showExamTypeInSubtitle }

@@ -1,6 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
-import { semesterStartFor } from "@teacher-exam/shared"
-import type { Exam } from "@teacher-exam/shared"
+import { type Exam, semesterStartFor } from "@teacher-exam/shared"
 import {
   Button,
   Dialog,
@@ -8,236 +7,135 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  LoadingSpinner,
-  useToast
+  LoadingSpinner
 } from "@teacher-exam/ui"
-import { useEffect, useMemo, useState } from "react"
+import { Either } from "effect"
+import { useMemo, useState } from "react"
 import {
-  type GradeFilter,
   HistoryEmpty,
+  type HistoryFilters,
   HistoryHeader,
-  HistoryPagination,
+  HistoryPaginationFooter,
   HistoryToolbar,
-  type PeriodFilter,
-  type SortOrder,
-  type StatusFilter,
-  type SubjectFilter
+  INITIAL_HISTORY_FILTERS
 } from "../components/history/index.js"
 import {
   ExamListDialogs,
   examToSheetRow,
   SheetTable,
+  type SheetTableRow,
   useSheetPreview,
   useSheetTableHandlers
 } from "../components/sheet/index.js"
+import { fixedError, useToastAction } from "../hooks/use-action.js"
+import { useApiData } from "../hooks/use-api-data.js"
 import { useDuplicateExam } from "../hooks/use-duplicate-exam.js"
-import { api, ApiError, unwrapApiEither } from "../lib/api.js"
+import { ApiClientError } from "../lib/api-errors.js"
+import { api } from "../lib/api.js"
+import { serverErrorOr } from "../lib/server-error.js"
 
 export const Route = createFileRoute("/_auth/history")({
   component: HistoryPage
 })
 
-function withinPeriod(createdAt: string, period: PeriodFilter): boolean {
+const DAY_MS = 24 * 60 * 60 * 1000
+const NO_EXAMS: ReadonlyArray<Exam> = []
+const time = (exam: Exam) => new Date(exam.createdAt).getTime()
+
+const COMPARATORS: Record<HistoryFilters["sort"], (a: Exam, b: Exam) => number> = {
+  terbaru: (a, b) => time(b) - time(a),
+  terlama: (a, b) => time(a) - time(b),
+  judul: (a, b) => a.title.localeCompare(b.title, "id-ID")
+}
+
+function withinPeriod(exam: Exam, period: HistoryFilters["period"]): boolean {
   if (period === "all") return true
-  const created = new Date(createdAt).getTime()
   const now = Date.now()
-  if (period === "7d") return now - created <= 7 * 24 * 60 * 60 * 1000
-  if (period === "30d") return now - created <= 30 * 24 * 60 * 60 * 1000
-  return created >= semesterStartFor(new Date(now)).getTime()
+  if (period === "this_semester") return time(exam) >= semesterStartFor(new Date(now)).getTime()
+  return now - time(exam) <= (period === "7d" ? 7 : 30) * DAY_MS
 }
 
-function whatsAppShareHref(publicUrl: string): string {
-  return `https://wa.me/?text=${encodeURIComponent(publicUrl)}`
-}
+const matches = (filter: string, value: string | null) => filter === "all" || filter === value
 
-function isThisMonth(dateStr: string): boolean {
-  const d = new Date(dateStr)
-  const now = new Date()
-  return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth()
-}
-
-function sortExams(exams: ReadonlyArray<Exam>, order: SortOrder): Array<Exam> {
-  const copy = [...exams]
-  if (order === "terbaru") {
-    return copy.sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    )
-  }
-  if (order === "terlama") {
-    return copy.sort(
-      (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-    )
-  }
-  return copy.sort((a, b) => a.title.localeCompare(b.title, "id-ID"))
+async function loadExams() {
+  return Either.mapLeft(
+    await api.exams.list(),
+    (err) => new ApiClientError({ message: serverErrorOr("Gagal memuat data")(err), code: "UNKNOWN", status: 0 })
+  )
 }
 
 function HistoryPage() {
   const navigate = useNavigate()
-  const { toast } = useToast()
+  const action = useToastAction()
   const duplicate = useDuplicateExam()
   const sheetPreview = useSheetPreview()
-
-  const [exams, setExams] = useState<Array<Exam>>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-
-  const [status, setStatus] = useState<StatusFilter>("all")
-  const [subject, setSubject] = useState<SubjectFilter>("all")
-  const [grade, setGrade] = useState<GradeFilter>("all")
-  const [period, setPeriod] = useState<PeriodFilter>("all")
-  const [query, setQuery] = useState("")
-  const [sort, setSort] = useState<SortOrder>("terbaru")
+  const { data, error, loading, reload, update } = useApiData(loadExams)
+  const exams = data ?? NO_EXAMS
+  const [filters, setFilters] = useState(INITIAL_HISTORY_FILTERS)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(8)
-  const [shareSheet, setShareSheet] = useState<
-    { examId: string; title: string; publicUrl: string } | null
-  >(null)
+  const [shareSheet, setShareSheet] = useState<{ examId: string; title: string; publicUrl: string } | null>(null)
 
-  function loadExams() {
-    setLoading(true)
-    setError(null)
-    api.exams
-      .list()
-      .then((result) => {
-        setExams([...unwrapApiEither(result)])
-        setLoading(false)
-      })
-      .catch((err: unknown) => {
-        const message = err instanceof ApiError ? err.message : "Gagal memuat data"
-        setError(message)
-        setLoading(false)
-      })
-  }
+  const { grade, period, query, sort, status, subject } = filters
+  const q = query.trim().toLowerCase()
+  const filtered = useMemo(
+    () =>
+      exams
+        .filter((exam) =>
+          matches(status, exam.status) && matches(subject, exam.subject) && matches(grade, String(exam.grade)) &&
+          withinPeriod(exam, period) &&
+          (!q || `${exam.title} ${exam.topics.join(" ")}`.toLowerCase().includes(q))
+        )
+        .sort(COMPARATORS[sort]),
+    [exams, status, subject, grade, period, q, sort]
+  )
+  const isFiltered = [status, subject, grade, period].some((value) => value !== "all") || q !== ""
 
-  useEffect(() => {
-    loadExams()
-  }, [])
-
-  async function handleDelete(id: string) {
-    try {
-      unwrapApiEither(await api.exams.remove(id))
-      setExams((prev) => prev.filter((e) => e.id !== id))
-      toast({ variant: "success", title: "Lembar berhasil dihapus" })
-    } catch (err: unknown) {
-      const message = err instanceof ApiError ? err.message : "Gagal menghapus lembar"
-      toast({ variant: "error", title: message })
-    }
-  }
-
-  async function handleShare(exam: Exam) {
-    try {
-      const share = unwrapApiEither(await api.exams.share(exam.id))
-      const publicUrl = `${window.location.origin}${share.publicUrlPath}`
-      setShareSheet({ examId: exam.id, title: exam.title, publicUrl })
-    } catch (err: unknown) {
-      const message = err instanceof ApiError ? err.message : "Gagal membuat link publik"
-      toast({ variant: "error", title: message })
-    }
-  }
-
-  async function handleUnshare() {
-    if (!shareSheet) return
-    try {
-      unwrapApiEither(await api.exams.unshare(shareSheet.examId))
-      setShareSheet(null)
-      toast({ variant: "success", title: "Link publik dinonaktifkan" })
-    } catch (err: unknown) {
-      const message = err instanceof ApiError ? err.message : "Gagal menonaktifkan link publik"
-      toast({ variant: "error", title: message })
-    }
-  }
-
-  async function copyShareLink() {
-    if (!shareSheet) return
-    try {
-      await window.navigator.clipboard.writeText(shareSheet.publicUrl)
-      toast({ variant: "success", title: "Link publik berhasil disalin" })
-    } catch (err: unknown) {
-      const message = err instanceof ApiError ? err.message : "Gagal menyalin link"
-      toast({ variant: "error", title: message })
-    }
-  }
-
-  const stats = useMemo(() => {
-    const finalCount = exams.filter((e) => e.status === "final").length
-    const draftCount = exams.filter((e) => e.status === "draft").length
-    const thisMonthCount = exams.filter((e) => isThisMonth(e.createdAt)).length
-    return {
-      total: exams.length,
-      finalCount,
-      draftCount,
-      thisMonthCount
-    }
-  }, [exams])
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    const matched = exams.filter((exam) => {
-      if (status !== "all" && exam.status !== status) return false
-      if (subject !== "all" && exam.subject !== subject) return false
-      if (grade !== "all" && String(exam.grade) !== grade) return false
-      if (!withinPeriod(exam.createdAt, period)) return false
-      if (q) {
-        const haystack = `${exam.title} ${exam.topics.join(" ")}`.toLowerCase()
-        if (!haystack.includes(q)) return false
-      }
-      return true
-    })
-    return sortExams(matched, sort)
-  }, [exams, status, subject, grade, period, query, sort])
-
-  const isFiltered = status !== "all" ||
-    subject !== "all" ||
-    grade !== "all" ||
-    period !== "all" ||
-    query.trim() !== ""
-
-  const handleReset = () => {
-    setStatus("all")
-    setSubject("all")
-    setGrade("all")
-    setPeriod("all")
-    setQuery("")
-    setSort("terbaru")
+  const applyFilters = (next: HistoryFilters) => {
+    setFilters(next)
     setPage(1)
   }
+  const reset = () => applyFilters(INITIAL_HISTORY_FILTERS)
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
-  const safePage = Math.min(page, totalPages)
-  useEffect(() => {
-    if (safePage !== page) setPage(safePage)
-  }, [safePage, page])
-  const start = (safePage - 1) * pageSize
-  const visibleExams = filtered.slice(start, start + pageSize)
-  const visibleRows = visibleExams.map((exam) => examToSheetRow(exam))
+  const safePage = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)))
+  if (safePage !== page) setPage(safePage)
+  const visibleRows = filtered.slice((safePage - 1) * pageSize, safePage * pageSize).map((exam) => examToSheetRow(exam))
+
+  const withExam = (handle: (exam: Exam) => unknown) => (row: SheetTableRow) => {
+    const exam = exams.find((e) => e.id === row.id)
+    if (exam) void handle(exam)
+  }
 
   const sheetHandlers = useSheetTableHandlers({
-    onPreview: sheetPreview.openPreview,
-    onDuplicate: (row) => {
-      const exam = exams.find((e) => e.id === row.id)
-      if (exam) {
-        duplicate.openFor(exam)
-      }
-    },
-    onDelete: handleDelete,
-    onShare: (row) => {
-      const exam = exams.find((e) => e.id === row.id)
-      if (exam) {
-        void handleShare(exam)
-      }
-    }
+    preview: sheetPreview.openPreview,
+    duplicate: withExam(duplicate.openFor),
+    delete: ({ id }) =>
+      void action.run(() => api.exams.remove(id), {
+        success: "Lembar berhasil dihapus",
+        error: serverErrorOr("Gagal menghapus lembar"),
+        onSuccess: () => update((prev) => prev.filter((e) => e.id !== id))
+      }),
+    share: withExam((exam) =>
+      action.run(() => api.exams.share(exam.id), {
+        error: serverErrorOr("Gagal membuat link publik"),
+        onSuccess: (share) =>
+          setShareSheet({
+            examId: exam.id,
+            title: exam.title,
+            publicUrl: `${window.location.origin}${share.publicUrlPath}`
+          })
+      })
+    )
   })
 
-  if (loading) {
-    return <LoadingSpinner message="Memuat riwayat lembar ujian..." />
-  }
+  if (loading) return <LoadingSpinner message="Memuat riwayat lembar ujian..." />
 
   if (error !== null) {
     return (
       <div className="flex items-center justify-center min-h-[40vh]">
         <div className="bg-bg-surface border border-border-default rounded-md p-8 text-center max-w-sm">
           <p className="text-body text-danger-fg mb-4">{error}</p>
-          <Button variant="secondary" size="md" onClick={loadExams}>
+          <Button variant="secondary" size="md" onClick={() => void reload(true)}>
             Coba lagi
           </Button>
         </div>
@@ -247,64 +145,25 @@ function HistoryPage() {
 
   return (
     <div className="space-y-8">
-      <section
-        className="animate-fade-up-stagger"
-        style={{ "--index": 0 } as React.CSSProperties}
-      >
-        <HistoryHeader
-          total={stats.total}
-          finalCount={stats.finalCount}
-          draftCount={stats.draftCount}
-          thisMonthCount={stats.thisMonthCount}
-        />
+      <section className="animate-fade-up-stagger" style={{ "--index": 0 } as React.CSSProperties}>
+        <HistoryHeader exams={exams} />
       </section>
 
-      <section
-        className="space-y-4 animate-fade-up-stagger"
-        style={{ "--index": 1 } as React.CSSProperties}
-      >
+      <section className="space-y-4 animate-fade-up-stagger" style={{ "--index": 1 } as React.CSSProperties}>
         <HistoryToolbar
-          status={status}
-          subject={subject}
-          grade={grade}
-          period={period}
-          sort={sort}
-          query={query}
+          filters={filters}
           isFiltered={isFiltered}
           matchCount={filtered.length}
           totalCount={exams.length}
-          onStatusChange={(v) => {
-            setStatus(v)
-            setPage(1)
-          }}
-          onSubjectChange={(v) => {
-            setSubject(v)
-            setPage(1)
-          }}
-          onGradeChange={(v) => {
-            setGrade(v)
-            setPage(1)
-          }}
-          onPeriodChange={(v) => {
-            setPeriod(v)
-            setPage(1)
-          }}
-          onSortChange={(v) => {
-            setSort(v)
-            setPage(1)
-          }}
-          onQueryChange={(v) => {
-            setQuery(v)
-            setPage(1)
-          }}
-          onReset={handleReset}
+          onChange={applyFilters}
+          onReset={reset}
         />
 
         {filtered.length === 0 ?
           (
             <HistoryEmpty
               variant={exams.length === 0 ? "truly-empty" : "no-match"}
-              onReset={handleReset}
+              onReset={reset}
               onGenerate={() => void navigate({ to: "/generate" })}
             />
           ) :
@@ -313,54 +172,38 @@ function HistoryPage() {
               <SheetTable
                 variant="history"
                 rows={visibleRows}
-                onRenamed={(id, title) => setExams((prev) => prev.map((e) => (e.id === id ? { ...e, title } : e)))}
+                onRenamed={(id, title) => update((prev) => prev.map((e) => (e.id === id ? { ...e, title } : e)))}
                 handlers={sheetHandlers}
               />
-
-              <div className="flex items-center justify-between gap-4 pt-1 flex-wrap">
-                <span className="text-body-sm text-text-tertiary">
-                  Menampilkan{" "}
-                  <span className="text-text-primary font-semibold tabular-nums">
-                    {visibleExams.length}
-                  </span>{" "}
-                  dari <span className="tabular-nums">{filtered.length}</span> lembar yang cocok
-                </span>
-                <HistoryPagination
-                  page={safePage}
-                  pageSize={pageSize}
-                  totalItems={filtered.length}
-                  onPageChange={setPage}
-                  onPageSizeChange={(size) => {
-                    setPageSize(size)
-                    setPage(1)
-                  }}
-                />
-              </div>
+              <HistoryPaginationFooter
+                shown={visibleRows.length}
+                page={safePage}
+                pageSize={pageSize}
+                totalItems={filtered.length}
+                onPageChange={setPage}
+                onPageSizeChange={(size) => {
+                  setPageSize(size)
+                  setPage(1)
+                }}
+              />
             </>
           )}
       </section>
 
       <ExamListDialogs duplicate={duplicate} sheetPreview={sheetPreview} />
 
-      <Dialog
-        open={shareSheet !== null}
-        onOpenChange={(open) => {
-          if (!open) setShareSheet(null)
-        }}
-      >
+      <Dialog open={shareSheet !== null} onOpenChange={(open) => !open && setShareSheet(null)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Bagikan lembar</DialogTitle>
-            <DialogDescription>
-              {shareSheet ? shareSheet.title : "Link publik lembar ujian."}
-            </DialogDescription>
+            <DialogDescription>{shareSheet ? shareSheet.title : "Link publik lembar ujian."}</DialogDescription>
           </DialogHeader>
           {shareSheet && (
             <div className="flex flex-col gap-3">
               <p className="text-body-sm text-text-secondary break-all">{shareSheet.publicUrl}</p>
               <Button asChild variant="primary" size="md" className="w-full">
                 <a
-                  href={whatsAppShareHref(shareSheet.publicUrl)}
+                  href={`https://wa.me/?text=${encodeURIComponent(shareSheet.publicUrl)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
@@ -371,9 +214,11 @@ function HistoryPage() {
                 variant="secondary"
                 size="md"
                 className="w-full"
-                onClick={() => {
-                  void copyShareLink()
-                }}
+                onClick={() =>
+                  void action.run(() => window.navigator.clipboard.writeText(shareSheet.publicUrl), {
+                    success: "Link publik berhasil disalin",
+                    error: fixedError("Gagal menyalin link")
+                  })}
               >
                 Salin link
               </Button>
@@ -381,9 +226,12 @@ function HistoryPage() {
                 variant="secondary"
                 size="md"
                 className="w-full"
-                onClick={() => {
-                  void handleUnshare()
-                }}
+                onClick={() =>
+                  void action.run(() => api.exams.unshare(shareSheet.examId), {
+                    success: "Link publik dinonaktifkan",
+                    error: serverErrorOr("Gagal menonaktifkan link publik"),
+                    onSuccess: () => setShareSheet(null)
+                  })}
               >
                 Nonaktifkan link
               </Button>

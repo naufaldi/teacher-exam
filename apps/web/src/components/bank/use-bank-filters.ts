@@ -1,18 +1,17 @@
-import type { BrowseBankSheetsQuery } from "@teacher-exam/shared"
-import { useMemo, useState } from "react"
-import type { BankDifficultyFilter, BankGradeFilter, BankSortFilter, BankSubjectFilter } from "./bank-toolbar.js"
+import type { BankSort, BrowseBankSheetsQuery, ExamDifficulty, ExamSubject } from "@teacher-exam/shared"
+import { useState } from "react"
 
-type BankFilterState = {
+export type BankFilters = {
   search: string
-  subject: BankSubjectFilter
-  grade: BankGradeFilter
-  difficulty: BankDifficultyFilter
+  subject: "" | ExamSubject
+  grade: string
+  difficulty: "" | ExamDifficulty
   topic: string
   author: string
-  sort: BankSortFilter
+  sort: BankSort
 }
 
-const INITIAL_FILTERS: BankFilterState = {
+const INITIAL_FILTERS: BankFilters = {
   search: "",
   subject: "",
   grade: "",
@@ -22,66 +21,44 @@ const INITIAL_FILTERS: BankFilterState = {
   sort: "terbaru"
 }
 
-function buildQuery(
-  filters: BankFilterState,
-  page: number,
-  limit: number,
-  includeAuthor: boolean
-): BrowseBankSheetsQuery {
-  return {
+/** Filter and paging state of a bank listing; any filter change returns to the first page. */
+export function useBankFilters(includeAuthor: boolean, initialLimit: number) {
+  const [page, setPage] = useState(1)
+  const [limit, setLimit] = useState(initialLimit)
+  const [filters, setFilters] = useState(INITIAL_FILTERS)
+  const { difficulty, grade, sort, subject } = filters
+  const [topic, author, search] = [filters.topic.trim(), filters.author.trim(), filters.search.trim()]
+
+  const apply = (next: BankFilters) => {
+    setPage(1)
+    setFilters(next)
+  }
+
+  const query: BrowseBankSheetsQuery = {
     page,
     limit,
-    sort: filters.sort,
-    ...(filters.subject ? { subject: filters.subject } : {}),
-    ...(filters.grade ? { grade: Number(filters.grade) } : {}),
-    ...(filters.difficulty ? { difficulty: filters.difficulty } : {}),
-    ...(filters.topic.trim() ? { topic: filters.topic.trim() } : {}),
-    ...(includeAuthor && filters.author.trim() ? { author: filters.author.trim() } : {}),
-    ...(filters.search.trim() ? { search: filters.search.trim() } : {})
-  }
-}
-
-export function useBankFilters({ includeAuthor, limit }: { includeAuthor: boolean; limit: number }) {
-  const [page, setPage] = useState(1)
-  const [filters, setFilters] = useState<BankFilterState>(INITIAL_FILTERS)
-
-  const setField = <K extends keyof BankFilterState>(key: K, value: BankFilterState[K]) => {
-    setPage(1)
-    setFilters((prev) => ({ ...prev, [key]: value }))
-  }
-
-  const query = useMemo(
-    () => buildQuery(filters, page, limit, includeAuthor),
-    [filters, page, limit, includeAuthor]
-  )
-  const isFiltered = Boolean(
-    filters.subject || filters.grade || filters.difficulty || filters.topic.trim() || filters.author.trim() ||
-      filters.search.trim()
-  )
-  const reset = () => {
-    setPage(1)
-    setFilters(INITIAL_FILTERS)
+    sort,
+    ...(subject ? { subject } : {}),
+    ...(grade ? { grade: Number(grade) } : {}),
+    ...(difficulty ? { difficulty } : {}),
+    ...(topic ? { topic } : {}),
+    ...(includeAuthor && author ? { author } : {}),
+    ...(search ? { search } : {})
   }
 
   return {
-    author: filters.author,
-    difficulty: filters.difficulty,
-    grade: filters.grade,
-    isFiltered,
-    onAuthorChange: (value: string) => setField("author", value),
-    onDifficultyChange: (value: BankDifficultyFilter) => setField("difficulty", value),
-    onGradeChange: (value: BankGradeFilter) => setField("grade", value),
-    onSearchChange: (value: string) => setField("search", value),
-    onSortChange: (value: BankSortFilter) => setField("sort", value),
-    onSubjectChange: (value: BankSubjectFilter) => setField("subject", value),
-    onTopicChange: (value: string) => setField("topic", value),
-    page,
+    filters,
+    includeAuthor,
+    isFiltered: Boolean(subject || grade || difficulty || topic || author || search),
+    setField: <K extends keyof BankFilters>(key: K, value: BankFilters[K]) => apply({ ...filters, [key]: value }),
+    reset: () => apply(INITIAL_FILTERS),
     query,
-    reset,
-    search: filters.search,
+    page,
     setPage,
-    sort: filters.sort,
-    subject: filters.subject,
-    topic: filters.topic
+    limit,
+    changeLimit: (next: number) => {
+      setLimit(next)
+      setPage(1)
+    }
   }
 }

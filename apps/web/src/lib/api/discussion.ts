@@ -1,8 +1,7 @@
-import type { ExamDetailResponse, UpdateDiscussionInput } from "@teacher-exam/shared"
-import { ExamWithQuestionsSchema } from "@teacher-exam/shared"
+import { type ExamDetailResponse, ExamWithQuestionsSchema, type UpdateDiscussionInput } from "@teacher-exam/shared"
 import { Either, Schema } from "effect"
 import { ApiClientError, type ApiClientFailure, NetworkClientError } from "../api-errors.js"
-import { API_BASE, fetchDecoded } from "./core.js"
+import { API_BASE, fetchDecoded, jsonBody } from "./core.js"
 
 export interface DiscussionStreamOptions {
   onChunk?: (text: string) => void
@@ -84,7 +83,8 @@ export async function streamDiscussion(
 }
 
 export const saveDiscussion = (id: string, discussionMd: string) =>
-  fetchDecoded(`/exams/${id}/discussion`, ExamWithQuestionsSchema, {
-    method: "PUT",
-    body: JSON.stringify({ discussionMd } satisfies UpdateDiscussionInput)
-  })
+  fetchDecoded(
+    `/exams/${id}/discussion`,
+    ExamWithQuestionsSchema,
+    jsonBody("PUT", { discussionMd } satisfies UpdateDiscussionInput)
+  )

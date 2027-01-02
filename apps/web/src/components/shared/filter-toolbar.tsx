@@ -1,24 +1,30 @@
+import type { ExamSubject } from "@teacher-exam/shared"
 import { Search, X } from "lucide-react"
 import type { ReactNode } from "react"
+import { SUBJECT_OPTIONS } from "../../lib/subjects.js"
 import { FILTER_SEARCH_CLASS, SELECT_CHEVRON, SELECT_CLASS } from "./filter-select-styles.js"
+
+export type FilterOption<T extends string> = { value: T; label: string }
+
+export const subjectOptions = <T extends string>(all: T): Array<FilterOption<T | ExamSubject>> => [
+  { value: all, label: "Semua mapel" },
+  ...SUBJECT_OPTIONS
+]
+
+export const gradeOptions = (all: string): Array<FilterOption<string>> => [
+  { value: all, label: "Semua kelas" },
+  ...["1", "2", "3", "4", "5", "6"].map((value) => ({ value, label: `Kelas ${value}` }))
+]
 
 interface FilterToolbarProps {
   children: ReactNode
   isFiltered: boolean
-  itemLabel: string
   matchCount: number
   onReset: () => void
   totalCount: number
 }
 
-export function FilterToolbar({
-  children,
-  isFiltered,
-  itemLabel,
-  matchCount,
-  onReset,
-  totalCount
-}: FilterToolbarProps) {
+export function FilterToolbar({ children, isFiltered, matchCount, onReset, totalCount }: FilterToolbarProps) {
   return (
     <div className="rounded-md border border-border-default bg-bg-surface">
       <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-border-default">
@@ -27,7 +33,7 @@ export function FilterToolbar({
       <div className="flex items-center justify-between px-4 py-2 bg-kertas-50">
         <span className="text-body-sm text-text-tertiary">
           Menampilkan <span className="text-text-primary font-semibold tabular-nums">{matchCount}</span> dari{" "}
-          <span className="tabular-nums">{totalCount}</span> {itemLabel}
+          <span className="tabular-nums">{totalCount}</span> lembar
         </span>
         {isFiltered ?
           (
@@ -81,7 +87,7 @@ export function FilterSegmentedTabs<T extends string>({ onChange, options, value
 interface FilterSelectProps<T extends string> {
   ariaLabel: string
   className?: string
-  options: ReadonlyArray<{ value: T; label: string }>
+  options: ReadonlyArray<FilterOption<T>>
   value: T
   onChange: (value: T) => void
 }
@@ -97,7 +103,7 @@ export function FilterSelect<T extends string>({
     <select
       value={value}
       onChange={(e) => onChange(e.target.value as T)}
-      className={className === undefined ? SELECT_CLASS : `${SELECT_CLASS} ${className}`}
+      className={className ? `${SELECT_CLASS} ${className}` : SELECT_CLASS}
       style={{ backgroundImage: SELECT_CHEVRON }}
       aria-label={ariaLabel}
     >

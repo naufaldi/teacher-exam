@@ -1,64 +1,35 @@
-import type {
-  BankSheet,
-  BrowseBankSheetsQuery,
-  PaginatedBankSheetsResponse,
-  PaginatedPublicBankSheetsResponse,
-  UpdateBankSheetInput,
-  UseBankSheetInput,
-  UseBankSheetResponse
-} from "@teacher-exam/shared"
 import {
   BankSheetSchema,
+  type BrowseBankSheetsQuery,
   PaginatedBankSheetsResponseSchema,
   PaginatedPublicBankSheetsResponseSchema,
+  type UpdateBankSheetInput,
+  type UseBankSheetInput,
   UseBankSheetResponseSchema
 } from "@teacher-exam/shared"
-import type { Either } from "effect"
-import type { ApiClientFailure } from "../api-errors.js"
-import { fetchDecoded } from "./core.js"
+import { fetchDecoded, jsonBody } from "./core.js"
 
-function buildBankSheetsQueryParams(query: BrowseBankSheetsQuery = {}): string {
+const QUERY_KEYS = ["subject", "grade", "difficulty", "topic", "author", "search", "sort", "page", "limit"] as const
+const NUMERIC_KEYS: ReadonlySet<string> = new Set(["grade", "page", "limit"])
+
+function withQuery(path: string, query: BrowseBankSheetsQuery): string {
   const params = new URLSearchParams()
-  if (query.subject) params.set("subject", query.subject)
-  if (query.grade !== undefined) params.set("grade", String(query.grade))
-  if (query.difficulty) params.set("difficulty", query.difficulty)
-  if (query.topic) params.set("topic", query.topic)
-  if (query.author) params.set("author", query.author)
-  if (query.search) params.set("search", query.search)
-  if (query.sort) params.set("sort", query.sort)
-  if (query.page !== undefined) params.set("page", String(query.page))
-  if (query.limit !== undefined) params.set("limit", String(query.limit))
-  return params.toString()
+  for (const key of QUERY_KEYS) {
+    const value = query[key]
+    if (value || (value !== undefined && NUMERIC_KEYS.has(key))) params.set(key, String(value))
+  }
+  const qs = params.toString()
+  return qs ? `${path}?${qs}` : path
 }
 
 export const bankApi = {
-  browseSheets: (
-    query: BrowseBankSheetsQuery = {}
-  ): Promise<Either.Either<PaginatedBankSheetsResponse, ApiClientFailure>> => {
-    const qs = buildBankSheetsQueryParams(query)
-    return fetchDecoded(`/bank/sheets${qs ? `?${qs}` : ""}`, PaginatedBankSheetsResponseSchema)
-  },
-  browsePublicSheets: (
-    query: BrowseBankSheetsQuery = {}
-  ): Promise<Either.Either<PaginatedPublicBankSheetsResponse, ApiClientFailure>> => {
-    const qs = buildBankSheetsQueryParams(query)
-    return fetchDecoded(`/bank/sheets/public${qs ? `?${qs}` : ""}`, PaginatedPublicBankSheetsResponseSchema)
-  },
-  useSheet: (
-    input: UseBankSheetInput
-  ): Promise<Either.Either<UseBankSheetResponse, ApiClientFailure>> =>
-    fetchDecoded("/bank/use-sheet", UseBankSheetResponseSchema, {
-      method: "POST",
-      body: JSON.stringify(input)
-    }),
-  getSheet: (id: string): Promise<Either.Either<BankSheet, ApiClientFailure>> =>
-    fetchDecoded(`/bank/sheets/${id}`, BankSheetSchema),
-  updateSheet: (
-    id: string,
-    body: UpdateBankSheetInput
-  ): Promise<Either.Either<BankSheet, ApiClientFailure>> =>
-    fetchDecoded(`/bank/sheets/${id}`, BankSheetSchema, {
-      method: "PATCH",
-      body: JSON.stringify(body)
-    })
+  browseSheets: (query: BrowseBankSheetsQuery = {}) =>
+    fetchDecoded(withQuery("/bank/sheets", query), PaginatedBankSheetsResponseSchema),
+  browsePublicSheets: (query: BrowseBankSheetsQuery = {}) =>
+    fetchDecoded(withQuery("/bank/sheets/public", query), PaginatedPublicBankSheetsResponseSchema),
+  useSheet: (input: UseBankSheetInput) =>
+    fetchDecoded("/bank/use-sheet", UseBankSheetResponseSchema, jsonBody("POST", input)),
+  getSheet: (id: string) => fetchDecoded(`/bank/sheets/${id}`, BankSheetSchema),
+  updateSheet: (id: string, body: UpdateBankSheetInput) =>
+    fetchDecoded(`/bank/sheets/${id}`, BankSheetSchema, jsonBody("PATCH", body))
 }
