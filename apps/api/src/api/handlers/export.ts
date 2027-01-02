@@ -54,8 +54,10 @@ function variantFileToken(variant: ExportVariant): string {
     Match.when("kisi_kisi", () => "-kisi-kisi"),
     Match.when("kartu_soal", () => "-kartu-soal"),
     Match.when("soal", () => ""),
-    Match.when("kunci", () => ""),
-    Match.when("pembahasan", () => ""),
+    Match.when("lembar_jawaban", () => "-lembar-jawaban"),
+    Match.when("soal_lembar_jawaban", () => "-soal-lembar-jawaban"),
+    Match.when("kunci", () => "-kunci"),
+    Match.when("pembahasan", () => "-pembahasan"),
     Match.exhaustive
   )
 }

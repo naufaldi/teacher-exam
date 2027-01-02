@@ -180,51 +180,59 @@ describe("share/$slug route", () => {
     expect(within(ljSection as HTMLElement).getByText("D")).toBeInTheDocument()
   })
 
-  it("hides pembahasan when discussionMd is null", () => {
+  it("hides pembahasan and disables its export when discussionMd is null", async () => {
+    const user = userEvent.setup()
     mockLoaderData = makePublicExam({ discussionMd: null })
     renderPage()
 
     expect(screen.queryByText("PEMBAHASAN")).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /PDF Pembahasan/i })).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "Unduh / Cetak" }))
+    expect(screen.getByRole("radio", { name: "Pembahasan" })).toBeDisabled()
   })
 
-  it("export dropdown Cetak calls window.print", async () => {
+  it("export menu Cetak calls window.print", async () => {
     const printSpy = vi.spyOn(window, "print").mockImplementation(() => {})
     const user = userEvent.setup()
     renderPage()
 
-    await user.click(screen.getByRole("button", { name: /unduh soal/i }))
-    await user.click(screen.getByRole("button", { name: "Cetak" }))
+    await user.click(screen.getByRole("button", { name: "Unduh / Cetak" }))
+    await user.click(screen.getByRole("button", { name: "Cetak Soal" }))
     await waitFor(() => {
       expect(printSpy).toHaveBeenCalledTimes(1)
     })
   })
 
-  it("export dropdown PDF item calls api.publicExams.export with soal variant", async () => {
+  it("export menu PDF action calls api.publicExams.export with soal variant", async () => {
     const user = userEvent.setup()
     renderPage()
 
-    await user.click(screen.getByRole("button", { name: /unduh soal/i }))
-    await user.click(screen.getByRole("button", { name: "PDF" }))
+    await user.click(screen.getByRole("button", { name: "Unduh / Cetak" }))
+    await user.click(screen.getByRole("button", { name: "Unduh PDF Soal" }))
 
     expect(mockPublicExamExport).toHaveBeenCalledWith("share-abc123", "pdf", "soal")
   })
 
-  it("downloads kisi-kisi and kartu soal as docx", () => {
+  it("downloads kisi-kisi and kartu soal as docx", async () => {
+    const user = userEvent.setup()
     renderPage()
 
-    screen.getByRole("button", { name: "Kisi-kisi" }).click()
-    screen.getByRole("button", { name: "Kartu soal" }).click()
+    for (const part of ["Kisi-kisi", "Kartu soal"]) {
+      await user.click(screen.getByRole("button", { name: "Unduh / Cetak" }))
+      await user.click(screen.getByRole("radio", { name: part }))
+      await user.click(screen.getByRole("button", { name: new RegExp(`Unduh DOCX ${part}`) }))
+    }
 
     expect(mockPublicExamExport).toHaveBeenNthCalledWith(1, "share-abc123", "docx", "kisi_kisi")
     expect(mockPublicExamExport).toHaveBeenNthCalledWith(2, "share-abc123", "docx", "kartu_soal")
   })
 
-  it("PDF Kunci button exports kunci variant", async () => {
+  it("exports the kunci variant from the Kunci tab", async () => {
     const user = userEvent.setup()
     renderPage()
 
-    await user.click(screen.getByRole("button", { name: "PDF Kunci" }))
+    await user.click(screen.getByRole("tab", { name: /kunci/i }))
+    await user.click(screen.getByRole("button", { name: "Unduh / Cetak" }))
+    await user.click(screen.getByRole("button", { name: "Unduh PDF Kunci Jawaban" }))
     expect(mockPublicExamExport).toHaveBeenCalledWith("share-abc123", "pdf", "kunci")
   })
 

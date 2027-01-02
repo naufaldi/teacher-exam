@@ -9,4 +9,10 @@ describe("ExportVariantSchema", () => {
     expect(Either.isRight(kisi)).toBe(true)
     expect(Either.isRight(kartu)).toBe(true)
   })
+
+  it("decodes lembar jawaban and the combined student file", () => {
+    for (const variant of ["lembar_jawaban", "soal_lembar_jawaban"]) {
+      expect(Either.isRight(Schema.decodeUnknownEither(ExportVariantSchema)(variant))).toBe(true)
+    }
+  })
 })

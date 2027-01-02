@@ -384,3 +384,72 @@ describe("DOCX fidelity", () => {
     expect(drawings(bytes)).toBe(2)
   }, 30_000)
 })
+
+describe("student export variants", () => {
+  const multi: Question = {
+    ...base,
+    id: "q-3" as never,
+    number: 3,
+    _tag: "mcq_multi",
+    text: "Pilih dua jawaban.",
+    options: { a: "satu", b: "dua", c: "tiga", d: "empat" },
+    correct: ["a", "c"]
+  }
+  const exam = makeExam({ questions: [mcq, trueFalse, multi], discussionMd: "RAHASIA PEMBAHASAN" })
+  const flipped = makeExam({
+    questions: [
+      { ...mcq, correct: "d" },
+      { ...trueFalse, statements: trueFalse.statements.map((s) => ({ ...s, answer: !s.answer })) },
+      { ...multi, correct: ["b", "d"] }
+    ],
+    discussionMd: null
+  })
+
+  it("renders a lembar jawaban with answer choices and signature lines", async () => {
+    const html = body(renderExamHtml(exam, "lembar_jawaban"))
+    expect(html).toContain("LEMBAR JAWABAN")
+    expect(html).toContain("Nama :")
+    expect(html.match(/<span class="bubble">[A-D]<\/span>/g)).toHaveLength(8)
+    expect(html.match(/<td class="bs">/g)).toHaveLength(6)
+    expect(html).toContain("Tanda Tangan Siswa")
+    expect(html).not.toContain("Bacalah pantun")
+
+    const text = paragraphs(await docxXml(exam, "lembar_jawaban")).join("\n")
+    expect(text).toContain("LEMBAR JAWABAN")
+    expect(text).toContain("No. Absen :")
+    expect(text).toContain("1.   ( A )   ( B )   ( C )   ( D )")
+    expect(text).toContain("2.3   ( B )   ( S )")
+    expect(text).toContain("Tanda Tangan Guru")
+    expect(text).toContain("Nilai: ________ / 100")
+    expect(text).not.toContain("Bacalah pantun")
+  })
+
+  it("puts the questions before the lembar jawaban in the combined file", async () => {
+    const html = body(renderExamHtml(exam, "soal_lembar_jawaban"))
+    expect(html.indexOf("Bacalah pantun")).toBeGreaterThan(0)
+    expect(html).toMatch(/Bacalah pantun[\s\S]*<section class="paper page-break">[\s\S]*LEMBAR JAWABAN/)
+
+    const xml = await docxXml(exam, "soal_lembar_jawaban")
+    expect(xml).toMatch(/Bacalah pantun[\s\S]*<w:pageBreakBefore\/>[\s\S]*LEMBAR JAWABAN/)
+  })
+
+  it.each(["soal", "lembar_jawaban", "soal_lembar_jawaban"] as const)(
+    "%s never depends on or contains the answer key",
+    async (variant) => {
+      const html = renderExamHtml(exam, variant)
+      const xml = await docxXml(exam, variant)
+      expect(html).toBe(renderExamHtml(flipped, variant))
+      const stable = (value: string) => value.replaceAll(/r:id="[^"]+"/g, "")
+      expect(stable(xml)).toBe(stable(await docxXml(flipped, variant)))
+      for (const output of [body(html), xml]) {
+        expect(output).not.toMatch(/kunci|RAHASIA|bernilai/i)
+      }
+    }
+  )
+
+  it("keeps figures in the combined DOCX", async () => {
+    setWorkerBrowserRun({ quickAction: async () => Response.json({ success: true, result: rasterOutput(1) }) })
+    const withFigure = makeExam({ questions: [{ ...mcq, figure: { type: "circle", radius: 7 } }] })
+    expect(drawings(await serviceDocx(ExportServiceLive, withFigure, "soal_lembar_jawaban"))).toBe(1)
+  })
+})

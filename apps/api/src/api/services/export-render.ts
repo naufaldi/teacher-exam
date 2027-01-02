@@ -3,7 +3,6 @@ import {
   formatMcqOption,
   MCQ_OPTION_LETTERS,
   resolveExamSubjectLabel,
-  resolveHeaderKop,
   SHEET_CREDIT,
   soalImageHtml
 } from "@teacher-exam/shared"
@@ -12,7 +11,16 @@ import { Match } from "effect"
 import { loadKatexCss } from "./export-katex-css.js"
 import { type MarkdownSpan, parseMarkdown } from "./export-markdown.js"
 import { escapeHtml, renderMathPart, renderMathText } from "./export-math.js"
-import { examDateLabel, type ExportExam, instructionLines, pointsPerQuestion, totalPoints } from "./export-sheet.js"
+import {
+  answerColumns,
+  examDateLabel,
+  examKop,
+  type ExportExam,
+  instructionLines,
+  pointsPerQuestion,
+  TOTAL_POINTS,
+  totalPoints
+} from "./export-sheet.js"
 
 const EXAM_TYPE_KOP_LABELS: Record<string, string> = {
   latihan: "LATIHAN SOAL",
@@ -35,10 +43,7 @@ function examTypeOf(exam: ExportExam): string {
 }
 
 function paperHeaderHtml(exam: ExportExam): string {
-  const kop = resolveHeaderKop({
-    schoolName: exam.schoolName,
-    kop: Object.hasOwn(exam, "kop") ? Reflect.get(exam, "kop") : undefined
-  })
+  const kop = examKop(exam)
   const year = exam.academicYear ?? "____/____"
   const date = examDateLabel(exam)
   const duration = exam.durationMinutes ?? 60
@@ -116,6 +121,57 @@ function soalSectionHtml(exam: ExportExam): string {
     )
     .join("")
   return `<section class="paper">${paperHeaderHtml(exam)}${instructions}<div class="soal-grid">${items}</div></section>`
+}
+
+function mcqBubblesHtml(number: number): string {
+  const bubbles = MCQ_OPTION_LETTERS.map((letter) => `<span class="bubble">${letter.toUpperCase()}</span>`).join("")
+  return `<div class="lj-row"><span class="num">${number}.</span>${bubbles}</div>`
+}
+
+function trueFalseBubblesHtml(number: number, count: number): string {
+  const rows = Array.from(
+    { length: count },
+    (_, i) => `<tr><td>${i + 1}</td><td class="bs">○</td><td class="bs">○</td></tr>`
+  ).join("")
+  return `<div class="lj-row"><span class="num">${number}.</span><table class="tf lj-tf"><thead><tr><th>Pernyataan</th><th>B</th><th>S</th></tr></thead><tbody>${rows}</tbody></table></div>`
+}
+
+function answerColumnHtml(questions: ReadonlyArray<ExportExam["questions"][number]>): string {
+  const rows = questions.map((q) =>
+    Match.value(q).pipe(
+      Match.tag("mcq_single", (mcq) => mcqBubblesHtml(mcq.number)),
+      Match.tag("mcq_multi", (mcq) => mcqBubblesHtml(mcq.number)),
+      Match.tag("true_false", (tf) => trueFalseBubblesHtml(tf.number, tf.statements.length)),
+      Match.exhaustive
+    )
+  ).join("")
+  return `<div>${rows}</div>`
+}
+
+function lembarJawabanSectionHtml(exam: ExportExam): string {
+  const grade = escapeHtml(String(exam.grade))
+  const topics = exam.topics.join(" · ")
+  return [
+    `<section class="paper page-break">`,
+    `<div class="kop"><p class="school">${escapeHtml(examKop(exam).name)}</p><p class="title">LEMBAR JAWABAN</p>`,
+    `<p class="sub">${escapeHtml(kopLabelFor(examTypeOf(exam)))} · ${
+      escapeHtml(subjectLabel(exam))
+    } — Kelas ${grade} SD</p>`,
+    topics ? `<p class="sub">${escapeHtml(topics)}</p>` : "",
+    `</div><table class="meta">`,
+    `<tr><td>Nama : ............................................</td><td>Tahun Pelajaran : ${
+      escapeHtml(exam.academicYear || "____/____")
+    }</td></tr>`,
+    `<tr><td>No. Absen : ......................................</td><td>Hari/Tanggal : ${
+      escapeHtml(examDateLabel(exam))
+    }</td></tr>`,
+    `<tr><td>Kelas : ${grade} SD</td><td>Waktu : ${escapeHtml(String(exam.durationMinutes || 60))} menit</td></tr>`,
+    `</table>`,
+    `<div class="lj-grid">${answerColumns(exam.questions).map((column) => answerColumnHtml(column)).join("")}</div>`,
+    `<div class="lj-grid lj-sign"><p>Tanda Tangan Siswa</p><p>Tanda Tangan Guru</p></div>`,
+    `<p class="lj-score">Nilai: ________ / ${TOTAL_POINTS}</p>`,
+    `</section>`
+  ].join("")
 }
 
 function correctLabel(q: ExportExam["questions"][number]): string {
@@ -236,6 +292,8 @@ function kartuSoalSectionHtml(exam: ExportExam): string {
 function variantSection(exam: ExportExam, variant: ExportVariant): string {
   return Match.value(variant).pipe(
     Match.when("soal", () => soalSectionHtml(exam)),
+    Match.when("lembar_jawaban", () => lembarJawabanSectionHtml(exam)),
+    Match.when("soal_lembar_jawaban", () => soalSectionHtml(exam) + lembarJawabanSectionHtml(exam)),
     Match.when("kunci", () => kunciSectionHtml(exam)),
     Match.when("pembahasan", () => pembahasanSectionHtml(exam)),
     Match.when("kisi_kisi", () => kisiKisiSectionHtml(exam)),
@@ -293,6 +351,15 @@ body { margin: 0; font-family: "Lora", Georgia, "Times New Roman", serif; color:
 .kunci-cell { display: flex; justify-content: space-between; border: 1px solid rgba(0,0,0,.4); padding: 6px 8px; font-family: monospace; }
 .kunci-cell .num { font-weight: 600; }
 .kunci-cell .ans { font-weight: 700; }
+.kop .sub { font-size: 13px; margin: 4px 0 0; }
+.lj-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; font-size: 13px; }
+.lj-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; break-inside: avoid; }
+.lj-row .num { width: 28px; text-align: right; font-family: monospace; font-weight: 600; }
+.bubble { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: 1px solid #000; border-radius: 50%; font: 11px monospace; }
+.lj-tf { width: 180px; margin: 0; font-size: 11px; }
+.lj-sign { margin-top: 64px; break-inside: avoid; }
+.lj-sign p { border-top: 1px solid #000; padding-top: 4px; text-align: center; margin: 0; }
+.lj-score { margin-top: 24px; text-align: right; font-size: 15px; font-weight: 700; }
 .skor { margin-top: 24px; text-align: center; font-size: 13px; }
 .skor p { margin: 0 0 4px; }
 .sheet { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 12px; }

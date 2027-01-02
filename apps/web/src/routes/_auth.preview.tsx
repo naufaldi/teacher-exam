@@ -4,15 +4,10 @@ import { resolveExamSchoolName, resolveExamSubjectLabel } from "@teacher-exam/sh
 import { Badge, Button, PageHeader } from "@teacher-exam/ui"
 import { BookOpen } from "lucide-react"
 import { useState } from "react"
-import {
-  ExamSheetPrintButtons,
-  type ExamSheetTab,
-  ExamSheetTabs
-} from "../components/exam-sheet/exam-sheet-controls.js"
+import { type ExamSheetTab, ExamSheetTabs } from "../components/exam-sheet/exam-sheet-controls.js"
 import { PaperFrame } from "../components/exam-sheet/exam-sheet-sections.js"
-import { ExamSheetBody, ExamSheetPrintStyles, kopLabelFor, triggerPrint } from "../components/exam-sheet/index.js"
-import { ExportActionButton } from "../components/export-action-button.js"
-import { ExportMenu } from "../components/export-menu.js"
+import { ExamSheetBody, ExamSheetPrintStyles, kopLabelFor } from "../components/exam-sheet/index.js"
+import { ExportSectionMenu } from "../components/export-section-menu.js"
 import { MarkdownMath } from "../components/markdown-math.js"
 import { api, unwrapApiEither } from "../lib/api.js"
 import { examDraftStore, useExamDraft } from "../lib/exam-draft-store.js"
@@ -72,6 +67,7 @@ function PreviewPage() {
   const draft = useExamDraft()
   const exam = Route.useLoaderData()
   const [tab, setTab] = useState<ExamSheetTab>("semua")
+  const [pembahasanGenerated, setPembahasanGenerated] = useState(false)
 
   const { grade, metadata, questions, subjectLabel } = draft
   const topicsLabel = exam?.topics?.join(" · ") ?? ""
@@ -98,13 +94,11 @@ function PreviewPage() {
       >
         <ExamSheetTabs tab={tab} onTabChange={setTab} />
         <div className="flex flex-wrap gap-2">
-          <ExamSheetPrintButtons />
-          <ExportActionButton label="Kisi-kisi" onExport={() => api.exams.export(exam.id, "docx", "kisi_kisi")} />
-          <ExportActionButton label="Kartu soal" onExport={() => api.exams.export(exam.id, "docx", "kartu_soal")} />
-          <ExportMenu
-            onExport={(format) => api.exams.export(exam.id, format, "soal")}
-            onPrint={() => triggerPrint("all")}
-            triggerLabel="Unduh / Cetak"
+          <ExportSectionMenu
+            activeTab={tab}
+            hasPembahasan={pembahasanGenerated || Boolean(exam?.discussionMd?.trim())}
+            onExport={(format, variant) => api.exams.export(exam.id, format, variant)}
+            sheet={{ grade, questions, subjectLabel }}
           />
         </div>
       </div>
@@ -137,14 +131,14 @@ function PreviewPage() {
           topicsLabel={topicsLabel}
         />
         {exam ?
-          <PreviewPembahasanSection exam={exam} /> :
+          <PreviewPembahasanSection exam={exam} onGenerated={() => setPembahasanGenerated(true)} /> :
           null}
       </div>
     </div>
   )
 }
 
-function PreviewPembahasanSection({ exam }: { exam: ExamDetailResponse }) {
+function PreviewPembahasanSection({ exam, onGenerated }: { exam: ExamDetailResponse; onGenerated: () => void }) {
   const [md, setMd] = useState<string | null>(exam.discussionMd)
   const [isGenerating, setIsGenerating] = useState(false)
   const [generateError, setGenerateError] = useState<string | null>(null)
@@ -156,6 +150,7 @@ function PreviewPembahasanSection({ exam }: { exam: ExamDetailResponse }) {
       exam.id,
       (updated) => {
         setMd(updated.discussionMd)
+        onGenerated()
         setIsGenerating(false)
       },
       (message) => {

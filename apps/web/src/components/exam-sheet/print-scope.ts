@@ -1,4 +1,4 @@
-type PrintScope = "all" | "soal" | "lj" | "kunci" | "pembahasan"
+type PrintScope = "soal" | "lj" | "siswa" | "kunci" | "pembahasan" | "kisi" | "kartu"
 
 const PRINT_CLEANUP_FALLBACK_MS = 10_000
 

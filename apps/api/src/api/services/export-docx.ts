@@ -3,7 +3,6 @@ import {
   formatMcqOption,
   MCQ_OPTION_LETTERS,
   resolveExamSubjectLabel,
-  resolveHeaderKop,
   SHEET_CREDIT
 } from "@teacher-exam/shared"
 import {
@@ -26,7 +25,16 @@ import { Match } from "effect"
 import { type DocxImage, loadDocxImages, type Rasterize } from "./export-docx-images.js"
 import { type MarkdownSpan, parseMarkdown } from "./export-markdown.js"
 import { renderMathPartPlain, renderMathPlain } from "./export-math.js"
-import { examDateLabel, type ExportExam, instructionLines, pointsPerQuestion, totalPoints } from "./export-sheet.js"
+import {
+  answerColumns,
+  examDateLabel,
+  examKop,
+  type ExportExam,
+  instructionLines,
+  pointsPerQuestion,
+  TOTAL_POINTS,
+  totalPoints
+} from "./export-sheet.js"
 
 type DocxImages = ReadonlyArray<ReadonlyArray<DocxImage | null>>
 
@@ -100,10 +108,7 @@ function logoRun(dataUrl: string | null): ImageRun | null {
 }
 
 function headerParagraphs(exam: ExportExam): Array<Paragraph | Table> {
-  const kop = resolveHeaderKop({
-    schoolName: exam.schoolName,
-    kop: Object.hasOwn(exam, "kop") ? Reflect.get(exam, "kop") : undefined
-  })
+  const kop = examKop(exam)
   const image = logoRun(kop.logoDataUrl)
   const topics = exam.topics.join(" · ")
   return [
@@ -230,6 +235,85 @@ function soalChildren(exam: ExportExam, images: DocxImages): Array<Paragraph | T
         Match.exhaustive
       )
     ])
+  ]
+}
+
+function choiceLine(label: string, choices: ReadonlyArray<string>): Paragraph {
+  return new Paragraph({
+    spacing: { after: 120 },
+    children: [
+      new TextRun({ text: `${label} `, bold: true }),
+      new TextRun(choices.map((choice) => `  ( ${choice} ) `).join("").trimEnd())
+    ]
+  })
+}
+
+function answerLines(questions: ReadonlyArray<ExportExam["questions"][number]>): Array<Paragraph> {
+  const letters = MCQ_OPTION_LETTERS.map((letter) => letter.toUpperCase())
+  const lines = questions.flatMap((q) =>
+    Match.value(q).pipe(
+      Match.tag("mcq_single", (mcq) => [choiceLine(`${mcq.number}.`, letters)]),
+      Match.tag("mcq_multi", (mcq) => [choiceLine(`${mcq.number}.`, letters)]),
+      Match.tag(
+        "true_false",
+        (tf) => tf.statements.map((_, i) => choiceLine(`${tf.number}.${i + 1}`, ["B", "S"]))
+      ),
+      Match.exhaustive
+    )
+  )
+  return lines.length > 0 ? lines : [new Paragraph("")]
+}
+
+function lembarJawabanChildren(exam: ExportExam, pageBreakBefore: boolean): Array<Paragraph | Table> {
+  const centered = (text: string, bold = false) =>
+    new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text, bold })] })
+  const topics = exam.topics.join(" · ")
+  const half = CONTENT_WIDTH / 2
+  const signature = (label: string) =>
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { before: 900 },
+      indent: { left: 400, right: 400 },
+      border: { top: { style: BorderStyle.SINGLE, size: 6, color: "000000", space: 4 } },
+      children: [new TextRun(label)]
+    })
+  return [
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      pageBreakBefore,
+      children: [new TextRun({ text: examKop(exam).name, bold: true })]
+    }),
+    centered("LEMBAR JAWABAN", true),
+    centered(`${kopLabelFor(exam.examType)} · ${subjectLabel(exam)} — Kelas ${exam.grade} SD`),
+    ...(topics ? [centered(topics)] : []),
+    new Paragraph({
+      border: { top: { style: BorderStyle.SINGLE, size: 12, color: "000000", space: 6 } },
+      spacing: { before: 120 }
+    }),
+    twoColumnTable([
+      [
+        new Paragraph("Nama : ........................................"),
+        new Paragraph(`Tahun Pelajaran : ${exam.academicYear || "____/____"}`)
+      ],
+      [
+        new Paragraph("No. Absen : .................................."),
+        new Paragraph(`Hari/Tanggal : ${examDateLabel(exam)}`)
+      ],
+      [new Paragraph(`Kelas : ${exam.grade} SD`), new Paragraph(`Waktu : ${exam.durationMinutes || 60} menit`)]
+    ]),
+    new Paragraph(""),
+    sizedTable([half, half], [
+      new TableRow({ children: answerColumns(exam.questions).map((column) => sizedCell(half, answerLines(column))) }),
+      new TableRow({
+        cantSplit: true,
+        children: ["Tanda Tangan Siswa", "Tanda Tangan Guru"].map((label) => sizedCell(half, [signature(label)]))
+      })
+    ], false),
+    new Paragraph({
+      alignment: AlignmentType.RIGHT,
+      spacing: { before: 360 },
+      children: [new TextRun({ text: `Nilai: ________ / ${TOTAL_POINTS}`, bold: true })]
+    })
   ]
 }
 
@@ -432,6 +516,11 @@ function variantChildren(
 ): Array<Paragraph | Table> {
   return Match.value(variant).pipe(
     Match.when("soal", () => soalChildren(exam, images)),
+    Match.when("lembar_jawaban", () => lembarJawabanChildren(exam, false)),
+    Match.when(
+      "soal_lembar_jawaban",
+      () => [...soalChildren(exam, images), ...lembarJawabanChildren(exam, true)]
+    ),
     Match.when("kunci", () => kunciChildren(exam)),
     Match.when("pembahasan", () => pembahasanChildren(exam)),
     Match.when("kisi_kisi", () => kisiKisiChildren(exam)),
@@ -461,7 +550,9 @@ export async function renderExamDocx(
   variant: ExportVariant,
   rasterize?: Rasterize
 ): Promise<Uint8Array> {
-  const images = variant === "soal" ? await loadDocxImages(exam.questions, rasterize) : []
+  const images = variant === "soal" || variant === "soal_lembar_jawaban"
+    ? await loadDocxImages(exam.questions, rasterize)
+    : []
   const doc = new Document({
     sections: [{ children: [...variantChildren(exam, variant, images), ...sheetCreditParagraphs()] }]
   })
