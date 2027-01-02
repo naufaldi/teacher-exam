@@ -1,173 +1,65 @@
-import { render, screen } from "@testing-library/react"
-import userEvent from "@testing-library/user-event"
-import { readFileSync } from "node:fs"
-import { join } from "node:path"
-import type { ReactElement, ReactNode } from "react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
-
+import { screen, waitFor } from "@testing-library/react"
+import { describe, expect, it } from "vitest"
+import { click, type FakeApi, offline, renderRoute } from "../../__test__/render-route"
+import { shouldHydratePrerenderedRoot } from "../../lib/landing-bootstrap"
 import { Route } from "../index"
 
-const { mockGetSession, mockSearch, mockSignInSocial } = vi.hoisted(() => ({
-  mockGetSession: vi.fn(),
-  mockSignInSocial: vi.fn(),
-  mockSearch: { reason: undefined as "session_expired" | undefined }
-}))
+const SESSION = "GET /api/auth/get-session"
+const SIGN_IN = "POST /api/auth/sign-in/social"
+const LOGIN = "Masuk dengan akun Google"
+const open = (api: FakeApi = {}, url = "/") => renderRoute(Route, url, { [SESSION]: null, ...api })
 
-vi.mock("../../lib/auth-client", () => ({
-  getSession: mockGetSession,
-  signIn: { social: mockSignInSocial }
-}))
-
-const mockNavigate = vi.fn()
-
-vi.mock("@tanstack/react-router", () => ({
-  createFileRoute: () => (config: Record<string, unknown>) => ({
-    options: config,
-    useSearch: () => mockSearch
-  }),
-  useNavigate: () => mockNavigate,
-  Link: ({
-    children,
-    className,
-    to
-  }: {
-    children: ReactNode
-    to?: unknown
-    className?: string
-  }) => (
-    <a href={typeof to === "string" ? to : "#"} className={className}>
-      {children}
-    </a>
-  ),
-  redirect: (opts: Record<string, unknown>) => {
-    const err = new Error("redirect") as Error & Record<string, unknown>
-    err.isRedirect = true
-    Object.assign(err, opts)
-    throw err
-  },
-  isRedirect: (value: unknown) =>
-    Boolean(value && typeof value === "object" && (value as { isRedirect?: unknown }).isRedirect)
-}))
-
-type BeforeLoadFn = () => Promise<unknown>
-type LoginComponent = () => ReactElement
-
-const beforeLoad = (Route as unknown as { options: { beforeLoad: BeforeLoadFn } })
-  .options.beforeLoad
-const LoginPage = (Route as unknown as { options: { component: LoginComponent } })
-  .options.component
-
-beforeEach(() => {
-  vi.clearAllMocks()
-  mockSearch.reason = undefined
-})
-
-describe("index.beforeLoad", () => {
-  it("redirects authenticated users to the dashboard", async () => {
-    mockGetSession.mockResolvedValue({ data: { user: { id: "u1" } } })
-
-    let caught: (Error & Record<string, unknown>) | undefined
-    try {
-      await beforeLoad()
-    } catch (e) {
-      caught = e as Error & Record<string, unknown>
-    }
-
-    expect(caught).toBeDefined()
-    expect(caught?.["to"]).toBe("/dashboard")
+describe("Landing route", () => {
+  it("sends signed-in teachers to the dashboard", async () => {
+    const { router } = await open({ [SESSION]: { user: { id: "u1" }, session: { id: "s1" } } })
+    await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"))
   })
 
-  it("renders the login page when session lookup fails without a redirect", async () => {
-    mockGetSession.mockRejectedValue(new Error("Failed to fetch"))
-
-    await expect(beforeLoad()).resolves.toBeUndefined()
-    render(<LoginPage />)
-
-    expect(screen.getByRole("button", { name: "Masuk dengan akun Google" })).toBeInTheDocument()
+  it("offers Google sign-in with an absolute callback even when the session lookup fails", async () => {
+    const { sent } = await open({ [SESSION]: offline, [SIGN_IN]: { redirect: false } }, "/?reason=session_expired")
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sesi berakhir")
+    await click(LOGIN)
+    await waitFor(() =>
+      expect(sent(SIGN_IN)).toMatchObject([{ provider: "google", callbackURL: `${window.location.origin}/dashboard` }])
+    )
   })
-})
 
-describe("LoginPage", () => {
-  it("shows each sample choice letter once", () => {
-    render(<LoginPage />)
+  it("names the product, its real coverage and the privacy policy", async () => {
+    await open()
+    await screen.findByRole("heading", { name: /Buat Soal Ujian Sekolah/i })
+    expect(screen.getAllByRole("main")).toHaveLength(1)
+    for (
+      const text of [
+        "Ujian Sekolah",
+        "5 mapel",
+        /Matematika kelas 1–6/,
+        /Bahasa Indonesia kelas 1–3 dan 5–6/,
+        /Pendidikan Pancasila kelas 1–2 dan 4–6/,
+        /Bahasa Inggris kelas 3–6/,
+        /IPAS mulai kelas 3/
+      ]
+    ) expect(screen.getByText(text)).toBeInTheDocument()
+    expect(screen.queryByText("Kurikulum Merdeka · Kelas 1–6")).toBeNull()
+    expect(screen.queryByText(/Kelas 1–6 · Sesuai Kurikulum Merdeka/)).toBeNull()
+    const links = screen.getAllByRole("link", { name: "Kebijakan privasi" })
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["/privacy", "/privacy"])
+  })
 
-    const sample = screen.getByRole("article", { name: "Contoh lembar ujian" })
+  it("shows the sample sheet first on a phone with each choice letter once", async () => {
+    const { container } = await open()
+    const sample = await screen.findByRole("article", { name: "Contoh lembar ujian" })
     expect(sample.querySelector("ol, [type='a']")).toBeNull()
     expect(sample.textContent).toContain("kalimat penjelas")
-    expect(sample.textContent?.match(/a\./g)?.length).toBe(1)
-    expect(sample.textContent).not.toMatch(/a\.\s*a\./)
+    expect(sample.textContent?.match(/a\./g)).toHaveLength(1)
+    const aside = sample.closest("aside")!
+    expect(aside).toHaveClass("order-first", "lg:order-none", "items-start", "lg:items-center", "lg:overflow-hidden")
+    expect(aside).not.toHaveClass("hidden")
+    expect(aside).not.toHaveClass("overflow-hidden")
+    expect(shouldHydratePrerenderedRoot("/", "", container.textContent ?? "")).toBe(true)
   })
 
-  it("shows the sample sheet before the login control on a phone", () => {
-    render(<LoginPage />)
-
-    const sample = screen.getByRole("article", { name: "Contoh lembar ujian" })
-    const aside = sample.closest("aside")
-    expect(aside).not.toBeNull()
-    expect(aside?.className ?? "").not.toMatch(/(?:^|\s)hidden(?:\s|$)/)
-    expect(aside?.className ?? "").toMatch(/(?:^|\s)order-first(?:\s|$)/)
-    expect(aside?.className ?? "").toMatch(/lg:order-none/)
-    expect(aside?.className ?? "").toMatch(/(?:^|\s)items-start(?:\s|$)/)
-    expect(aside?.className ?? "").toMatch(/lg:items-center/)
-    expect(aside?.className ?? "").not.toMatch(/(?:^|\s)overflow-hidden(?:\s|$)/)
-    expect(aside?.className ?? "").toMatch(/lg:overflow-hidden/)
-  })
-
-  it("names the mapel and kelas the corpus actually covers", () => {
-    render(<LoginPage />)
-
-    expect(screen.getByText(/Matematika kelas 1–6/)).toBeInTheDocument()
-    expect(screen.getByText(/Bahasa Indonesia kelas 1–3 dan 5–6/)).toBeInTheDocument()
-    expect(screen.getByText(/Pendidikan Pancasila kelas 1–2 dan 4–6/)).toBeInTheDocument()
-    expect(screen.getByText(/Bahasa Inggris kelas 3–6/)).toBeInTheDocument()
-    expect(screen.getByText(/IPAS mulai kelas 3/)).toBeInTheDocument()
-    expect(screen.queryByText("Kurikulum Merdeka · Kelas 1–6")).not.toBeInTheDocument()
-    expect(screen.queryByText(/Kelas 1–6 · Sesuai Kurikulum Merdeka/)).not.toBeInTheDocument()
-  })
-
-  it("shows 5 mapel in the trust list", () => {
-    render(<LoginPage />)
-
-    expect(screen.getByText("5 mapel")).toBeInTheDocument()
-  })
-
-  it("names the product Ujian Sekolah on the landing", () => {
-    render(<LoginPage />)
-
-    expect(screen.getByText("Ujian Sekolah")).toBeInTheDocument()
-    expect(screen.getByRole("heading", { name: /Buat Soal Ujian Sekolah/i })).toBeInTheDocument()
-  })
-
-  it("sets the document title to Ujian Sekolah", () => {
-    const html = readFileSync(join(process.cwd(), "index.html"), "utf8")
-    expect(html).toContain("<title>Ujian Sekolah — Generator Soal</title>")
-  })
-
-  it("has one main landmark on the landing page", () => {
-    render(<LoginPage />)
-
-    expect(screen.getAllByRole("main")).toHaveLength(1)
-  })
-
-  it("links the privacy page next to signup", () => {
-    render(<LoginPage />)
-
-    const links = screen.getAllByRole("link", { name: "Kebijakan privasi" })
-    expect(links).toHaveLength(2)
-    for (const link of links) {
-      expect(link).toHaveAttribute("href", "/privacy")
-    }
-  })
-
-  it("starts Google sign-in with an absolute dashboard callback URL", async () => {
-    const user = userEvent.setup()
-    render(<LoginPage />)
-
-    await user.click(screen.getByRole("button", { name: "Masuk dengan akun Google" }))
-
-    expect(mockSignInSocial).toHaveBeenCalledWith({
-      provider: "google",
-      callbackURL: `${window.location.origin}/dashboard`
-    })
-  })
+  it.each([["/dashboard", "", "LULUS KURIKULUM"], ["/", "?reason=session_expired", "LULUS KURIKULUM"], ["/", "", ""]])(
+    "does not hydrate %s%s with content '%s'",
+    (path, search, text) => expect(shouldHydratePrerenderedRoot(path, search, text)).toBe(false)
+  )
 })

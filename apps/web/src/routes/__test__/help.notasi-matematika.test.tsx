@@ -1,48 +1,20 @@
-import { render, screen } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { screen } from "@testing-library/react"
+import { expect, it } from "vitest"
+import { renderRoute } from "../../__test__/render-route"
 import { Route } from "../_auth.help.notasi-matematika"
 
-const HelpPage = Route.options.component
-if (HelpPage === undefined) {
-  throw new Error("Help page component missing")
-}
+it("compares broken and correct notation on flat cards", async () => {
+  const { container } = await renderRoute(Route, "/help/notasi-matematika")
+  await screen.findByRole("heading", { name: /panduan notasi matematika/i })
+  for (const text of [/Jika pratinjau menampilkan/, "Salah", "Benar"]) expect(screen.getByText(text)).toBeVisible()
+  for (const name of ["Simbol", "Tulis"]) expect(screen.getByRole("columnheader", { name })).toBeInTheDocument()
+  expect(container.querySelector("[style*=\"rotate\"]")).toBeNull()
 
-describe("NotasiMatematikaHelpPage", () => {
-  it("renders guide heading and imes mistake section", () => {
-    render(<HelpPage />)
-
-    expect(screen.getByRole("heading", { name: /panduan notasi matematika/i })).toBeInTheDocument()
-    expect(screen.getByText(/Jika pratinjau menampilkan/)).toBeInTheDocument()
-    expect(screen.getByText("Salah")).toBeInTheDocument()
-    expect(screen.getByText("Benar")).toBeInTheDocument()
-  })
-
-  it("renders Benar preview with multiplication sign, not imes", () => {
-    const { container } = render(<HelpPage />)
-
-    const benarCard = container.querySelector(".border-success-border")
-    expect(benarCard).not.toBeNull()
-    const preview = benarCard?.querySelector(".overflow-x-auto")
-    expect(preview?.querySelector(".katex")).not.toBeNull()
-    expect(preview?.textContent).toMatch(/124\s*×\s*36/)
-    expect(preview?.textContent?.toLowerCase()).not.toMatch(/\bimes\b/)
-  })
-
-  it("keeps Salah preview showing broken imes for comparison", () => {
-    const { container } = render(<HelpPage />)
-
-    const salahCard = container.querySelector(".border-danger-border")
-    expect(salahCard).not.toBeNull()
-    const preview = salahCard?.querySelector(".overflow-x-auto")
-    expect(preview?.textContent?.toLowerCase()).toMatch(/\bimes\b/)
-    expect(preview?.textContent).not.toMatch(/124\s*×\s*36/)
-  })
-
-  it("renders flat rectangular cards without paper tilt", () => {
-    const { container } = render(<HelpPage />)
-
-    expect(container.querySelector("[style*=\"rotate\"]")).toBeNull()
-    expect(screen.getByRole("columnheader", { name: "Simbol" })).toBeInTheDocument()
-    expect(screen.getByRole("columnheader", { name: "Tulis" })).toBeInTheDocument()
-  })
+  const correct = container.querySelector(".border-success-border .overflow-x-auto")!
+  expect(correct.querySelector(".katex")).not.toBeNull()
+  expect(correct.textContent).toMatch(/124\s*×\s*36/)
+  expect(correct.textContent).not.toMatch(/\bimes\b/i)
+  const wrong = container.querySelector(".border-danger-border .overflow-x-auto")!.textContent
+  expect(wrong).toMatch(/\bimes\b/i)
+  expect(wrong).not.toMatch(/124\s*×\s*36/)
 })
