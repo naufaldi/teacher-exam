@@ -4,9 +4,11 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { afterEach, beforeEach, describe, expect, test } from "vitest"
 import { applySqliteMigrations } from "../apply-sqlite-migrations.js"
+import { resolveSqliteFilename } from "../sqlite-path.js"
 
 const shipped = resolve(process.cwd(), "src/migrations")
 const journal = JSON.parse(readFileSync(join(shipped, "meta", "_journal.json"), "utf8")) as {
+  dialect: string
   entries: Array<{ tag: string; when: number }>
 }
 const tags = journal.entries.map((entry) => entry.tag)
@@ -35,16 +37,23 @@ const codeIndexes = () =>
     "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'exam_sessions' AND name LIKE '%session_code%'"
   )
 
+function partialMigrations(entries: typeof journal.entries, extra: Record<string, string> = {}): string {
+  const folder = join(root, "before")
+  mkdirSync(join(folder, "meta"), { recursive: true })
+  for (const entry of entries) copyFileSync(join(shipped, `${entry.tag}.sql`), join(folder, `${entry.tag}.sql`))
+  const added = Object.entries(extra).map(([tag, sql], i) => {
+    writeFileSync(join(folder, `${tag}.sql`), sql)
+    return { ...entries[0]!, idx: entries.length + i, tag, when: entries.at(-1)!.when + 1 }
+  })
+  writeFileSync(join(folder, "meta", "_journal.json"), JSON.stringify({ ...journal, entries: [...entries, ...added] }))
+  return folder
+}
+
 /** Migrates up to, but excluding, `tag`, seeds two teachers and returns how many migrations ran. */
 async function seedBefore(tag: string, secondCode: string): Promise<number> {
   const cut = tags.indexOf(tag)
   expect(cut).toBeGreaterThan(0)
-  const entries = journal.entries.slice(0, cut)
-  const folder = join(root, "before")
-  mkdirSync(join(folder, "meta"), { recursive: true })
-  for (const entry of entries) copyFileSync(join(shipped, `${entry.tag}.sql`), join(folder, `${entry.tag}.sql`))
-  writeFileSync(join(folder, "meta", "_journal.json"), JSON.stringify({ ...journal, entries }))
-  await applySqliteMigrations(file, { migrationsFolder: folder })
+  await applySqliteMigrations(file, { migrationsFolder: partialMigrations(journal.entries.slice(0, cut)) })
   withDb((db) =>
     db.exec(`
       INSERT INTO user (id, name, email, username) VALUES ('u-1', 'Sari', 'sari@example.test', 'sari'),
@@ -66,8 +75,63 @@ async function expectBlockedUpgrade(applied: number, column: string) {
   expect(withDb((db) => db.prepare("SELECT count(*) FROM __drizzle_migrations").pluck().get())).toBe(applied)
 }
 
+describe("SQLite location and migrations", () => {
+  test("resolves file URLs and rejects network URLs, empty values and missing required files", async () => {
+    for (
+      const url of [
+        "postgresql://school_exam:secret@db:5432/school_exam",
+        "postgres://user@localhost/db",
+        "https://example.com/app.sqlite",
+        "  "
+      ]
+    ) {
+      expect(() => resolveSqliteFilename(url, root)).toThrow(/SQLite file path/)
+    }
+    expect(() => resolveSqliteFilename("file:./data/app.sqlite", root, { requireExisting: true }))
+      .toThrow(/does not exist/)
+    await expect(applySqliteMigrations(join(root, "data", "app.sqlite"), { requireExisting: true }))
+      .rejects.toThrow(/does not exist/)
+    expect(readdirSync(root)).toEqual([])
+    expect(resolveSqliteFilename("file:./data/app.sqlite", root)).toBe(join(root, "data", "app.sqlite"))
+  })
+
+  test("creates the schema, skips backups when current, and rolls back a failed migration after a backup", async () => {
+    const created = await applySqliteMigrations(file)
+    expect(created.tables).toEqual(
+      expect.arrayContaining([
+        "user",
+        "session",
+        "account",
+        "verification",
+        "exams",
+        "questions",
+        "rate_limit_counters"
+      ])
+    )
+    expect(created.backupPath).toBeUndefined()
+    expect((await applySqliteMigrations(file, { requireExisting: true })).backupPath).toBeUndefined()
+    expect(readdirSync(root)).toEqual(["db.sqlite"])
+
+    withDb((db) =>
+      db.exec("INSERT INTO user (id, name, email, username) VALUES ('u-1', 'Sari', 'sari@example.test', 'sari')")
+    )
+    const broken = partialMigrations(journal.entries, {
+      "9999_broken":
+        "ALTER TABLE `exams` ADD `broken_column` text;--> statement-breakpoint\nINSERT INTO `missing_table` VALUES (1);"
+    })
+    await expect(applySqliteMigrations(file, { migrationsFolder: broken })).rejects.toThrow(/missing_table/)
+    expect(column("SELECT email FROM user")).toEqual(["sari@example.test"])
+    expect(column("SELECT name FROM pragma_table_info('exams')")).not.toContain("broken_column")
+    const backups = readdirSync(root).filter((name) => name.includes(".pre-migrate-"))
+    expect(backups).toHaveLength(1)
+    file = join(root, backups[0]!)
+    expect(column("SELECT email FROM user")).toEqual(["sari@example.test"])
+  })
+})
+
 describe("uniqueness migrations", () => {
   test("the journal lists every migration after the one before it, so the migrator never skips one", () => {
+    expect(journal.dialect).toBe("sqlite")
     expect(journal.entries.filter((entry, i) => i > 0 && entry.when <= journal.entries[i - 1]!.when)).toEqual([])
     const at = tags.indexOf("0003_generation_indexes")
     expect(at).toBeGreaterThanOrEqual(0)

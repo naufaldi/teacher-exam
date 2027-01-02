@@ -1,18 +1,13 @@
-import { mkdtemp } from "node:fs/promises"
+import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, expect, it } from "vitest"
-import {
-  classifyCatalogueItem,
-  collectAndDownloadSibiBooks,
-  filenameFromAttachment,
-  isOfficialSibiPdfUrl,
-  shouldKeepCatalogueItem
-} from "../lib/curriculum-download-books.js"
+import { expect, it } from "vitest"
+import { classifyCatalogueItem, collectAndDownloadSibiBooks } from "../lib/curriculum-download-books"
 
+const pdfUrl = (file: string) => `https://static-sc.cloudapp.web.id/content/pdf/bukuteks/kurikulum21/${file}`
 const baseItem = {
   title: "Bahasa Indonesia Aku Bisa! untuk SD/MI Kelas I (Edisi Revisi)",
-  attachment: "https://static-sc.cloudapp.web.id/content/pdf/bukuteks/kurikulum21/Bahasa_Indonesia_BS_KLS_I_Rev.pdf",
+  attachment: pdfUrl("Bahasa_Indonesia_BS_KLS_I_Rev.pdf"),
   class: "1",
   level: "SD/MI",
   subject: "bahasa_indonesia",
@@ -20,155 +15,58 @@ const baseItem = {
   book_type: "buku_siswa",
   taxonomy_name: "Buku PDF"
 }
+const classify = (changes: Record<string, string | null>) => classifyCatalogueItem({ ...baseItem, ...changes })
 
-describe("curriculum download book filtering", () => {
-  it("keeps scoped SD Buku Siswa PDF rows", () => {
-    expect(shouldKeepCatalogueItem(baseItem)).toBe(true)
-    expect(classifyCatalogueItem(baseItem)).toMatchObject({
-      grade: 1,
-      subjectKey: "bahasa_indonesia",
-      reason: "keep"
+it("keeps scoped SD student PDFs, whatever the subject casing or legacy book type", () => {
+  expect(classify({})).toMatchObject({ grade: 1, subjectKey: "bahasa_indonesia", reason: "keep" })
+  expect(
+    classify({
+      title: "Matematika untuk SD/MI Kelas V",
+      attachment: "https://static.sc.cloudapp.web.id/content/pdf/bukuteks/kurikulum21/Indonesia_BS_KLS_III_Rev+.pdf",
+      class: "5",
+      subject: "Bahasa_Inggris",
+      book_type: "Buku PDF"
     })
-  })
+  ).toMatchObject({ reason: "keep", subjectKey: "bahasa_inggris", filename: "Indonesia_BS_KLS_III_Rev+.pdf" })
+})
 
-  it("normalizes SIBI subject casing before applying mapel scope", () => {
-    expect(
-      classifyCatalogueItem({
-        ...baseItem,
-        title: "Bahasa Inggris: English for Nusantara Kids untuk SD/MI Kelas V",
-        attachment: "https://static-sc.cloudapp.web.id/content/pdf/bukuteks/kurikulum21/Inggris_FN_BS_KLS_V.pdf",
-        class: "5",
-        subject: "Bahasa_Inggris"
-      })
-    ).toMatchObject({
-      reason: "keep",
-      subjectKey: "bahasa_inggris"
-    })
-  })
+it.each([
+  ["excluded_title", { title: "Buku Panduan Guru Matematika untuk SD/MI Kelas I", subject: "matematika" }],
+  ["excluded_title", { title: "Buku Audio Bahasa Indonesia", type: "audio" }],
+  ["excluded_title", { title: "Buku Kelas I Tema 1 Diriku" }],
+  ["not_buku_siswa", { book_type: "buku_guru" }],
+  ["not_buku_pdf_taxonomy", { taxonomy_name: "Buku Audio" }],
+  ["not_pdf_type", { type: "audio" }],
+  ["not_sd_mi", { title: "Bahasa Indonesia untuk SMP Kelas VII", level: "SMP/MTS", class: "7" }],
+  ["out_of_scope_subject", { subject: null }],
+  ["out_of_scope_subject", { title: "Muatan Lokal untuk SD Kelas I", subject: "muatan_lokal" }],
+  ["not_official_pdf_url", { attachment: "https://example.com/book.pdf" }],
+  ["not_official_pdf_url", { attachment: "https://static-sc.cloudapp.web.id/content/image/cover.png" }],
+  ["unsafe_pdf_filename", { attachment: pdfUrl("%2e%2e%2fowned.pdf") }]
+])("rejects a catalogue row as %s", (reason, changes) => {
+  expect(classify(changes).reason).toBe(reason)
+})
 
-  it("rejects Panduan Guru even when SIBI labels book_type as buku_siswa", () => {
-    expect(
-      shouldKeepCatalogueItem({
-        ...baseItem,
-        title: "Buku Panduan Guru Matematika untuk SD/MI Kelas I",
-        attachment: "https://static-sc.cloudapp.web.id/content/pdf/bukuteks/kurikulum21/Matematika-BG-KLS-I.pdf",
-        subject: "matematika"
-      })
-    ).toBe(false)
-  })
+it("discovers scoped books across catalogue pages and downloads each PDF once", async () => {
+  const pages: Record<string, Array<object>> = {
+    "0": [{ ...baseItem, slug: "matematika-i", subject: "matematika", attachment: pdfUrl("Matematika-I.pdf") }],
+    "100": [{ ...baseItem, slug: "pancasila-ii", class: "2", attachment: pdfUrl("Pancasila-II.pdf") }]
+  }
+  let body = "%PDF-1.7"
+  const fetchImpl = (async (input: string) => {
+    const url = new URL(input)
+    if (url.pathname.endsWith(".pdf")) return new Response(body)
+    const results = pages[url.searchParams.get("offset") ?? ""] ?? []
+    return Response.json({ status: "success", totalSize: results.length > 0 ? 101 : 0, results })
+  }) as typeof fetch
+  const pdfDir = mkdtempSync(join(tmpdir(), "curriculum-download-books-"))
+  const collect = async (dryRun = false) =>
+    (await collectAndDownloadSibiBooks({ dryRun, fetchImpl, pdfDir })).map((row) => `${row.filename} ${row.status}`)
 
-  it("rejects non-Buku Siswa and non-Buku PDF rows", () => {
-    expect(shouldKeepCatalogueItem({ ...baseItem, book_type: "buku_guru" })).toBe(false)
-    expect(shouldKeepCatalogueItem({ ...baseItem, taxonomy_name: "Buku Audio" })).toBe(false)
-  })
-
-  it("keeps SIBI legacy Buku PDF book_type when taxonomy and title identify a student PDF", () => {
-    expect(
-      shouldKeepCatalogueItem({
-        ...baseItem,
-        title: "Matematika untuk SD/MI Kelas V",
-        attachment: "https://static-sc.cloudapp.web.id/content/pdf/bukuteks/kurikulum21/Matematika-BS-KLS-V.pdf",
-        class: "5",
-        subject: "Matematika",
-        book_type: "Buku PDF"
-      })
-    ).toBe(true)
-  })
-
-  it("rejects incomplete SIBI rows with null metadata instead of crashing", () => {
-    expect(shouldKeepCatalogueItem({ ...baseItem, subject: null })).toBe(false)
-  })
-
-  it("rejects audio, non-SD, K13 theme books, and muatan lokal", () => {
-    expect(shouldKeepCatalogueItem({ ...baseItem, title: "Buku Audio Bahasa Indonesia", type: "audio" })).toBe(false)
-    expect(
-      shouldKeepCatalogueItem({
-        ...baseItem,
-        title: "Bahasa Indonesia untuk SMP Kelas VII",
-        level: "SMP/MTS",
-        class: "7"
-      })
-    ).toBe(false)
-    expect(shouldKeepCatalogueItem({ ...baseItem, title: "Buku Kelas I Tema 1 Diriku", subject: "bahasa_indonesia" }))
-      .toBe(false)
-    expect(shouldKeepCatalogueItem({ ...baseItem, title: "Muatan Lokal untuk SD Kelas I", subject: "muatan_lokal" }))
-      .toBe(false)
-  })
-
-  it("accepts official static SIBI PDF URLs and rejects non-official URLs", () => {
-    expect(isOfficialSibiPdfUrl(baseItem.attachment)).toBe(true)
-    expect(
-      isOfficialSibiPdfUrl("https://static.sc.cloudapp.web.id/content/pdf/bukuteks/kurikulum21/IPAS_BS_KLS_III.pdf")
-    )
-      .toBe(true)
-    expect(isOfficialSibiPdfUrl("https://example.com/book.pdf")).toBe(false)
-    expect(isOfficialSibiPdfUrl("https://static-sc.cloudapp.web.id/content/image/cover.png")).toBe(false)
-  })
-
-  it("uses the attachment basename as the stable local filename", () => {
-    expect(
-      filenameFromAttachment(
-        "https://static-sc.cloudapp.web.id/content/pdf/bukuteks/kurikulum21/Indonesia_BS_KLS_III_Rev+.pdf"
-      )
-    )
-      .toBe("Indonesia_BS_KLS_III_Rev+.pdf")
-  })
-
-  it("rejects decoded traversal in attachment filenames", () => {
-    expect(() =>
-      filenameFromAttachment("https://static-sc.cloudapp.web.id/content/pdf/bukuteks/kurikulum21/%2e%2e%2fowned.pdf")
-    )
-      .toThrow("unsafe SIBI PDF filename")
-  })
-
-  it("discovers scoped books from the paged SIBI textbook endpoint", async () => {
-    const pdfDir = await mkdtemp(join(tmpdir(), "curriculum-download-books-"))
-    const fetchImpl = async (input: string | URL | Request) => {
-      const url = String(input)
-      if (url.includes("getPenggerakTextBooks") && url.includes("offset=0")) {
-        return Response.json({
-          status: "success",
-          totalSize: 101,
-          results: [
-            {
-              ...baseItem,
-              title: "Matematika untuk SD/MI Kelas I",
-              slug: "matematika-untuk-sdmi-kelas-i",
-              subject: "matematika",
-              attachment: "https://static-sc.cloudapp.web.id/content/pdf/bukuteks/kurikulum21/Matematika-BS-KLS-I.pdf"
-            }
-          ]
-        })
-      }
-      if (url.includes("getPenggerakTextBooks") && url.includes("offset=100")) {
-        return Response.json({
-          status: "success",
-          totalSize: 101,
-          results: [
-            {
-              ...baseItem,
-              title: "Pendidikan Pancasila untuk SD/MI Kelas II",
-              slug: "pendidikan-pancasila-untuk-sdmi-kelas-ii",
-              class: "2",
-              subject: "pendidikan_pancasila",
-              attachment:
-                "https://static-sc.cloudapp.web.id/content/pdf/bukuteks/kurikulum21/Pendidikan-Pancasila-BS-KLS-II.pdf"
-            }
-          ]
-        })
-      }
-      return Response.json({ status: "success", results: [], totalSize: 0 })
-    }
-
-    const rows = await collectAndDownloadSibiBooks({
-      dryRun: true,
-      fetchImpl: fetchImpl as typeof fetch,
-      pdfDir
-    })
-
-    expect(rows.map((row) => row.filename)).toEqual([
-      "Matematika-BS-KLS-I.pdf",
-      "Pendidikan-Pancasila-BS-KLS-II.pdf"
-    ])
-  })
+  expect(await collect(true)).toEqual(["Matematika-I.pdf dry_run", "Pancasila-II.pdf dry_run"])
+  body = "<html>"
+  expect(await collect()).toEqual(["Matematika-I.pdf failed", "Pancasila-II.pdf failed"])
+  body = "%PDF-1.7"
+  expect(await collect()).toEqual(["Matematika-I.pdf downloaded", "Pancasila-II.pdf downloaded"])
+  expect(await collect()).toEqual(["Matematika-I.pdf skipped_existing", "Pancasila-II.pdf skipped_existing"])
 })

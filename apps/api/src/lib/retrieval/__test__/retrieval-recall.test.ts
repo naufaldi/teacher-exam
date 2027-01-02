@@ -1,21 +1,8 @@
-import { beforeAll, expect, it, vi } from "vitest"
+import { expect, it, vi } from "vitest"
+import { createTestApp } from "../../../__test__/sqlite-test-app"
 import { parseBabBlocks } from "../../../curriculum/parse-bab"
-import { type Measurement, measureRecall, report, summarize } from "./recall-harness"
+import { measureRecall, report, summarize } from "./recall-harness"
 import { bookAsPdf, CORPUS_QUERIES, normalize, PDF_QUERIES, readBook } from "./recall-set"
-
-vi.mock("@teacher-exam/db", async () => import("@teacher-exam/db/schema"))
-
-let results: Array<Measurement>
-
-beforeAll(async () => {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
-  results = await measureRecall()
-  warn.mockRestore()
-  process.stdout.write(`\nRetrieval recall\n${report(results)}\n`)
-}, 30_000)
-
-const group = (source: string, kind?: string) =>
-  summarize(results.filter((row) => row.source === source && (kind === undefined || row.kind === kind)))
 
 it("labels passages that exist in the named chapter or document", () => {
   for (const query of CORPUS_QUERIES) {
@@ -36,20 +23,21 @@ it("labels passages that exist in the named chapter or document", () => {
   }
 })
 
-it("keeps recall@5 of the lexical ranker above the regression thresholds", () => {
+it("keeps recall above the regression thresholds with well under a whole textbook", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+  const results = await measureRecall(createTestApp({ driver: "d1" }))
+  warn.mockRestore()
+  process.stdout.write(`\nRetrieval recall\n${report(results)}\n`)
+  const group = (source?: string, kind?: string) =>
+    summarize(results.filter((row) => (source ?? row.source) === row.source && (kind ?? row.kind) === row.kind))
+
   expect(group("corpus").recallAtK).toBeGreaterThanOrEqual(0.78)
   expect(group("pdf").recallAtK).toBeGreaterThanOrEqual(0.87)
-  expect(summarize(results.filter((row) => row.kind === "direct")).recallAtK).toBeGreaterThanOrEqual(0.95)
-})
-
-it("keeps the expected passages in the context sent to the model", () => {
+  expect(group(undefined, "direct").recallAtK).toBeGreaterThanOrEqual(0.95)
   expect(group("corpus").contextRecall).toBeGreaterThanOrEqual(0.95)
   expect(group("pdf").contextRecall).toBeGreaterThanOrEqual(0.95)
   expect(group("corpus", "multi").contextRecall).toBeGreaterThanOrEqual(0.85)
   expect(group("corpus", "mixed").contextRecall).toBe(1)
-})
-
-it("sends well under a whole textbook for direct custom topics", () => {
   expect(group("corpus", "direct").chars).toBeLessThan(25_000)
   expect(group("corpus", "direct").lowRelevance).toBe(0)
-})
+}, 30_000)

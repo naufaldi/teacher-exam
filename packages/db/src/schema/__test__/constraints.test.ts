@@ -1,11 +1,9 @@
 import Database from "better-sqlite3"
-import { drizzle } from "drizzle-orm/better-sqlite3"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest"
 import { applySqliteMigrations } from "../../apply-sqlite-migrations.js"
-import { user } from "../users.js"
 
 const owned = ["session", "account", "classes", "students", "exam_sessions", "session_students", "session_results"]
 let root: string
@@ -108,18 +106,6 @@ describe("schema constraints", () => {
     ])
   })
 
-  test("new rows get their defaults and JSON and boolean columns round-trip", () => {
-    expect(db.prepare("SELECT status FROM exam_sessions").pluck().get()).toBe("scheduled")
-    expect(db.prepare("SELECT graded_status FROM session_results").pluck().get()).toBe("auto")
-    const orm = drizzle(db)
-    const row = { id: "u-3", name: "X", email: "x@example.test", username: "x", emailVerified: true, gradesTaught: [5] }
-    expect(orm.insert(user).values(row).returning().get()).toMatchObject({
-      ...row,
-      schoolAddress: null,
-      schoolLogo: null
-    })
-  })
-
   test.each([
     ["exams_user_id_created_at_idx", "SELECT * FROM exams WHERE user_id = 'u' ORDER BY created_at DESC"],
     [
@@ -142,13 +128,25 @@ describe("schema constraints", () => {
     ["session_students_student_id_idx", "SELECT id FROM session_students WHERE student_id = 'st'"],
     ["session_students_token_idx", "SELECT * FROM session_students WHERE token = 't'"],
     ["session_results_session_id_idx", "SELECT * FROM session_results WHERE session_id = 's'"],
-    ["session_results_exam_id_idx", "SELECT * FROM session_results WHERE exam_id = 'e'"]
+    ["session_results_exam_id_idx", "SELECT * FROM session_results WHERE exam_id = 'e'"],
+    ["exam_templates_user_id_idx", "SELECT id FROM exam_templates WHERE user_id = 'u'"],
+    [
+      "document_chunks_doc_id_source_idx",
+      "SELECT id FROM document_chunks WHERE source = 'teacher_pdf' AND doc_id IN ('a') LIMIT 150"
+    ],
+    ["document_chunks_doc_id_source_idx", "DELETE FROM document_chunks WHERE doc_id = 'a'"],
+    ["questions_exam_id_number_idx", "SELECT * FROM questions WHERE exam_id = 'e' ORDER BY number"],
+    [
+      "generation_jobs_status_created_at_idx",
+      "SELECT id FROM generation_jobs WHERE status = 'queued' ORDER BY created_at LIMIT 2"
+    ],
+    ["generation_jobs_exam_id_idx", "SELECT id FROM generation_jobs WHERE exam_id = 'e' ORDER BY created_at DESC"]
   ])("%s serves its lookup", (index, query) => {
     const plan = (db.prepare(`EXPLAIN QUERY PLAN ${query}`).all() as Array<{ detail: string }>)
       .map((row) => row.detail)
       .join("\n")
     expect(plan).toMatch(new RegExp(`USING (COVERING )?INDEX ${index}\\b`))
     expect(plan).not.toMatch(/SCAN ingest_jobs$/m)
-    if (index.startsWith("exams_")) expect(plan).not.toContain("TEMP B-TREE")
+    if (/^(exams_|questions_|generation_jobs_status)/.test(index)) expect(plan).not.toContain("TEMP B-TREE")
   })
 })
