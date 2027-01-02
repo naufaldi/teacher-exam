@@ -523,7 +523,6 @@ export function traceAiService(service: AiService): AiService {
     generate: (input) => traceCall("question.regenerate", service.generate(input)),
     generateRaw: (input) => traceCall("question.image", service.generateRaw(input)),
     validateCurriculum: (input) => traceCall("exam.validate", service.validateCurriculum(input)),
-    generateDiscussion: (input) => traceCall("exam.discussion", service.generateDiscussion(input)),
     streamDiscussion: (input) => traceStream(service.streamDiscussion(input))
   }
 }

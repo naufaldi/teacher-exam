@@ -53,7 +53,7 @@ export function withHttpSpan<A, E, R>(
   })(effect)
 }
 
-export function isOtelExportEnabled(): boolean {
+function isOtelExportEnabled(): boolean {
   const endpoint = process.env["OTEL_EXPORTER_OTLP_ENDPOINT"]
   return endpoint !== undefined && endpoint.length > 0
 }

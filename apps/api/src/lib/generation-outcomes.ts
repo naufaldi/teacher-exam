@@ -10,7 +10,7 @@ import { traceOperation } from "./ai-tracing"
 import { EXAM_TYPE_PROFILE } from "./exam-type-profile"
 import { pruneQuestionQualityEvents, recordGeneratedQuestions } from "./question-quality"
 
-export const GENERATION_OUTCOME_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
+const GENERATION_OUTCOME_RETENTION_MS = 90 * 24 * 60 * 60 * 1000
 
 export type GenerationFailureStage = (typeof generationOutcomes.$inferSelect)["failureStage"]
 

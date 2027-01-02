@@ -31,8 +31,6 @@ import {
   usage
 } from "./helpers"
 
-vi.mock("@teacher-exam/db", async () => import("@teacher-exam/db/schema"))
-
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllEnvs()

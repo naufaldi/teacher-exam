@@ -8,7 +8,7 @@ function redactSecrets(msg: string, max = 800): string {
   return s.length > max ? `${s.slice(0, max)}…` : s
 }
 
-export function isAiLogEnabled(): boolean {
+function isAiLogEnabled(): boolean {
   const on = process.env["AI_LOG"]
   if (on === "1" || on === "true") return true
   if (process.env["DEV_AUTH_ENABLED"] === "true") return true

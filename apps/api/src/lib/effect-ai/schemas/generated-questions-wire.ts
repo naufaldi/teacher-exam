@@ -46,6 +46,10 @@ function strictSchemaOf(schema: Schema.Schema.Any, overrides?: Record<string, Js
   return toStrict(document, (document["$defs"] as Record<string, JsonNode> | undefined) ?? {}, overrides)
 }
 
+/**
+ * Provider-facing JSON Schema for generated questions that meets OpenAI strict mode:
+ * every property is typed and required, and optional domain fields become nullable.
+ */
 function buildWireSchema(figures: boolean): JsonNode {
   const figure = figures ? { $ref: "#/$defs/figure" } : null
   const schema = strictSchemaOf(Schema.Struct({ questions: Schema.Array(GeneratedQuestionSchema) }), { figure })
@@ -53,14 +57,6 @@ function buildWireSchema(figures: boolean): JsonNode {
 }
 
 const WIRE_SCHEMAS = { withFigures: buildWireSchema(true), withoutFigures: buildWireSchema(false) }
-
-/**
- * Provider-facing JSON Schema for generated questions that meets OpenAI strict mode:
- * every property is typed and required, and optional domain fields become nullable.
- */
-export function generatedQuestionsWireSchema(figures: boolean): JsonNode {
-  return figures ? WIRE_SCHEMAS.withFigures : WIRE_SCHEMAS.withoutFigures
-}
 
 /** Lenient envelope decoded on the OpenAI path, so each item can be validated on its own. */
 export const WireQuestionsEnvelopeSchema = Schema.Struct({ questions: Schema.Array(Schema.Unknown) })

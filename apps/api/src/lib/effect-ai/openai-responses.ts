@@ -3,11 +3,12 @@
  * Cloudflare Workers (no runtime module resolution).
  */
 import type { AiFailureKind } from "../../errors"
+import { DEFAULT_OPENAI_BASE_URL } from "./constants"
 import { classifyHttpFailure } from "./errors"
 
-export interface OpenAiFilePart {
+interface OpenAiFilePart {
   readonly mediaType: string
-  readonly fileName?: string
+  readonly fileName?: string | undefined
   readonly data: Uint8Array | string | URL
 }
 
@@ -30,30 +31,24 @@ export interface OpenAiCompletionRequest {
   readonly signal?: AbortSignal
 }
 
-export interface OpenAiFinishPart {
+interface OpenAiFinishPart {
   readonly type: "finish"
   readonly reason: "stop" | "length" | "unknown"
   readonly usage: {
     readonly inputTokens: number
     readonly outputTokens: number
     readonly totalTokens: number
-    readonly cachedInputTokens?: number
-    readonly reasoningTokens?: number
+    readonly cachedInputTokens: number | undefined
+    readonly reasoningTokens: number | undefined
   }
 }
 
-export interface OpenAiTextPart {
-  readonly type: "text"
-  readonly text: string
-}
+type OpenAiResponsePart = { readonly type: "text"; readonly text: string } | OpenAiFinishPart
 
-export type OpenAiResponsePart = OpenAiTextPart | OpenAiFinishPart
-
-export interface OpenAiStreamPart {
-  readonly type: "text-start" | "text-delta" | "text-end"
-  readonly id: string
-  readonly delta?: string
-}
+type OpenAiStreamPart =
+  | { readonly type: "text-start" | "text-end"; readonly id: string }
+  | { readonly type: "text-delta"; readonly id: string; readonly delta: string }
+  | OpenAiFinishPart
 
 export function isOpenAiPlatform(apiUrl: string | undefined): boolean {
   if (apiUrl === undefined) {
@@ -234,7 +229,7 @@ function requestPayload(
   request: OpenAiCompletionRequest,
   fileParts: ReadonlyArray<Record<string, string>>
 ): Record<string, unknown> {
-  const payload: Record<string, unknown> = {
+  return {
     model: request.model,
     max_output_tokens: request.maxOutputTokens,
     ...(isOpenAiPlatform(request.apiUrl) ? { store: false } : {}),
@@ -250,25 +245,22 @@ function requestPayload(
           { type: "input_text", text: request.userText }
         ]
       }
-    ]
-  }
-  if (request.promptCacheKey !== undefined) {
-    payload["prompt_cache_key"] = request.promptCacheKey
-  }
-  if (request.reasoningEffort !== undefined) {
-    payload["reasoning"] = { effort: request.reasoningEffort }
-  }
-  if (request.jsonSchema !== undefined) {
-    payload["text"] = {
-      format: {
-        type: "json_schema",
-        name: request.jsonSchema.name,
-        schema: request.jsonSchema.schema,
-        strict: true
+    ],
+    ...(request.promptCacheKey !== undefined ? { prompt_cache_key: request.promptCacheKey } : {}),
+    ...(request.reasoningEffort !== undefined ? { reasoning: { effort: request.reasoningEffort } } : {}),
+    ...(request.jsonSchema !== undefined
+      ? {
+        text: {
+          format: {
+            type: "json_schema",
+            name: request.jsonSchema.name,
+            schema: request.jsonSchema.schema,
+            strict: true
+          }
+        }
       }
-    }
+      : {})
   }
-  return payload
 }
 
 function finishReason(status: string | undefined, text: string): OpenAiFinishPart["reason"] {
@@ -281,12 +273,16 @@ function finishReason(status: string | undefined, text: string): OpenAiFinishPar
   return "unknown"
 }
 
-function readOutputText(body: {
+interface OpenAiResponseBody {
+  readonly status?: string
   readonly output?: ReadonlyArray<{
     readonly type?: string
     readonly content?: ReadonlyArray<{ readonly type?: string; readonly text?: string }>
   }>
-}): string {
+  readonly usage?: OpenAiUsageBody
+}
+
+function readOutputText(body: OpenAiResponseBody): string {
   const chunks: Array<string> = []
   for (const item of body.output ?? []) {
     if (item.type !== "message" || item.content === undefined) {
@@ -310,18 +306,14 @@ interface OpenAiUsageBody {
 }
 
 function readUsage(body: { readonly usage?: OpenAiUsageBody }): OpenAiFinishPart["usage"] {
-  const cached = body.usage?.input_tokens_details?.cached_tokens
-  const reasoning = body.usage?.output_tokens_details?.reasoning_tokens
   return {
     inputTokens: body.usage?.input_tokens ?? 0,
     outputTokens: body.usage?.output_tokens ?? 0,
     totalTokens: body.usage?.total_tokens ?? 0,
-    ...(cached !== undefined ? { cachedInputTokens: cached } : {}),
-    ...(reasoning !== undefined ? { reasoningTokens: reasoning } : {})
+    cachedInputTokens: body.usage?.input_tokens_details?.cached_tokens,
+    reasoningTokens: body.usage?.output_tokens_details?.reasoning_tokens
   }
 }
-
-const defaultApiUrl = "https://api.openai.com/v1"
 
 class OpenAiHttpError extends Error {
   readonly kind: AiFailureKind
@@ -332,14 +324,14 @@ class OpenAiHttpError extends Error {
 }
 
 async function postResponses(request: OpenAiCompletionRequest, extra: Record<string, unknown> = {}): Promise<Response> {
-  const base = (request.apiUrl ?? defaultApiUrl).replace(/\/+$/, "")
+  const base = (request.apiUrl ?? DEFAULT_OPENAI_BASE_URL).replace(/\/+$/, "")
   const response = await globalThis.fetch(`${base}/responses`, {
     method: "POST",
     headers: {
       authorization: `Bearer ${request.apiKey}`,
       "content-type": "application/json"
     },
-    body: requestBody(request, extra, base === defaultApiUrl),
+    body: requestBody(request, extra, base === DEFAULT_OPENAI_BASE_URL),
     ...(request.signal !== undefined ? { signal: request.signal } : {})
   })
   if (!response.ok) {
@@ -351,16 +343,9 @@ async function postResponses(request: OpenAiCompletionRequest, extra: Record<str
 
 export async function completeOpenAiParts(
   request: OpenAiCompletionRequest
-): Promise<ReadonlyArray<OpenAiResponsePart>> {
+): Promise<Array<OpenAiResponsePart>> {
   const response = await postResponses(request)
-  const decoded = await response.json() as {
-    readonly status?: string
-    readonly output?: ReadonlyArray<{
-      readonly type?: string
-      readonly content?: ReadonlyArray<{ readonly type?: string; readonly text?: string }>
-    }>
-    readonly usage?: OpenAiUsageBody
-  }
+  const decoded = await response.json() as OpenAiResponseBody
   const text = readOutputText(decoded)
   return [
     { type: "text", text },
@@ -375,10 +360,7 @@ export async function completeOpenAiParts(
 interface OpenAiStreamEvent {
   readonly type?: string
   readonly delta?: string
-  readonly response?: {
-    readonly status?: string
-    readonly usage?: OpenAiUsageBody
-  }
+  readonly response?: OpenAiResponseBody
 }
 
 function parseSseEvents(body: string): ReadonlyArray<OpenAiStreamEvent> {
@@ -417,10 +399,10 @@ async function* readSseEvents(body: ReadableStream<Uint8Array> | null): AsyncGen
 
 export async function* streamOpenAiParts(
   request: OpenAiCompletionRequest
-): AsyncGenerator<OpenAiStreamPart | OpenAiFinishPart> {
+): AsyncGenerator<OpenAiStreamPart> {
   const response = await postResponses(request, { stream: true })
   const id = "openai-text"
-  let usage: OpenAiFinishPart["usage"] = { inputTokens: 0, outputTokens: 0, totalTokens: 0 }
+  let usage: OpenAiFinishPart["usage"] = readUsage({})
   let reason: OpenAiFinishPart["reason"] = "stop"
   let completed = false
   yield { type: "text-start", id }

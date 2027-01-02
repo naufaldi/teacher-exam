@@ -1,16 +1,15 @@
 import { assertAiProviderReady } from "../production-ai-config"
-import { DEFAULT_OPENAI_MODEL } from "./constants"
 import { isOpenAiPlatform } from "./openai-responses"
 
 export const AI_CREDIT_MESSAGE = "Kredit penyedia AI habis. Isi saldo, lalu coba generate lagi."
 export const AI_TIMEOUT_MESSAGE = "Penyedia AI tidak menjawab tepat waktu. Coba lagi sebentar."
 export const AI_WRONG_MODEL_MESSAGE = "Model yang menjawab bukan gpt-6-luna."
 
-export type ProviderHttpResult =
+type ProviderHttpResult =
   | { readonly ok: true; readonly model: string }
   | { readonly ok: false; readonly message: string }
 
-export function explainProviderHttp(input: {
+function explainProviderHttp(input: {
   readonly status: number
   readonly body: string
   readonly expectedModel: string
@@ -61,12 +60,6 @@ export async function probeOpenAiGenerate(
     }
   }
   const apiKey = env["OPENAI_API_KEY"]?.trim()
-  if (!apiKey) {
-    return {
-      ok: false,
-      message: "OPENAI_API_KEY is required when AI_PROVIDER=openai. Refusing to fall back to Anthropic."
-    }
-  }
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 20_000)
   try {
@@ -88,7 +81,7 @@ export async function probeOpenAiGenerate(
     return explainProviderHttp({
       status: response.status,
       body,
-      expectedModel: selection.model || DEFAULT_OPENAI_MODEL,
+      expectedModel: selection.model,
       timedOut: false
     })
   } catch (error) {

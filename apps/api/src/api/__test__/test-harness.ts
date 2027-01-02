@@ -67,7 +67,6 @@ const defaultTestAiService: AiService = {
         reason: "Sesuai CP."
       }))
     ),
-  generateDiscussion: () => Effect.succeed(""),
   streamDiscussion: () => Stream.succeed("")
 }
 
