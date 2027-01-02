@@ -1,4 +1,4 @@
-import type { ExamSubject, Question } from "@teacher-exam/shared"
+import type { AnswerLetter, ExamSubject, Question } from "@teacher-exam/shared"
 import { detectBrokenMatematikaLatex } from "@teacher-exam/shared"
 import {
   Badge,
@@ -15,249 +15,45 @@ import {
   RadioGroupItem,
   Textarea
 } from "@teacher-exam/ui"
-import { type ReactNode, useRef, useState } from "react"
-import { SoalImageControls } from "../soal-image-controls.js"
+import { useRef } from "react"
+import { QUESTION_TYPE_OPTIONS } from "../../lib/review-config.js"
+import { MathText } from "../math-text.js"
+import { SoalImageControls, type SoalImageControlsProps } from "../soal-image-controls.js"
 import { SoalImageView } from "../soal-image-view.js"
 import {
-  applyMatematikaTextRepair,
   buildUpdated,
-  type EditState,
   getPreviewText,
-  initState,
   insertSnippet,
-  isValidState,
+  isValidDraft,
   LETTERS,
   MATH_INSERTS,
-  type McqMultiState,
-  type McqSingleState,
-  type TrueFalseState
+  useQuestionDraft
 } from "./question-edit-dialog.state.js"
-import { TeacherPreviewBlock } from "./teacher-preview-block.js"
 
 export interface QuestionEditDialogProps {
-  open: boolean
   question: Question
   subject?: ExamSubject | undefined
   onClose: () => void
   onSave: (updated: Question) => void
-  imageBusy?: boolean
-  onDrawSvg?: () => void
-  onDrawModel?: () => void
-  onUploadImage?: (file: File) => void
-  onRemoveImage?: () => void
-  compose?: {
-    title: string
-    saving: boolean
-    typePicker: (state: EditState, onChange: (state: EditState) => void) => ReactNode
-  }
+  imageControls?: SoalImageControlsProps
+  compose?: { title: string; saving: boolean }
 }
 
-interface QuestionOptionEditorProps {
-  isCorrect: boolean
-  isMatematika: boolean
-  letter: "a" | "b" | "c" | "d"
-  multiple: boolean
-  text: string
-  onTextChange: (text: string) => void
-  onToggle: () => void
-}
-
-function QuestionOptionEditor({
-  isCorrect,
-  isMatematika,
-  letter,
-  multiple,
-  onTextChange,
-  onToggle,
-  text
-}: QuestionOptionEditorProps) {
-  const inputId = `${multiple ? "multi-opt" : "opt"}-${letter}`
+function TeacherPreviewBlock({ option = false, testId, text }: { text: string; testId: string; option?: boolean }) {
+  const Body = option ? "div" : "p"
   return (
     <div
-      className={[
-        "p-3 rounded-sm border transition-colors",
-        isCorrect
-          ? "border-success-border bg-success-bg"
-          : "border-border-default bg-bg-surface"
-      ].join(" ")}
+      className={`rounded-sm border border-border-default bg-kertas-50 min-w-0 ${
+        option ? "px-2.5 py-2 min-h-10 flex flex-col justify-center" : "p-3 flex-1"
+      }`}
+      data-testid={testId}
     >
-      <div className="flex items-start gap-3">
-        {multiple ?
-          (
-            <input
-              type="checkbox"
-              id={inputId}
-              checked={isCorrect}
-              onChange={onToggle}
-              className="mt-2.5 h-4 w-4 rounded border-border-default"
-              aria-label={`Tandai pilihan ${letter.toUpperCase()} sebagai jawaban benar`}
-            />
-          ) :
-          (
-            <RadioGroupItem
-              value={letter}
-              id={inputId}
-              className="mt-2.5"
-              aria-label={`Tandai pilihan ${letter.toUpperCase()} sebagai jawaban benar`}
-            />
-          )}
-        <Label
-          htmlFor={inputId}
-          className={`font-mono font-semibold text-body-sm shrink-0 w-5 cursor-pointer ${multiple ? "mt-1.5" : "mt-2"}`}
-        >
-          {letter.toUpperCase()}.
-        </Label>
-        <div className="flex-1 min-w-0 space-y-2">
-          <Input value={text} onChange={(e) => onTextChange(e.target.value)} />
-          <TeacherPreviewBlock
-            text={getPreviewText(text, isMatematika)}
-            testId={`edit-option-preview-${letter}`}
-            variant="option"
-          />
-        </div>
-      </div>
-    </div>
-  )
-}
-
-interface McqSingleFormProps {
-  state: McqSingleState
-  isMatematika: boolean
-  onChange: (s: McqSingleState) => void
-}
-
-function McqSingleForm({ isMatematika, onChange, state }: McqSingleFormProps) {
-  const updateOption = (letter: "a" | "b" | "c" | "d", text: string) =>
-    onChange({ ...state, options: { ...state.options, [letter]: text } })
-
-  return (
-    <div className="space-y-3">
-      <Label>Pilihan jawaban</Label>
-      <RadioGroup
-        value={state.correct}
-        onValueChange={(v) => onChange({ ...state, correct: v as "a" | "b" | "c" | "d" })}
-      >
-        <div className="space-y-2">
-          {LETTERS.map((letter) => (
-            <QuestionOptionEditor
-              key={letter}
-              isCorrect={state.correct === letter}
-              isMatematika={isMatematika}
-              letter={letter}
-              multiple={false}
-              text={state.options[letter]}
-              onTextChange={(text) => updateOption(letter, text)}
-              onToggle={() => onChange({ ...state, correct: letter })}
-            />
-          ))}
-        </div>
-      </RadioGroup>
-      <p className="text-caption text-text-tertiary">
-        Jawaban benar saat ini:{" "}
-        <span className="font-mono font-semibold text-success-fg">
-          {state.correct.toUpperCase()}
-        </span>
+      <p className={`text-caption font-medium text-text-tertiary ${option ? "mb-1" : "mb-2"}`}>
+        Pratinjau tampilan guru
       </p>
-    </div>
-  )
-}
-
-interface McqMultiFormProps {
-  state: McqMultiState
-  isMatematika: boolean
-  onChange: (s: McqMultiState) => void
-}
-
-function McqMultiForm({ isMatematika, onChange, state }: McqMultiFormProps) {
-  const toggleCorrect = (letter: "a" | "b" | "c" | "d") => {
-    const next = state.correct.includes(letter)
-      ? state.correct.filter((l) => l !== letter)
-      : [...state.correct, letter]
-    onChange({ ...state, correct: next })
-  }
-  const updateOption = (letter: "a" | "b" | "c" | "d", text: string) =>
-    onChange({ ...state, options: { ...state.options, [letter]: text } })
-
-  return (
-    <div className="space-y-3">
-      <Label>Pilihan jawaban (pilih 2–3 jawaban benar)</Label>
-      <div className="space-y-2">
-        {LETTERS.map((letter) => (
-          <QuestionOptionEditor
-            key={letter}
-            isCorrect={state.correct.includes(letter)}
-            isMatematika={isMatematika}
-            letter={letter}
-            multiple
-            text={state.options[letter]}
-            onTextChange={(text) => updateOption(letter, text)}
-            onToggle={() => toggleCorrect(letter)}
-          />
-        ))}
-      </div>
-      <p className="text-caption text-text-tertiary">
-        Jawaban benar:{" "}
-        <span className="font-mono font-semibold text-success-fg">
-          {state.correct.map((l) => l.toUpperCase()).join(", ") || "—"}
-        </span>{" "}
-        (pilih 2–3)
-      </p>
-    </div>
-  )
-}
-
-interface TrueFalseFormProps {
-  state: TrueFalseState
-  onChange: (s: TrueFalseState) => void
-}
-
-function TrueFalseForm({ onChange, state }: TrueFalseFormProps) {
-  const updateStatement = (idx: number, patch: Partial<{ text: string; answer: boolean }>) => {
-    const next = state.statements.map((s, i) => (i === idx ? { ...s, ...patch } : s))
-    onChange({ ...state, statements: next })
-  }
-
-  return (
-    <div className="space-y-3">
-      <Label>Pernyataan (Benar/Salah)</Label>
-      <div className="space-y-3">
-        {state.statements.map((s, idx) => (
-          <div
-            key={idx}
-            className="flex items-center gap-3 p-3 rounded-sm border border-border-default bg-bg-surface"
-          >
-            <span className="font-mono text-caption shrink-0 w-5">{idx + 1}.</span>
-            <Input
-              value={s.text}
-              onChange={(e) => updateStatement(idx, { text: e.target.value })}
-              className="flex-1"
-              placeholder={`Pernyataan ${idx + 1}`}
-            />
-            <RadioGroup
-              value={s.answer ? "true" : "false"}
-              onValueChange={(v) => updateStatement(idx, { answer: v === "true" })}
-              className="flex gap-3"
-            >
-              <div className="flex items-center gap-1.5">
-                <RadioGroupItem
-                  value="true"
-                  id={`stmt-${idx}-true`}
-                  aria-label={`Pernyataan ${idx + 1} Benar`}
-                />
-                <Label htmlFor={`stmt-${idx}-true`} className="text-body-sm cursor-pointer">B</Label>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <RadioGroupItem
-                  value="false"
-                  id={`stmt-${idx}-false`}
-                  aria-label={`Pernyataan ${idx + 1} Salah`}
-                />
-                <Label htmlFor={`stmt-${idx}-false`} className="text-body-sm cursor-pointer">S</Label>
-              </div>
-            </RadioGroup>
-          </div>
-        ))}
-      </div>
+      <Body className={`${option ? "text-body-sm" : "text-body"} text-text-primary whitespace-pre-line`}>
+        <MathText text={text} />
+      </Body>
     </div>
   )
 }
@@ -266,32 +62,21 @@ function TrueFalseForm({ onChange, state }: TrueFalseFormProps) {
  * Modal for editing a single soal — supports mcq_single, mcq_multi, true_false.
  * Used by both Fast Track ("Edit cepat") and Slow Track ("Edit") flows.
  */
-export function QuestionEditDialog({
-  compose,
-  imageBusy = false,
-  onClose,
-  onDrawModel,
-  onDrawSvg,
-  onRemoveImage,
-  onSave,
-  onUploadImage,
-  open,
-  question,
-  subject
-}: QuestionEditDialogProps) {
-  const [editState, setEditState] = useState<EditState>(() => initState(question))
+export function QuestionEditDialog(
+  { compose, imageControls, onClose, onSave, question, subject }: QuestionEditDialogProps
+) {
+  const { draft, setOption, setStatement, setText, switchType, toggleKey } = useQuestionDraft(question)
   const textAreaRef = useRef<HTMLTextAreaElement>(null)
   const isMatematika = subject === "matematika"
-  const brokenIssues = isMatematika ? detectBrokenMatematikaLatex(editState.text) : []
-  const previewText = getPreviewText(editState.text, isMatematika)
-
-  const isValid = isValidState(editState)
+  const brokenIssues = isMatematika ? detectBrokenMatematikaLatex(draft.text) : []
+  const isValid = isValidDraft(draft)
+  const multiple = draft.type === "mcq_multi"
 
   const handleInsert = (snippet: string) => {
     const textarea = textAreaRef.current
     if (textarea === null) return
-    const { cursor, next } = insertSnippet(textarea, editState.text, snippet)
-    setEditState((s) => ({ ...s, text: next }))
+    const { cursor, next } = insertSnippet(textarea, draft.text, snippet)
+    setText(next)
     requestAnimationFrame(() => {
       textarea.focus()
       textarea.setSelectionRange(cursor, cursor)
@@ -299,19 +84,60 @@ export function QuestionEditDialog({
   }
 
   const handleSave = () => {
-    if (!isValid) return
-    const repairedText = isMatematika ? applyMatematikaTextRepair(editState.text) : editState.text
-    const stateToSave = { ...editState, text: repairedText }
-    onSave(buildUpdated(question, stateToSave))
+    if (isValid) onSave(buildUpdated(question, { ...draft, text: getPreviewText(draft.text, isMatematika) }))
   }
 
+  const optionList = (
+    <div className="space-y-2">
+      {LETTERS.map((letter) => {
+        const isCorrect = draft.correct.includes(letter)
+        const inputId = `${multiple ? "multi-opt" : "opt"}-${letter}`
+        const label = `Tandai pilihan ${letter.toUpperCase()} sebagai jawaban benar`
+        return (
+          <div
+            key={letter}
+            className={`p-3 rounded-sm border transition-colors ${
+              isCorrect ? "border-success-border bg-success-bg" : "border-border-default bg-bg-surface"
+            }`}
+          >
+            <div className="flex items-start gap-3">
+              {multiple ?
+                (
+                  <input
+                    type="checkbox"
+                    id={inputId}
+                    checked={isCorrect}
+                    onChange={() => toggleKey(letter)}
+                    className="mt-2.5 h-4 w-4 rounded border-border-default"
+                    aria-label={label}
+                  />
+                ) :
+                <RadioGroupItem value={letter} id={inputId} className="mt-2.5" aria-label={label} />}
+              <Label
+                htmlFor={inputId}
+                className={`font-mono font-semibold text-body-sm shrink-0 w-5 cursor-pointer ${
+                  multiple ? "mt-1.5" : "mt-2"
+                }`}
+              >
+                {letter.toUpperCase()}.
+              </Label>
+              <div className="flex-1 min-w-0 space-y-2">
+                <Input value={draft.options[letter]} onChange={(e) => setOption(letter, e.target.value)} />
+                <TeacherPreviewBlock
+                  text={getPreviewText(draft.options[letter], isMatematika)}
+                  testId={`edit-option-preview-${letter}`}
+                  option
+                />
+              </div>
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        if (!o) onClose()
-      }}
-    >
+    <Dialog open onOpenChange={() => onClose()}>
       <DialogContent className="max-w-2xl max-h-[88vh] overflow-y-auto">
         <DialogHeader>
           <div className="flex items-center gap-2">
@@ -325,7 +151,26 @@ export function QuestionEditDialog({
         </DialogHeader>
 
         <div className="space-y-5">
-          {compose?.typePicker(editState, setEditState)}
+          {compose ?
+            (
+              <div role="group" aria-label="Jenis soal" className="flex flex-wrap gap-2">
+                {QUESTION_TYPE_OPTIONS.map(({ label, value }) => (
+                  <Button
+                    key={value}
+                    type="button"
+                    size="sm"
+                    variant={draft.type === value ? "primary" : "secondary"}
+                    aria-pressed={draft.type === value}
+                    onClick={() => {
+                      if (value !== draft.type) switchType(value)
+                    }}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            ) :
+            null}
           <div className="space-y-1.5">
             <Label htmlFor="q-text">Teks soal</Label>
             {isMatematika ?
@@ -349,23 +194,12 @@ export function QuestionEditDialog({
             <Textarea
               ref={textAreaRef}
               id="q-text"
-              value={editState.text}
-              onChange={(e) => setEditState((s) => ({ ...s, text: e.target.value }))}
+              value={draft.text}
+              onChange={(e) => setText(e.target.value)}
               rows={5}
             />
             {question.image ? <SoalImageView image={question.image} printSafe={false} /> : null}
-            {onDrawSvg && onDrawModel && onUploadImage && onRemoveImage ?
-              (
-                <SoalImageControls
-                  busy={imageBusy}
-                  hasImage={question.image != null}
-                  onDrawModel={onDrawModel}
-                  onDrawSvg={onDrawSvg}
-                  onRemove={onRemoveImage}
-                  onUpload={onUploadImage}
-                />
-              ) :
-              null}
+            {imageControls ? <SoalImageControls {...imageControls} /> : null}
             <p className="text-caption text-text-tertiary">
               {isMatematika ?
                 (
@@ -396,29 +230,69 @@ export function QuestionEditDialog({
                 </div>
               ) :
               null}
-            <TeacherPreviewBlock text={previewText} testId="edit-question-preview" />
+            <TeacherPreviewBlock text={getPreviewText(draft.text, isMatematika)} testId="edit-question-preview" />
           </div>
 
-          {editState._tag === "mcq_single" && (
-            <McqSingleForm
-              state={editState}
-              isMatematika={isMatematika}
-              onChange={(s) => setEditState(s)}
-            />
-          )}
-          {editState._tag === "mcq_multi" && (
-            <McqMultiForm
-              state={editState}
-              isMatematika={isMatematika}
-              onChange={(s) => setEditState(s)}
-            />
-          )}
-          {editState._tag === "true_false" && (
-            <TrueFalseForm
-              state={editState}
-              onChange={(s) => setEditState(s)}
-            />
-          )}
+          {draft.type === "true_false" ?
+            (
+              <div className="space-y-3">
+                <Label>Pernyataan (Benar/Salah)</Label>
+                <div className="space-y-3">
+                  {draft.statements.map((s, idx) => (
+                    <div
+                      key={idx}
+                      className="flex items-center gap-3 p-3 rounded-sm border border-border-default bg-bg-surface"
+                    >
+                      <span className="font-mono text-caption shrink-0 w-5">{idx + 1}.</span>
+                      <Input
+                        value={s.text}
+                        onChange={(e) => setStatement(idx, { text: e.target.value })}
+                        className="flex-1"
+                        placeholder={`Pernyataan ${idx + 1}`}
+                      />
+                      <RadioGroup
+                        value={String(s.answer)}
+                        onValueChange={(v) => setStatement(idx, { answer: v === "true" })}
+                        className="flex gap-3"
+                      >
+                        {["Benar", "Salah"].map((name) => {
+                          const id = `stmt-${idx}-${name === "Benar"}`
+                          return (
+                            <div key={id} className="flex items-center gap-1.5">
+                              <RadioGroupItem
+                                value={String(name === "Benar")}
+                                id={id}
+                                aria-label={`Pernyataan ${idx + 1} ${name}`}
+                              />
+                              <Label htmlFor={id} className="text-body-sm cursor-pointer">{name[0]}</Label>
+                            </div>
+                          )
+                        })}
+                      </RadioGroup>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) :
+            (
+              <div className="space-y-3">
+                <Label>{multiple ? "Pilihan jawaban (pilih 2–3 jawaban benar)" : "Pilihan jawaban"}</Label>
+                {multiple ?
+                  optionList :
+                  (
+                    <RadioGroup value={draft.correct[0] ?? "a"} onValueChange={(v) => toggleKey(v as AnswerLetter)}>
+                      {optionList}
+                    </RadioGroup>
+                  )}
+                <p className="text-caption text-text-tertiary">
+                  {multiple ? "Jawaban benar:" : "Jawaban benar saat ini:"}{" "}
+                  <span className="font-mono font-semibold text-success-fg">
+                    {draft.correct.map((l) => l.toUpperCase()).join(", ") || "—"}
+                  </span>
+                  {multiple ? " (pilih 2–3)" : null}
+                </p>
+              </div>
+            )}
         </div>
 
         <DialogFooter>

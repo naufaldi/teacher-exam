@@ -1,6 +1,7 @@
 import type { ClassEntity, CreateClassInput, ExamType, Semester } from "@teacher-exam/shared"
 import { CreateClassInputSchema } from "@teacher-exam/shared"
 import { Either, Schema } from "effect"
+import type { ExamDraftMetadata } from "./exam-draft-store.js"
 
 export const EXAM_TYPE_OPTIONS: ReadonlyArray<{ value: ExamType; label: string }> = [
   { value: "latihan", label: "Latihan Soal" },
@@ -87,5 +88,40 @@ export function validateClassTemplate(form: ClassTemplateForm): Either.Either<Cr
       if (Either.isLeft(result)) errors[field] = result.left.message || "Wajib diisi"
     }
     return Object.keys(errors).length > 0 ? errors : { name: "Wajib diisi" }
+  })
+}
+
+const SHEET_FIELDS = {
+  schoolName: "schoolName",
+  academicYear: "academicYear",
+  semester: "semester",
+  defaultExamType: "examType",
+  defaultExamDate: "examDate",
+  defaultDurationMinutes: "durationMinutes",
+  defaultInstructions: "instructions"
+} as const
+
+export type SheetTemplateFields = Omit<ExamDraftMetadata, "schoolAddress" | "schoolLogo" | "semester"> & {
+  semester: Semester
+}
+
+/** Sheet metadata a class template fills in; empty template fields are left out. */
+export function sheetFieldsFromTemplate(cls: ClassEntity): Partial<SheetTemplateFields> {
+  return Object.fromEntries(
+    Object.entries(SHEET_FIELDS)
+      .map(([field, sheetField]) => [sheetField, cls[field as keyof typeof SHEET_FIELDS]])
+      .filter(([, value]) => (typeof value === "number" ? true : Boolean(value)))
+  )
+}
+
+/** Class template payload from sheet metadata; a duration of zero or less is left out. */
+export function buildTemplateFromSheet(name: string, sheet: ExamDraftMetadata) {
+  const draft = Object.fromEntries(
+    Object.entries(SHEET_FIELDS).map(([field, sheetField]) => [field, sheet[sheetField]])
+  )
+  return buildClassTemplatePayload({
+    ...(draft as Omit<ClassTemplateForm, "name" | "defaultDurationMinutes">),
+    name,
+    defaultDurationMinutes: sheet.durationMinutes > 0 ? sheet.durationMinutes : ""
   })
 }
