@@ -1,87 +1,71 @@
 import {
   type ExportVariant,
   formatMcqOption,
-  kopLabelFor,
   MCQ_OPTION_LETTERS,
-  pointsPerQuestion,
-  QUESTION_TYPE_LABELS,
+  type Question,
   questionCorrectLabel,
-  resolveExamSubjectLabel,
+  renderFigureSvg,
   SHEET_CREDIT,
-  soalImageHtml,
-  TOTAL_POINTS,
-  totalPoints
+  soalImageHtml
 } from "@teacher-exam/shared"
-import { renderFigureSvg } from "@teacher-exam/shared"
 import { Match } from "effect"
 import { loadKatexCss } from "./export-katex-css.js"
 import { type MarkdownSpan, parseMarkdown } from "./export-markdown.js"
 import { escapeHtml, renderMathPart, renderMathText } from "./export-math.js"
-import { answerColumns, examDateLabel, examKop, type ExportExam, instructionLines } from "./export-sheet.js"
+import {
+  ANSWER_LETTERS,
+  answerColumns,
+  type ExportExam,
+  instructionLines,
+  kartuSoalTable,
+  kisiKisiTable,
+  NO_DISCUSSION,
+  SCORE_LINE,
+  scoringLines,
+  sheetHeader,
+  type SheetTable
+} from "./export-sheet.js"
 
-function subjectLabel(exam: ExportExam): string {
-  return resolveExamSubjectLabel(exam)
-}
+const TRUE_FALSE_HEAD = `<thead><tr><th>Pernyataan</th><th>B</th><th>S</th></tr></thead>`
+const BUBBLES = ANSWER_LETTERS.map((letter) => `<span class="bubble">${letter}</span>`).join("")
 
-function examTypeOf(exam: ExportExam): string {
-  return exam.examType
+const trueFalseRow = (cell: string | number) => `<tr><td>${cell}</td><td class="bs">○</td><td class="bs">○</td></tr>`
+
+function metaTableHtml(first: string, date: string, grade: string, duration: string, extra = ""): string {
+  return `<table class="meta">` +
+    `<tr><td>Nama : ............................................</td><td>${first}</td></tr>` +
+    `<tr><td>No. Absen : ......................................</td><td>${escapeHtml(date)}</td></tr>` +
+    `<tr><td>${escapeHtml(grade)}</td><td>${escapeHtml(duration)}</td></tr>${extra}</table>`
 }
 
 function paperHeaderHtml(exam: ExportExam): string {
-  const kop = examKop(exam)
-  const year = exam.academicYear ?? "____/____"
-  const date = examDateLabel(exam)
-  const duration = exam.durationMinutes ?? 60
-  const topics = exam.topics.join(" · ")
-  const logo = kop.logoDataUrl === null
-    ? ""
-    : `<img class="logo" alt="" src="${escapeHtml(kop.logoDataUrl)}">`
+  const { date, duration, grade, kop, subject, title, topics } = sheetHeader(exam)
+  const logo = kop.logoDataUrl === null ? "" : `<img class="logo" alt="" src="${escapeHtml(kop.logoDataUrl)}">`
   const address = kop.address === "" ? "" : `<p class="address">${escapeHtml(kop.address)}</p>`
-  return [
-    `<div class="kop">`,
-    logo,
-    `<p class="school">${escapeHtml(kop.name)}</p>`,
-    address,
-    `<p class="title">${escapeHtml(kopLabelFor(examTypeOf(exam)))} Tahun Pelajaran ${escapeHtml(year)}</p>`,
-    `</div>`,
-    `<table class="meta">`,
-    `<tr><td>Nama : ............................................</td><td>Mata Pelajaran : <strong>${
-      escapeHtml(
-        subjectLabel(exam)
-      )
-    }</strong></td></tr>`,
-    `<tr><td>No. Absen : ......................................</td><td>Hari/Tanggal : ${escapeHtml(date)}</td></tr>`,
-    `<tr><td>Kelas : ${escapeHtml(String(exam.grade))} SD</td><td>Waktu : ${
-      escapeHtml(
-        String(duration)
-      )
-    } menit</td></tr>`,
-    topics ? `<tr><td colspan="2">Materi : ${escapeHtml(topics)}</td></tr>` : "",
-    `</table>`
-  ].join("")
-}
-
-function optionsHtml(options: { a: string; b: string; c: string; d: string }): string {
-  return MCQ_OPTION_LETTERS.map((letter) => {
-    const option = formatMcqOption(letter, options[letter])
-    return `<p><span class="opt-letter">${option.label}</span> <span>${renderMathText(option.text)}</span></p>`
-  }).join("")
-}
-
-function trueFalseTableHtml(statements: ReadonlyArray<{ text: string }>): string {
-  const rows = statements
-    .map(
-      (s) => `<tr><td>${renderMathText(s.text)}</td><td class="bs">○</td><td class="bs">○</td></tr>`
+  return `<div class="kop">${logo}<p class="school">${escapeHtml(kop.name)}</p>${address}` +
+    `<p class="title">${escapeHtml(title)}</p></div>` +
+    metaTableHtml(
+      `Mata Pelajaran : <strong>${escapeHtml(subject)}</strong>`,
+      date,
+      grade,
+      duration,
+      topics ? `<tr><td colspan="2">Materi : ${escapeHtml(topics)}</td></tr>` : ""
     )
-    .join("")
-  return `<table class="tf"><thead><tr><th>Pernyataan</th><th>B</th><th>S</th></tr></thead><tbody>${rows}</tbody></table>`
 }
 
-function questionBodyHtml(q: ExportExam["questions"][number]): string {
+function questionBodyHtml(q: Question): string {
   return Match.value(q).pipe(
-    Match.tag("mcq_single", (mcq) => `<div class="options">${optionsHtml(mcq.options)}</div>`),
-    Match.tag("mcq_multi", (mcq) => `<div class="options">${optionsHtml(mcq.options)}</div>`),
-    Match.tag("true_false", (tf) => trueFalseTableHtml(tf.statements)),
+    Match.tag("mcq_single", "mcq_multi", ({ options }) => {
+      const lines = MCQ_OPTION_LETTERS.map((letter) => {
+        const option = formatMcqOption(letter, options[letter])
+        return `<p><span class="opt-letter">${option.label}</span> <span>${renderMathText(option.text)}</span></p>`
+      })
+      return `<div class="options">${lines.join("")}</div>`
+    }),
+    Match.tag("true_false", ({ statements }) => {
+      const rows = statements.map((s) => trueFalseRow(renderMathText(s.text))).join("")
+      return `<table class="tf">${TRUE_FALSE_HEAD}<tbody>${rows}</tbody></table>`
+    }),
     Match.exhaustive
   )
 }
@@ -89,9 +73,7 @@ function questionBodyHtml(q: ExportExam["questions"][number]): string {
 function soalSectionHtml(exam: ExportExam): string {
   const instructions = exam.instructions
     ? `<div class="petunjuk"><p><strong>PETUNJUK PENGERJAAN:</strong></p><ol>${
-      instructionLines(exam)
-        .map((l) => `<li>${escapeHtml(l)}</li>`)
-        .join("")
+      instructionLines(exam).map((l) => `<li>${escapeHtml(l)}</li>`).join("")
     }</ol></div>`
     : ""
   const items = exam.questions
@@ -108,77 +90,50 @@ function soalSectionHtml(exam: ExportExam): string {
   return `<section class="paper">${paperHeaderHtml(exam)}${instructions}<div class="soal-grid">${items}</div></section>`
 }
 
-function mcqBubblesHtml(number: number): string {
-  const bubbles = MCQ_OPTION_LETTERS.map((letter) => `<span class="bubble">${letter.toUpperCase()}</span>`).join("")
-  return `<div class="lj-row"><span class="num">${number}.</span>${bubbles}</div>`
-}
-
-function trueFalseBubblesHtml(number: number, count: number): string {
-  const rows = Array.from(
-    { length: count },
-    (_, i) => `<tr><td>${i + 1}</td><td class="bs">○</td><td class="bs">○</td></tr>`
-  ).join("")
-  return `<div class="lj-row"><span class="num">${number}.</span><table class="tf lj-tf"><thead><tr><th>Pernyataan</th><th>B</th><th>S</th></tr></thead><tbody>${rows}</tbody></table></div>`
-}
-
-function answerColumnHtml(questions: ReadonlyArray<ExportExam["questions"][number]>): string {
-  const rows = questions.map((q) =>
-    Match.value(q).pipe(
-      Match.tag("mcq_single", (mcq) => mcqBubblesHtml(mcq.number)),
-      Match.tag("mcq_multi", (mcq) => mcqBubblesHtml(mcq.number)),
-      Match.tag("true_false", (tf) => trueFalseBubblesHtml(tf.number, tf.statements.length)),
-      Match.exhaustive
-    )
-  ).join("")
-  return `<div>${rows}</div>`
+function answerRowHtml(q: Question): string {
+  const choices = Match.value(q).pipe(
+    Match.tag("mcq_single", "mcq_multi", () => BUBBLES),
+    Match.tag("true_false", ({ statements }) => {
+      const rows = statements.map((_, i) => trueFalseRow(i + 1)).join("")
+      return `<table class="tf lj-tf">${TRUE_FALSE_HEAD}<tbody>${rows}</tbody></table>`
+    }),
+    Match.exhaustive
+  )
+  return `<div class="lj-row"><span class="num">${q.number}.</span>${choices}</div>`
 }
 
 function lembarJawabanSectionHtml(exam: ExportExam): string {
-  const grade = escapeHtml(String(exam.grade))
-  const topics = exam.topics.join(" · ")
+  const header = sheetHeader(exam)
+  const columns = answerColumns(exam.questions)
+    .map((column) => `<div>${column.map((q) => answerRowHtml(q)).join("")}</div>`)
+    .join("")
   return [
     `<section class="paper page-break">`,
-    `<div class="kop"><p class="school">${escapeHtml(examKop(exam).name)}</p><p class="title">LEMBAR JAWABAN</p>`,
-    `<p class="sub">${escapeHtml(kopLabelFor(examTypeOf(exam)))} · ${
-      escapeHtml(subjectLabel(exam))
-    } — Kelas ${grade} SD</p>`,
-    topics ? `<p class="sub">${escapeHtml(topics)}</p>` : "",
-    `</div><table class="meta">`,
-    `<tr><td>Nama : ............................................</td><td>Tahun Pelajaran : ${
-      escapeHtml(exam.academicYear || "____/____")
-    }</td></tr>`,
-    `<tr><td>No. Absen : ......................................</td><td>Hari/Tanggal : ${
-      escapeHtml(examDateLabel(exam))
-    }</td></tr>`,
-    `<tr><td>Kelas : ${grade} SD</td><td>Waktu : ${escapeHtml(String(exam.durationMinutes || 60))} menit</td></tr>`,
-    `</table>`,
-    `<div class="lj-grid">${answerColumns(exam.questions).map((column) => answerColumnHtml(column)).join("")}</div>`,
+    `<div class="kop"><p class="school">${escapeHtml(header.kop.name)}</p><p class="title">LEMBAR JAWABAN</p>`,
+    `<p class="sub">${escapeHtml(header.answerSheetSubtitle)}</p>`,
+    header.topics ? `<p class="sub">${escapeHtml(header.topics)}</p>` : "",
+    `</div>`,
+    metaTableHtml(escapeHtml(header.answerSheetYear), header.date, header.grade, header.answerSheetDuration),
+    `<div class="lj-grid">${columns}</div>`,
     `<div class="lj-grid lj-sign"><p>Tanda Tangan Siswa</p><p>Tanda Tangan Guru</p></div>`,
-    `<p class="lj-score">Nilai: ________ / ${TOTAL_POINTS}</p>`,
+    `<p class="lj-score">${SCORE_LINE}</p>`,
     `</section>`
   ].join("")
 }
 
 function kunciSectionHtml(exam: ExportExam): string {
+  const { subjectLine, type } = sheetHeader(exam)
+  const score = scoringLines(exam)
   const cells = exam.questions
-    .map(
-      (q) =>
-        `<div class="kunci-cell"><span class="num">${q.number}.</span><span class="ans">${
-          escapeHtml(
-            questionCorrectLabel(q)
-          )
-        }</span></div>`
+    .map((q) =>
+      `<div class="kunci-cell"><span class="num">${q.number}.</span><span class="ans">${
+        escapeHtml(questionCorrectLabel(q))
+      }</span></div>`
     )
     .join("")
-  return `<section class="paper page-break"><div class="center"><p class="title">KUNCI JAWABAN</p><p class="sub">${
-    escapeHtml(
-      kopLabelFor(examTypeOf(exam))
-    )
-  } ${escapeHtml(subjectLabel(exam))} — Kelas ${
-    escapeHtml(String(exam.grade))
-  } SD</p></div><div class="kunci-grid">${cells}</div><div class="skor"><p>Setiap jawaban benar bernilai <strong>${
-    pointsPerQuestion(exam.questions.length)
-  } poin</strong>.</p><p><strong>Total: ${totalPoints(exam.questions.length)} poin</strong></p></div></section>`
+  return `<section class="paper page-break"><div class="center"><p class="title">KUNCI JAWABAN</p>` +
+    `<p class="sub">${escapeHtml(`${type} ${subjectLine}`)}</p></div><div class="kunci-grid">${cells}</div>` +
+    `<div class="skor"><p>${score.lead}<strong>${score.each}</strong>.</p><p><strong>${score.total}</strong></p></div></section>`
 }
 
 function spansHtml(spans: ReadonlyArray<MarkdownSpan>): string {
@@ -206,19 +161,13 @@ function markdownHtml(markdown: string): string {
 }
 
 function pembahasanSectionHtml(exam: ExportExam): string {
-  const md = exam.discussionMd
-  const body = md
-    ? `<div class="prose">${markdownHtml(md)}</div>`
-    : `<p class="muted">Pembahasan belum dibuat untuk ujian ini.</p>`
+  const body = exam.discussionMd
+    ? `<div class="prose">${markdownHtml(exam.discussionMd)}</div>`
+    : `<p class="muted">${NO_DISCUSSION}</p>`
   return `<section class="paper page-break"><div class="center"><p class="title">PEMBAHASAN</p></div>${body}</section>`
 }
 
-function sheetTableHtml(
-  title: string,
-  exam: ExportExam,
-  headers: ReadonlyArray<string>,
-  rows: ReadonlyArray<ReadonlyArray<string>>
-): string {
+function sheetTableHtml(exam: ExportExam, { headers, rows, title }: SheetTable): string {
   const head = headers.map((header) => `<th>${escapeHtml(header)}</th>`).join("")
   const body = rows.map((row) =>
     `<tr>${
@@ -227,37 +176,18 @@ function sheetTableHtml(
     }</tr>`
   ).join("")
   return `<section class="paper page-break"><div class="center"><p class="title">${escapeHtml(title)}</p><p>${
-    escapeHtml(subjectLabel(exam))
-  } — Kelas ${exam.grade} SD</p></div><table class="sheet"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></section>`
+    escapeHtml(sheetHeader(exam).subjectLine)
+  }</p></div><table class="sheet"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></section>`
 }
 
-function kisiKisiSectionHtml(exam: ExportExam): string {
-  const rows = exam.questions.map((q) => [
-    String(q.number),
-    q.text,
-    QUESTION_TYPE_LABELS[q._tag],
-    q.difficulty ?? "",
-    q.topic ?? ""
-  ])
-  return sheetTableHtml("KISI-KISI", exam, ["No", "Soal", "Tipe", "Level", "Topik"], rows)
-}
-
-function kartuSoalSectionHtml(exam: ExportExam): string {
-  const rows = exam.questions.map((q) => [String(q.number), q.text, questionCorrectLabel(q)])
-  return sheetTableHtml("KARTU SOAL", exam, ["No", "Soal", "Kunci"], rows)
-}
-
-function variantSection(exam: ExportExam, variant: ExportVariant): string {
-  return Match.value(variant).pipe(
-    Match.when("soal", () => soalSectionHtml(exam)),
-    Match.when("lembar_jawaban", () => lembarJawabanSectionHtml(exam)),
-    Match.when("soal_lembar_jawaban", () => soalSectionHtml(exam) + lembarJawabanSectionHtml(exam)),
-    Match.when("kunci", () => kunciSectionHtml(exam)),
-    Match.when("pembahasan", () => pembahasanSectionHtml(exam)),
-    Match.when("kisi_kisi", () => kisiKisiSectionHtml(exam)),
-    Match.when("kartu_soal", () => kartuSoalSectionHtml(exam)),
-    Match.exhaustive
-  )
+const SECTIONS: Record<ExportVariant, (exam: ExportExam) => string> = {
+  soal: (exam) => soalSectionHtml(exam),
+  lembar_jawaban: (exam) => lembarJawabanSectionHtml(exam),
+  soal_lembar_jawaban: (exam) => soalSectionHtml(exam) + lembarJawabanSectionHtml(exam),
+  kunci: (exam) => kunciSectionHtml(exam),
+  pembahasan: (exam) => pembahasanSectionHtml(exam),
+  kisi_kisi: (exam) => sheetTableHtml(exam, kisiKisiTable(exam)),
+  kartu_soal: (exam) => sheetTableHtml(exam, kartuSoalTable(exam))
 }
 
 /**
@@ -265,7 +195,7 @@ function variantSection(exam: ExportExam, variant: ExportVariant): string {
  * Pure (string in → string out) so the renderer is swappable and unit-testable.
  */
 export function renderExamHtml(exam: ExportExam, variant: ExportVariant): string {
-  const section = variantSection(exam, variant)
+  const section = SECTIONS[variant](exam)
   const css = loadKatexCss()
   return `<!DOCTYPE html>
 <html lang="id">

@@ -1,4 +1,4 @@
-import { type ExamWithQuestions, type ExportOptions, type PublicExamWithQuestions } from "@teacher-exam/shared"
+import type { ExportOptions } from "@teacher-exam/shared"
 import { Context, Data, Effect, Layer } from "effect"
 import { getWorkerBrowserRun, renderPdfWithBrowserRun, runScriptWithBrowserRun } from "./export-browser-run.js"
 import { isAllowedExportResourceUrl, MAX_CONCURRENT_PDF_RENDERS } from "./export-chromium-guard.js"
@@ -11,13 +11,12 @@ import {
 } from "./export-docx-images.js"
 import { renderExamDocx } from "./export-docx.js"
 import { renderExamHtml } from "./export-render.js"
+import type { ExportExam } from "./export-sheet.js"
 
 export class ExportError extends Data.TaggedError("ExportError")<{
   reason: string
   cause?: unknown
 }> {}
-
-type ExportExam = ExamWithQuestions | PublicExamWithQuestions
 
 export interface ExportServiceApi {
   readonly exportExamPdf: (
@@ -301,7 +300,7 @@ function createBrowserLifecycle(
   return { acquireLease, dispose }
 }
 
-async function rasterizeLocally(lifecycle: ReturnType<typeof createBrowserLifecycle>, html: string): Promise<string> {
+async function rasterizeLocally(lifecycle: BrowserLifecycle, html: string): Promise<string> {
   const lease = await lifecycle.acquireLease()
   try {
     const page = await lease.browser.newPage().catch(async (e: unknown) => {
