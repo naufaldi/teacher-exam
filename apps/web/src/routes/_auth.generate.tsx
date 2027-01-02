@@ -329,8 +329,7 @@ function GeneratePage() {
     mapel,
     topicsSatisfied ? "ok" : "",
     kesulitan,
-    examType,
-    ...(showPdfControls && pdfSatisfied ? ["pdf"] : [])
+    examType
   ].filter(Boolean).length
 
   const handleSourceModeChange = useCallback((next: SourceMode) => {

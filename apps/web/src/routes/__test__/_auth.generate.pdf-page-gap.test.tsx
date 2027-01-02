@@ -129,6 +129,12 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+it("caps the configuration progress at 5/5 once a PDF is chosen", async () => {
+  mockApiResolvedValue(mockApi.pdfUploads.get, detail("baru", 2))
+  await uploadAndGenerate("ready")
+  expect(screen.getByTestId("generate-sidebar-summary")).toHaveTextContent("5/5")
+})
+
 describe("pending PDFs sharing the upload quota", () => {
   it.each([5, 25, 55])("generates once when ready after %i seconds within nine reads", async (seconds) => {
     const start = Date.now()
