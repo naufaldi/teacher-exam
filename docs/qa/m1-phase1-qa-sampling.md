@@ -28,7 +28,7 @@ pnpm --filter @teacher-exam/api qa:phase1
 
 Report: [`docs/qa/reports/phase1-live-50.md`](reports/phase1-live-50.md) · JSON: [`phase1-live-50.json`](reports/phase1-live-50.json)
 
-Validator: [`apps/api/src/lib/phase1-qa-validator.ts`](../../apps/api/src/lib/phase1-qa-validator.ts)
+Validator: `apps/api/src/lib/phase1-qa-validator.ts` (removed)
 
 ## Batch results
 
