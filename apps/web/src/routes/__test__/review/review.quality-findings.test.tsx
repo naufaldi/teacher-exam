@@ -85,7 +85,7 @@ describe("ReviewPage — flagged questions in fast mode", () => {
   it("stops preview with a toast until flagged questions are accepted", async () => {
     const user = userEvent.setup()
     await openReview("fast", [flagged()])
-    await user.click(screen.getByRole("button", { name: /preview lembar/i }))
+    await user.click(screen.getByRole("button", { name: /finalisasi & preview/i }))
     expect(mockToast).toHaveBeenCalledWith(
       expect.objectContaining({ variant: "warning", title: "Masih ada soal yang perlu ditinjau" })
     )
@@ -117,6 +117,6 @@ describe("ReviewPage — flagged questions in fast mode", () => {
     await waitFor(() => expect(screen.queryByTestId("review-reason-1")).not.toBeInTheDocument())
     expect(screen.queryByTestId("curriculum-badge-needs_review")).not.toBeInTheDocument()
     expect(screen.queryByTestId("quality-pending-1")).not.toBeInTheDocument()
-    if (mode === "fast") expect(screen.getByRole("button", { name: /preview lembar/i })).toBeEnabled()
+    if (mode === "fast") expect(screen.getByRole("button", { name: /finalisasi & preview/i })).toBeEnabled()
   })
 })

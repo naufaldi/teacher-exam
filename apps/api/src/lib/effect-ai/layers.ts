@@ -4,7 +4,7 @@ import * as AiError from "@effect/ai/AiError"
 import * as LanguageModel from "@effect/ai/LanguageModel"
 import * as FetchHttpClient from "@effect/platform/FetchHttpClient"
 import type { HttpClient } from "@effect/platform/HttpClient"
-import { Effect, JSONSchema, Layer, Redacted, type Schema, Stream } from "effect"
+import { Effect, JSONSchema, Layer, Option, Redacted, type Schema, Stream } from "effect"
 import { createMinimaxFetch, isMinimaxDnsFallbackEnabled } from "../minimax-fetch"
 import {
   DEFAULT_DISCUSSION_MAX_TOKENS,
@@ -20,7 +20,7 @@ import {
   DEFAULT_VALIDATION_MAX_TOKENS
 } from "./constants"
 import { completeOpenAiParts, isOpenAiPlatform, streamOpenAiParts } from "./openai-responses"
-import type { OpenAiCompletionRequest, OpenAiFilePart, OpenAiFinishPart, OpenAiStreamPart } from "./openai-responses"
+import type { OpenAiCompletionRequest, OpenAiFilePart } from "./openai-responses"
 import { getPromptSystemContent, getPromptUserFileParts, getPromptUserText } from "./prompt"
 import { wireSchemaFor } from "./schemas/generated-questions-wire"
 import { readPositiveInt } from "./settings"
@@ -219,18 +219,21 @@ function buildOpenAiModelLayer(
         }),
       streamText: (options) =>
         Stream.map(
-          Stream.unwrap(Effect.map(
-            Effect.tryPromise({
-              try: async (signal) => {
-                const parts: Array<OpenAiStreamPart | OpenAiFinishPart> = []
-                const request = toOpenAiRequest(config, model, maxTokens, options, reasoningEffort, signal)
-                for await (const part of streamOpenAiParts(request)) parts.push(part)
-                return parts
-              },
+          Stream.suspend(() => {
+            const controller = new AbortController()
+            const parts = streamOpenAiParts(
+              toOpenAiRequest(config, model, maxTokens, options, reasoningEffort, controller.signal)
+            )
+            const next = Effect.tryPromise({
+              try: () => parts.next(),
               catch: (cause) => unknownOpenAiError("streamText", cause)
-            }),
-            (parts) => Stream.fromIterable(parts)
-          )),
+            })
+            return Stream.unfoldEffect(
+              undefined,
+              () =>
+                Effect.map(next, (part) => part.done ? Option.none() : Option.some([part.value, undefined] as const))
+            ).pipe(Stream.ensuring(Effect.sync(() => controller.abort())))
+          }),
           (part) => {
             if (part.type === "finish") {
               return {
