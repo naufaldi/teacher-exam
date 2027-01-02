@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises"
 import { getSharedDatabaseLayer, startDatabase } from "../src/api/services/bootstrap-db.js"
 import { CURRICULUM_MANIFEST } from "../src/curriculum/manifest.js"
 import { curriculumMdPath } from "../src/lib/curriculum.js"
-import { indexCorpusSubjectGrade, listReadyCorpusTargets } from "./lib/index-corpus-chunks.js"
+import { indexCorpusSubjectGrade, listReadyCorpusTargets } from "../src/lib/retrieval/index-corpus.js"
 
 /**
  * Pre-index curriculum/md Bab chunks into document_chunks (idempotent).

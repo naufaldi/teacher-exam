@@ -107,11 +107,6 @@ export interface DownloadCandidate {
   message: string
 }
 
-interface CrawlResult {
-  kept: ReadonlyArray<DownloadCandidate>
-  rejected: ReadonlyArray<ClassifiedCatalogueItem>
-}
-
 interface DownloadOptions {
   dryRun?: boolean
   force?: boolean
@@ -233,10 +228,6 @@ export function classifyCatalogueItem(item: SibiCatalogueItem): ClassifiedCatalo
   return { item, reason: "keep", grade, subjectKey, filename }
 }
 
-export function shouldKeepCatalogueItem(item: SibiCatalogueItem): boolean {
-  return classifyCatalogueItem(item).reason === "keep"
-}
-
 async function fetchJson(fetchImpl: typeof fetch, url: string, init?: RequestInit): Promise<unknown> {
   const response = await fetchImpl(url, {
     ...init,
@@ -284,21 +275,17 @@ function totalSizeFromResponse(value: unknown): number | null {
   return null
 }
 
-async function collectFromSibi(fetchImpl: typeof fetch): Promise<CrawlResult> {
+async function collectFromSibi(fetchImpl: typeof fetch): Promise<ReadonlyArray<DownloadCandidate>> {
   const queue: Array<string> = [...DEFAULT_SEED_SLUGS]
   const seenSlugs = new Set<string>()
   const seenAttachments = new Set<string>()
   const kept = new Map<string, DownloadCandidate>()
-  const rejected: Array<ClassifiedCatalogueItem> = []
 
   const addItems = (items: ReadonlyArray<SibiCatalogueItem>) => {
     for (const item of items) {
       if (item.slug !== null && item.slug !== undefined && !seenSlugs.has(item.slug)) queue.push(item.slug)
       const classified = classifyCatalogueItem(item)
-      if (classified.reason !== "keep") {
-        rejected.push(classified)
-        continue
-      }
+      if (classified.reason !== "keep") continue
       if (
         classified.filename === null ||
         classified.grade === null ||
@@ -372,12 +359,9 @@ async function collectFromSibi(fetchImpl: typeof fetch): Promise<CrawlResult> {
     if (recommendations.status === "fulfilled") addItems(resultItems(recommendations.value))
   }
 
-  return {
-    kept: [...kept.values()].sort((a, b) =>
-      a.grade - b.grade || a.subjectKey.localeCompare(b.subjectKey) || a.title.localeCompare(b.title)
-    ),
-    rejected
-  }
+  return [...kept.values()].sort((a, b) =>
+    a.grade - b.grade || a.subjectKey.localeCompare(b.subjectKey) || a.title.localeCompare(b.title)
+  )
 }
 
 async function downloadCandidate(
@@ -410,10 +394,6 @@ async function downloadCandidate(
   if (!response.ok) {
     return { ...candidate, status: "failed", message: `download failed ${response.status}` }
   }
-  const contentType = response.headers.get("content-type") ?? ""
-  if (!contentType.includes("pdf") && !candidate.filename.toLowerCase().endsWith(".pdf")) {
-    return { ...candidate, status: "failed", message: `unexpected content-type ${contentType}` }
-  }
   if (bytes.length < 4 || bytes[0] !== 0x25 || bytes[1] !== 0x50 || bytes[2] !== 0x44 || bytes[3] !== 0x46) {
     return { ...candidate, status: "failed", message: "downloaded file is not a PDF" }
   }
@@ -431,9 +411,8 @@ export async function collectAndDownloadSibiBooks(
     pdfDir: options.pdfDir ?? DEFAULT_CURRICULUM_PDF_DIR
   }
   await mkdir(resolved.pdfDir, { recursive: true })
-  const crawl = await collectFromSibi(resolved.fetchImpl)
   const rows: Array<DownloadCandidate> = []
-  for (const candidate of crawl.kept) {
+  for (const candidate of await collectFromSibi(resolved.fetchImpl)) {
     rows.push(await downloadCandidate(candidate, resolved))
   }
   return rows

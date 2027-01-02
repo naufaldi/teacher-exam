@@ -7,7 +7,7 @@ than the model's general knowledge.
 ```
 curriculum/
 ├── manifest.ts   ← subject×grade readiness (single source of truth)
-├── readiness.ts  ← isGeneratable / listExtractableBooks helpers
+├── catalog.ts    ← Generate catalog and readiness check
 ├── pdf/          ← inputs (gitignored — too large; re-download from SIBI)
 └── md/           ← committed extracted markdown (consumed at runtime)
 ```
@@ -15,11 +15,10 @@ curriculum/
 ## Source manifest
 
 Every subject×grade combination is declared in `manifest.ts` with a
-`status` gate. Helpers in `readiness.ts` answer:
+`status` gate. Two checks read it:
 
-- **`getManifestEntry(subjectKey, grade)`** — lookup one row
-- **`isGeneratable(status)`** — `ready` → allowed for generation
-- **`listExtractableBooks()`** — `sibi_pdf` + `ready` only (drives `curriculum:extract`)
+- **`isReadySibiPdfForGenerate(subject, grade)`** in `catalog.ts` — `sibi_pdf` + `ready` with bundled corpus → allowed for generation
+- **`listExtractionTargets(manifest)`** in `scripts/lib/curriculum-extract-targets.ts` — `sibi_pdf` + `ready` with a source filename (drives `curriculum:extract`)
 
 Shared schemas live in `@teacher-exam/shared` (`CurriculumSourceManifestItem`,
 `phaseForGrade`, `CURRICULUM_VERSION`).
@@ -35,12 +34,12 @@ Shared schemas live in `@teacher-exam/shared` (`CurriculumSourceManifestItem`,
 
 ### Add a subject-grade
 
-1. Add a row to `manifest.ts` with `status: "missing"`.
+1. Add the source filename to `CURRENT_SOURCE_FILENAMES` in `manifest.ts` and list the book in `MISSING_BOOKS`.
 2. Download the SIBI PDF → `pdf/{sourceFilename}` (exact filename from manifest).
 3. Run extraction: `pnpm --filter @teacher-exam/api curriculum:extract -- --book {slug}`  
    (`slug` = `{subject-slug}-kelas-{grade}`, e.g. `ipas-kelas-5`).
-4. Ensure `__test__/curriculum-output.test.ts` passes (add `expectedMinBab` if new).
-5. Flip manifest `status` to `ready`.
+4. Ensure `__test__/curriculum-output.test.ts` passes (set its `MIN_BAB` count if new).
+5. Remove the book from `MISSING_BOOKS` to make it `ready`.
 
 See [RFC §10 — Curriculum Source Strategy](../../../docs/superpowers/specs/2026-06-11-ujian-sd-all-mapel-kelas-1-6-rfc.md) for the full manifest field spec.
 
@@ -111,6 +110,3 @@ Every generated `md/{slug}-kelas-{n}.md` follows a fixed schema enforced by
 **Kosakata kunci:** ...
 **Kompetensi yang diuji:** ...
 ```
-
-Matematika stub files use `## Lingkup Materi Non-Diagram` with `###` sections
-instead of `## Bab N:` — validated separately in `curriculum.test.ts`.

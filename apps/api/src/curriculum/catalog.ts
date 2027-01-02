@@ -1,8 +1,14 @@
-import { type ExamSubject, type Grade, SUBJECT_LABEL, type SubjectCatalogItem } from "@teacher-exam/shared"
+import {
+  type CurriculumSourceManifestItem,
+  type ExamSubject,
+  type Grade,
+  phaseForGrade,
+  SUBJECT_LABEL,
+  type SubjectCatalogItem
+} from "@teacher-exam/shared"
 import { curriculumMdFilename } from "../lib/curriculum.js"
 import { CURRICULUM_CORPUS } from "./corpus.js"
 import { CURRICULUM_MANIFEST } from "./manifest.js"
-import { getManifestEntry, phaseForGrade } from "./readiness.js"
 
 const GENERATE_SUBJECTS: ReadonlyArray<{
   key: ExamSubject
@@ -38,6 +44,10 @@ export function listGenerateCurriculumCatalog(): ReadonlyArray<SubjectCatalogIte
       availability: availabilityForGenerate(key, grade)
     }))
   }))
+}
+
+function getManifestEntry(subjectKey: string, grade: number): CurriculumSourceManifestItem | undefined {
+  return CURRICULUM_MANIFEST.find((entry) => entry.subjectKey === subjectKey && entry.grade === grade)
 }
 
 function hasBundledCorpus(subject: ExamSubject, grade: number): boolean {
