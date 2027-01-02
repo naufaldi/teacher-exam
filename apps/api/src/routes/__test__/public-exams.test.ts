@@ -1,61 +1,50 @@
-import { beforeEach, describe, expect, it, type Mock, vi } from "vitest"
+import { expect, it } from "vitest"
+import type { TestApp } from "../../__test__/sqlite-test-app"
+import { examApp, expectError, limit, shared } from "./exam-fixtures"
 
-import { db } from "@teacher-exam/db"
-import { makeChain, makeExamRow, makeQuestionRow } from "./helpers"
-import { buildHttpApiTestApp } from "./http-api-setup"
+const missing = { _tag: "ApiPublicExamNotFound", error: "Public exam not found", code: "NOT_FOUND" }
+const read = (app: TestApp, slug = "slug") => app.get(`/public/exams/${slug}`, { as: null })
 
-vi.mock("drizzle-orm", () => ({
-  eq: vi.fn((col, val) => ({ op: "eq", col, val })),
-  and: vi.fn((...args) => ({ op: "and", args })),
-  sql: vi.fn((strings: TemplateStringsArray, ...values: Array<unknown>) => ({ op: "sql", strings, values }))
-}))
-
-function buildTestApp() {
-  return buildHttpApiTestApp({ authenticated: false })
-}
-
-describe("GET /api/public/exams/:slug", () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
+it("serves accepted questions without the owner or source settings", async () => {
+  const app = examApp()
+  const pdf = app.seed.pdfUpload()
+  const { id } = app.seed.exam({
+    ...shared,
+    bankedAt: new Date(1),
+    sourceMode: "combine",
+    pdfUploadId: pdf.id,
+    freeTopic: "Rahasia",
+    discussionMd: "Bahas",
+    discussionStale: true
   })
+  app.seed.question({ examId: id, number: 2, status: "pending" })
+  app.seed.question({ examId: id })
+  const { body, status } = await read(app)
+  expect(status).toBe(200)
+  expect(body).toMatchObject({ id, publishedAt: "2026-05-08T09:00:00.000Z", discussionMd: "Bahas" })
+  expect(body.questions).toMatchObject([{ number: 1, status: "accepted" }])
+  for (const key of ["userId", "bankedAt", "discussionStale", "pdfUploadId", "freeTopic", "sourceMode"]) {
+    expect(body).not.toHaveProperty(key)
+  }
+})
 
-  it("returns 404 when there is no matching public exam", async () => {
-    ;(db.select as Mock).mockReturnValue(makeChain([]))
+it("hides unpublished exams and exams with an active session", async () => {
+  const app = examApp()
+  app.seed.exam({ ...shared, publicShareSlug: "private", isPublic: false })
+  app.seed.exam({ ...shared, publicShareSlug: "unpublished", publishedAt: null })
+  for (const slug of ["none", "private", "unpublished"]) await expectError(read(app, slug), 404, missing)
 
-    const app = buildTestApp()
-    const res = await app.request("/api/public/exams/missing-slug")
+  const { id: examId } = app.seed.exam(shared)
+  app.seed.session({ examId, status: "closed" })
+  app.seed.session({ examId, closesAt: new Date(Date.now() - 1000) })
+  expect((await read(app)).status).toBe(200)
+  app.seed.session({ examId, status: "scheduled" })
+  await expectError(read(app), 404, missing)
+})
 
-    expect(res.status).toBe(404)
-  })
-
-  it("returns a public exam payload without owner userId", async () => {
-    const examRow = makeExamRow({
-      isPublic: true,
-      publicShareSlug: "share-abc123",
-      publishedAt: new Date("2026-05-08T09:00:00.000Z"),
-      status: "final"
-    })
-
-    let callCount = 0
-    ;(db.select as Mock).mockImplementation(() => {
-      callCount++
-      if (callCount === 1) return makeChain([examRow])
-      return makeChain([
-        makeQuestionRow({ examId: "exam-1", status: "accepted", number: 1 }),
-        makeQuestionRow({ examId: "exam-1", status: "pending", number: 2, id: "q-pending" })
-      ])
-    })
-
-    const app = buildTestApp()
-    const res = await app.request("/api/public/exams/share-abc123")
-
-    expect(res.status).toBe(200)
-    const body = (await res.json()) as Record<string, unknown>
-    expect(body["id"]).toBe("exam-1")
-    expect(body["publishedAt"]).toBe("2026-05-08T09:00:00.000Z")
-    expect(body).not.toHaveProperty("userId")
-    const questions = body["questions"] as Array<Record<string, unknown>>
-    expect(questions).toHaveLength(1)
-    expect(questions[0]?.["status"]).toBe("accepted")
-  })
+it.each(["/public/exams/slug", "/public/exams/slug/export?format=docx"])("rate limits %s per IP", async (path) => {
+  const app = examApp({ publicBankRateLimit: limit(1) })
+  app.seed.question({ examId: app.seed.exam(shared).id })
+  expect((await app.get(path, { as: null })).status).toBe(200)
+  expect(await app.get(path, { as: null })).toMatchObject({ status: 429, body: { code: "RATE_LIMITED" } })
 })
