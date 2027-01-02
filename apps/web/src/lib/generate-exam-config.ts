@@ -1,7 +1,5 @@
 import type { ExamType, Grade, SourceMode } from "@teacher-exam/shared"
 
-// ── Display label maps ────────────────────────────────────────────────────────
-
 export const KESULITAN_LABELS: Record<string, string> = {
   mudah: "Mudah",
   sedang: "Sedang",
@@ -22,8 +20,6 @@ export const SOURCE_MODE_LABELS: Record<SourceMode, string> = {
 
 export const PDF_REQUIRED_MESSAGE = "Pilih atau upload PDF materi guru."
 export const FREE_TOPIC_REQUIRED_MESSAGE = "Topik bebas wajib diisi (minimal 10 karakter)."
-
-// ── Jenis Lembar (PRD §8.6) ──────────────────────────────────────────────────
 
 export interface ExamTypeOption {
   value: ExamType
@@ -53,6 +49,5 @@ export {
   rescaleComposition
 } from "@teacher-exam/shared"
 
-// Budget for the elapsed-time animation. Real Claude calls run 25–60s;
-// 45s keeps the bar crawling through ~P75 without freezing early.
+/** Budget for the elapsed-time animation; keeps the bar crawling through typical 25–60s calls. */
 export const GENERATE_DURATION_MS = 45000

@@ -4,7 +4,7 @@ import { Check, Loader2, Sparkles } from "lucide-react"
 import { useEffect, useState } from "react"
 import { type PdfPageGap, PdfPageGapNotice } from "./pdf-page-gap.js"
 
-// Elapsed seconds counter — shown only when the bar has frozen at 99%
+/** Elapsed seconds counter, shown only when the bar has frozen at 99%. */
 function useElapsedSeconds(active: boolean) {
   const [seconds, setSeconds] = useState(0)
   useEffect(() => {
@@ -20,12 +20,7 @@ function useElapsedSeconds(active: boolean) {
 
 const TITLE = "Membuat lembar ujian Anda"
 
-const STEPS = [
-  { id: 0, threshold: 0 },
-  { id: 1, label: "Menyusun soal pilihan ganda", threshold: 20 },
-  { id: 2, label: "Membuat kunci jawaban", threshold: 60 },
-  { id: 3, label: "Validasi akhir", threshold: 90 }
-] as const
+const THRESHOLDS = [0, 20, 60, 90]
 
 const BASE_TIPS = [
   "Setiap lembar berisi soal pilihan ganda — siap dicetak ke A4.",
@@ -57,15 +52,12 @@ export function GenerateProgressDialog({
 }: GenerateProgressDialogProps) {
   const [tipIndex, setTipIndex] = useState(0)
   const isPdfGuru = sourceMode === "pdf_guru"
-  const tips = isPdfGuru
-    ? [
-      "AI menyusun soal berdasarkan teks PDF yang Anda unggah.",
-      ...BASE_TIPS
-    ] as const
-    : [
-      `AI menyertakan Capaian Pembelajaran ${phaseLabel} secara otomatis.`,
-      ...BASE_TIPS
-    ] as const
+  const tips = [
+    isPdfGuru
+      ? "AI menyusun soal berdasarkan teks PDF yang Anda unggah."
+      : `AI menyertakan Capaian Pembelajaran ${phaseLabel} secara otomatis.`,
+    ...BASE_TIPS
+  ]
   const isOvertime = progress >= 99 && progress < 100
   const isComplete = progress >= 100
   const overtimeSeconds = useElapsedSeconds(open && isOvertime)
@@ -75,23 +67,19 @@ export function GenerateProgressDialog({
       setTipIndex(0)
       return
     }
-    const id = setInterval(() => {
-      setTipIndex((i) => (i + 1) % tips.length)
-    }, 2500)
+    const id = setInterval(() => setTipIndex((i) => (i + 1) % tips.length), 2500)
     return () => clearInterval(id)
   }, [open, tips.length])
 
-  // Counter starts ramping when step 2 begins and caps at the requested total.
-  const estimatedCount = Math.max(
-    0,
-    Math.min(totalSoal, Math.floor(((progress - 20) / 70) * totalSoal))
-  )
-  const soalCount = questionsCount !== null ? questionsCount : estimatedCount
-
-  const activeStepIndex = STEPS.reduce(
-    (acc, step) => (progress >= step.threshold ? step.id : acc),
-    0
-  )
+  const estimatedCount = Math.max(0, Math.min(totalSoal, Math.floor(((progress - 20) / 70) * totalSoal)))
+  const soalCount = questionsCount ?? estimatedCount
+  const activeStepIndex = THRESHOLDS.filter((threshold) => progress >= threshold).length - 1
+  const steps = [
+    isPdfGuru ? "Menganalisis materi PDF" : `Menganalisis materi & CP ${phaseLabel}`,
+    "Menyusun soal pilihan ganda",
+    "Membuat kunci jawaban",
+    "Validasi akhir"
+  ]
 
   return (
     <Dialog open={open}>
@@ -102,7 +90,6 @@ export function GenerateProgressDialog({
         onInteractOutside={(e) => e.preventDefault()}
       >
         <div className="p-7 space-y-6">
-          {/* Icon + title */}
           <div className="flex flex-col items-center text-center space-y-3">
             <div className="relative">
               <div className="absolute inset-0 rounded-full bg-primary-200/50 blur-xl animate-pulse" />
@@ -122,7 +109,6 @@ export function GenerateProgressDialog({
 
           {pdfPageGap !== undefined ? <PdfPageGapNotice gap={pdfPageGap} /> : null}
 
-          {/* Progress bar + counter */}
           <div className="space-y-2">
             <Progress
               aria-label={TITLE}
@@ -159,21 +145,12 @@ export function GenerateProgressDialog({
             </div>
           </div>
 
-          {/* Step checklist */}
           <ol className="space-y-2.5">
-            {STEPS.map((step) => {
-              const isDone = progress > 100 || activeStepIndex > step.id || progress >= 100
-              const isActive = !isDone && activeStepIndex === step.id
-              const label = step.id === 0
-                ? (isPdfGuru
-                  ? "Menganalisis materi PDF"
-                  : `Menganalisis materi & CP ${phaseLabel}`)
-                : step.label
+            {steps.map((label, index) => {
+              const isDone = activeStepIndex > index || isComplete
+              const isActive = !isDone && activeStepIndex === index
               return (
-                <li
-                  key={step.id}
-                  className="flex items-center gap-3 text-body-sm"
-                >
+                <li key={label} className="flex items-center gap-3 text-body-sm">
                   <span
                     className={[
                       "flex items-center justify-center w-5 h-5 rounded-full shrink-0",
@@ -205,7 +182,6 @@ export function GenerateProgressDialog({
             })}
           </ol>
 
-          {/* Tip rotator */}
           <div className="rounded-sm bg-bg-muted border border-border-default px-3 py-2.5">
             <p className="text-caption text-text-secondary">
               <span className="font-semibold text-text-primary">Tip ·</span>

@@ -1,12 +1,16 @@
-import type { CurriculumAvailability, CurriculumCatalogResponse, ExamSubject, Grade } from "@teacher-exam/shared"
+import type {
+  CurriculumAvailability,
+  CurriculumBabTopicsResponse,
+  CurriculumCatalogResponse,
+  Grade
+} from "@teacher-exam/shared"
+import { FALLBACK_GENERATE_GRADES } from "./generate-exam-config.js"
 import { SUBJECT_OPTIONS, type SubjectMeta } from "./subjects.js"
 
 export type SubjectGradeOption = SubjectMeta & {
   availability: CurriculumAvailability
   optional: boolean
 }
-
-const SUBJECT_ORDER = new Map(SUBJECT_OPTIONS.map((subject, index) => [subject.value, index]))
 
 const AVAILABILITY_SUFFIX: Record<Exclude<CurriculumAvailability, "ready">, string> = {
   stubbed: "Sedang dipersiapkan",
@@ -15,11 +19,14 @@ const AVAILABILITY_SUFFIX: Record<Exclude<CurriculumAvailability, "ready">, stri
 }
 
 export function formatSubjectGradeOptionLabel(option: SubjectGradeOption): string {
-  const optionalSuffix = option.optional ? " (Opsional)" : ""
-  if (option.availability === "ready") {
-    return `${option.label}${optionalSuffix}`
-  }
-  return `${option.label} — ${AVAILABILITY_SUFFIX[option.availability]}${optionalSuffix}`
+  const status = option.availability === "ready" ? "" : ` — ${AVAILABILITY_SUFFIX[option.availability]}`
+  return `${option.label}${status}${option.optional ? " (Opsional)" : ""}`
+}
+
+/** Grades offered by the catalog, or every grade while it is unavailable or empty. */
+export function catalogGrades(catalog: CurriculumCatalogResponse): ReadonlyArray<Grade> {
+  const grades = Array.from(new Set(catalog.flatMap((item) => item.grades.map((entry) => entry.grade))))
+  return grades.length > 0 ? grades.sort((a, b) => a - b) : FALLBACK_GENERATE_GRADES
 }
 
 export function subjectOptionsForGrade(
@@ -27,28 +34,12 @@ export function subjectOptionsForGrade(
   grade: Grade | undefined
 ): ReadonlyArray<SubjectGradeOption> {
   if (grade === undefined) return []
-
-  const subjectMetaByValue = new Map(SUBJECT_OPTIONS.map((subject) => [subject.value, subject]))
-
-  const options = catalog.flatMap((item) => {
-    const gradeStatus = item.grades.find((entry) => entry.grade === grade)
-    if (gradeStatus === undefined) return []
-
-    const meta = subjectMetaByValue.get(item.key as ExamSubject)
-    if (meta === undefined) return []
-
-    return [{
-      ...meta,
-      availability: gradeStatus.availability,
-      optional: item.optional
-    }]
-  })
-
-  return [...options].sort((left, right) => {
-    const leftOrder = SUBJECT_ORDER.get(left.value) ?? Number.MAX_SAFE_INTEGER
-    const rightOrder = SUBJECT_ORDER.get(right.value) ?? Number.MAX_SAFE_INTEGER
-    return leftOrder - rightOrder
-  })
+  return SUBJECT_OPTIONS.flatMap((meta) =>
+    catalog.flatMap((item) => {
+      const entry = item.key === meta.value ? item.grades.find((g) => g.grade === grade) : undefined
+      return entry === undefined ? [] : [{ ...meta, availability: entry.availability, optional: item.optional }]
+    })
+  )
 }
 
 export function readySubjectsForGrade(
@@ -56,4 +47,8 @@ export function readySubjectsForGrade(
   grade: Grade | undefined
 ): ReadonlyArray<SubjectMeta> {
   return subjectOptionsForGrade(catalog, grade).filter((subject) => subject.availability === "ready")
+}
+
+export function babTopicLabelsFromResponse(topics: CurriculumBabTopicsResponse): Array<string> {
+  return topics.map((topic) => topic.label)
 }
