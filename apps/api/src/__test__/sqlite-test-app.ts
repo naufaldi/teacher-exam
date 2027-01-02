@@ -52,7 +52,14 @@ function openDatabase(driver: "node" | "d1") {
     store.close()
     rmSync(dir, { recursive: true, force: true })
   }
-  return { store, layer, close, prepared: [] as Array<string>, rowsReturned: [] as Array<number> }
+  return {
+    store,
+    layer,
+    close,
+    prepared: [] as Array<string>,
+    rowsReturned: [] as Array<number>,
+    roundTrips: [] as Array<string>
+  }
 }
 
 export type TestAppOptions = Omit<NonNullable<Parameters<typeof buildTestHandler>[0]>, "userId" | "dbLayer"> & {
@@ -67,7 +74,7 @@ export type CallOptions = { as?: string | null; headers?: Record<string, string>
  * The app is torn down when the current test ends. `driver: "d1"` records queries in `prepared`.
  */
 export function createTestApp({ driver = "node", ...options }: TestAppOptions = {}) {
-  const { close, layer, prepared, rowsReturned, store } = openDatabase(driver)
+  const { close, layer, prepared, roundTrips, rowsReturned, store } = openDatabase(driver)
   const dbLayer = layer as Layer.Layer<DbClient | SqlClient>
   const db = drizzle(store, { schema })
   let seq = 0
@@ -150,6 +157,25 @@ export function createTestApp({ driver = "node", ...options }: TestAppOptions = 
         status: "accepted",
         ...values
       }),
+    questions: (examId: string, count: number, values: Seed<typeof schema.questions> = {}) =>
+      Array.from(
+        { length: count },
+        (_, i) => seed.question({ examId, number: i + 1, text: `Soal ${i + 1}?`, ...values })
+      ),
+    template: (values: Seed<typeof schema.examTemplates> = {}) =>
+      insert(schema.examTemplates, { id: next("tpl"), userId: "teacher", name: "Template", config: {}, ...values }),
+    pdfUpload: (values: Seed<typeof schema.pdfUploads> = {}) =>
+      insert(schema.pdfUploads, {
+        id: next("pdf"),
+        userId: "teacher",
+        fileName: "materi.pdf",
+        fileSize: 10,
+        storageKey: next("key"),
+        status: "ready",
+        ...values
+      }),
+    job: (values: Seed<typeof schema.generationJobs, "examId">) =>
+      insert(schema.generationJobs, { id: next("job"), questionsTarget: 10, ...values }),
     class: (values: Seed<typeof schema.classes> = {}) =>
       insert(schema.classes, { id: next("class"), userId: "teacher", name: "5A", ...values }),
     student: (values: Seed<typeof schema.students, "classId">) =>
@@ -194,7 +220,9 @@ export function createTestApp({ driver = "node", ...options }: TestAppOptions = 
     row: (sql: string, ...params: Array<unknown>): any => store.prepare(sql).get(...params),
     run: <A, E>(effect: Effect.Effect<A, E, DbClient | SqlClient>) =>
       Effect.runPromise(effect.pipe(Effect.provide(dbLayer))),
+    dbLayer,
     prepared,
+    roundTrips,
     rowsReturned
   }
 }

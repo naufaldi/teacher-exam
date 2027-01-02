@@ -1,19 +1,21 @@
 import {
   formatExamDateLabel,
   formatMcqOption,
+  kopLabelFor,
   MCQ_OPTION_LETTERS,
+  pointsPerQuestion,
   type Question,
-  SHEET_CREDIT
+  questionCorrectLabel,
+  SHEET_CREDIT,
+  TOTAL_POINTS
 } from "@teacher-exam/shared"
 import type { ReactNode } from "react"
-import { formatPointsPerQuestion, TOTAL_POINTS } from "../../lib/points.js"
-import { matchQuestion, questionCorrectLabel } from "../../lib/question-render.js"
+import { matchQuestion } from "../../lib/question-render.js"
 import { FigureSvg } from "../figure-svg.js"
 import { MarkdownMath } from "../markdown-math.js"
 import { MathText } from "../math-text.js"
 import { SoalImageView } from "../soal-image-view.js"
 import type { ExamSheetMetadata } from "./exam-sheet-types.js"
-import { kopLabelFor } from "./exam-type-labels.js"
 
 function examDateLabel(value: string): string {
   const trimmed = value.trim()
@@ -322,7 +324,7 @@ function KunciSection({
   examType: string
   topicsLabel: string
 }) {
-  const poinPerSoal = formatPointsPerQuestion(questions.length)
+  const poinPerSoal = pointsPerQuestion(questions.length)
   const totalPoin = questions.length > 0 ? TOTAL_POINTS : 0
 
   return (

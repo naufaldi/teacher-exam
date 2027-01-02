@@ -12,5 +12,4 @@ export {
   TrueFalseTable
 } from "./exam-sheet-sections.js"
 export type { ExamSheetContentProps, ExamSheetMetadata } from "./exam-sheet-types.js"
-export { kopLabelFor } from "./exam-type-labels.js"
 export { ExamSheetPrintStyles } from "./print-scope-styles.js"

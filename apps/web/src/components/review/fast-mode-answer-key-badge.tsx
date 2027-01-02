@@ -1,6 +1,6 @@
-import type { Question } from "@teacher-exam/shared"
+import { type Question, questionCorrectLabel } from "@teacher-exam/shared"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@teacher-exam/ui"
-import { matchQuestion, questionCorrectLabel } from "../../lib/question-render.js"
+import { matchQuestion } from "../../lib/question-render.js"
 
 function answerKeyTooltip(question: Question): string {
   return matchQuestion(question, {

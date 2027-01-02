@@ -9,6 +9,8 @@ import {
 import { ToastProvider } from "@teacher-exam/ui"
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, vi } from "vitest"
+import { clearSessionCache } from "../lib/api/cache"
+import { examDraftStore } from "../lib/exam-draft-store"
 
 export type ApiCall = { route: string; query: URLSearchParams; body: any }
 type Reply = unknown
@@ -52,6 +54,7 @@ globalThis.fetch = (input, init) => handle(input, init)
  */
 export function mockApi(routes: FakeApi) {
   const calls: Array<ApiCall> = []
+  clearSessionCache()
   vi.spyOn(console, "info").mockImplementation(() => undefined)
   handle = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost")
@@ -74,6 +77,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
   window.localStorage.clear()
+  window.sessionStorage.clear()
+  clearSessionCache()
+  examDraftStore.reset()
 })
 
 type RenderOptions = { path?: string; context?: Record<string, unknown> }

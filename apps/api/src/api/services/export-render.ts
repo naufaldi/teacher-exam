@@ -1,38 +1,23 @@
 import {
   type ExportVariant,
   formatMcqOption,
+  kopLabelFor,
   MCQ_OPTION_LETTERS,
+  pointsPerQuestion,
+  QUESTION_TYPE_LABELS,
+  questionCorrectLabel,
   resolveExamSubjectLabel,
   SHEET_CREDIT,
-  soalImageHtml
+  soalImageHtml,
+  TOTAL_POINTS,
+  totalPoints
 } from "@teacher-exam/shared"
 import { renderFigureSvg } from "@teacher-exam/shared"
 import { Match } from "effect"
 import { loadKatexCss } from "./export-katex-css.js"
 import { type MarkdownSpan, parseMarkdown } from "./export-markdown.js"
 import { escapeHtml, renderMathPart, renderMathText } from "./export-math.js"
-import {
-  answerColumns,
-  examDateLabel,
-  examKop,
-  type ExportExam,
-  instructionLines,
-  pointsPerQuestion,
-  TOTAL_POINTS,
-  totalPoints
-} from "./export-sheet.js"
-
-const EXAM_TYPE_KOP_LABELS: Record<string, string> = {
-  latihan: "LATIHAN SOAL",
-  formatif: "ULANGAN HARIAN",
-  sts: "PENILAIAN TENGAH SEMESTER",
-  sas: "PENILAIAN AKHIR SEMESTER",
-  tka: "TKA"
-}
-
-function kopLabelFor(examType: string): string {
-  return EXAM_TYPE_KOP_LABELS[examType] ?? examType.toUpperCase()
-}
+import { answerColumns, examDateLabel, examKop, type ExportExam, instructionLines } from "./export-sheet.js"
 
 function subjectLabel(exam: ExportExam): string {
   return resolveExamSubjectLabel(exam)
@@ -174,22 +159,13 @@ function lembarJawabanSectionHtml(exam: ExportExam): string {
   ].join("")
 }
 
-function correctLabel(q: ExportExam["questions"][number]): string {
-  return Match.value(q).pipe(
-    Match.tag("mcq_single", (mcq) => mcq.correct.toUpperCase()),
-    Match.tag("mcq_multi", (mcq) => mcq.correct.map((l) => l.toUpperCase()).join(", ")),
-    Match.tag("true_false", (tf) => tf.statements.map((s) => (s.answer ? "B" : "S")).join(", ")),
-    Match.exhaustive
-  )
-}
-
 function kunciSectionHtml(exam: ExportExam): string {
   const cells = exam.questions
     .map(
       (q) =>
         `<div class="kunci-cell"><span class="num">${q.number}.</span><span class="ans">${
           escapeHtml(
-            correctLabel(q)
+            questionCorrectLabel(q)
           )
         }</span></div>`
     )
@@ -237,24 +213,6 @@ function pembahasanSectionHtml(exam: ExportExam): string {
   return `<section class="paper page-break"><div class="center"><p class="title">PEMBAHASAN</p></div>${body}</section>`
 }
 
-function htmlTypeLabel(q: ExportExam["questions"][number]): string {
-  return Match.value(q).pipe(
-    Match.tag("mcq_single", () => "Pilihan ganda"),
-    Match.tag("mcq_multi", () => "Pilihan ganda kompleks"),
-    Match.tag("true_false", () => "Benar/Salah"),
-    Match.exhaustive
-  )
-}
-
-function htmlCorrectLabel(q: ExportExam["questions"][number]): string {
-  return Match.value(q).pipe(
-    Match.tag("mcq_single", (mcq) => mcq.correct.toUpperCase()),
-    Match.tag("mcq_multi", (mcq) => mcq.correct.map((letter) => letter.toUpperCase()).join(", ")),
-    Match.tag("true_false", (tf) => tf.statements.map((statement) => (statement.answer ? "B" : "S")).join(", ")),
-    Match.exhaustive
-  )
-}
-
 function sheetTableHtml(
   title: string,
   exam: ExportExam,
@@ -277,7 +235,7 @@ function kisiKisiSectionHtml(exam: ExportExam): string {
   const rows = exam.questions.map((q) => [
     String(q.number),
     q.text,
-    htmlTypeLabel(q),
+    QUESTION_TYPE_LABELS[q._tag],
     q.difficulty ?? "",
     q.topic ?? ""
   ])
@@ -285,7 +243,7 @@ function kisiKisiSectionHtml(exam: ExportExam): string {
 }
 
 function kartuSoalSectionHtml(exam: ExportExam): string {
-  const rows = exam.questions.map((q) => [String(q.number), q.text, htmlCorrectLabel(q)])
+  const rows = exam.questions.map((q) => [String(q.number), q.text, questionCorrectLabel(q)])
   return sheetTableHtml("KARTU SOAL", exam, ["No", "Soal", "Kunci"], rows)
 }
 

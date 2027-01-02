@@ -46,34 +46,12 @@ export const EXAM_TYPE_LABEL_MAP: Record<ExamType, string> = Object.fromEntries(
 export const FOKUS_GURU_MAX = 500
 export const FALLBACK_GENERATE_GRADES: ReadonlyArray<Grade> = [1, 2, 3, 4, 5, 6]
 
-// ── Default total soal per jenis (PRD §8.x) ───────────────────────────────────
-
-export const DEFAULT_TOTAL_SOAL: Record<string, number> = {
-  latihan: 20,
-  formatif: 20,
-  sts: 25,
-  sas: 25,
-  tka: 25
-}
-
-// ── Default composition per jenis (Task 5 profile defaults) ──────────────────
-
-export type Composition = { mcqSingle: number; mcqMulti: number; trueFalse: number }
-
-export const DEFAULT_COMPOSITION_BY_JENIS = {
-  latihan: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 },
-  formatif: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 },
-  sts: { mcqSingle: 18, mcqMulti: 4, trueFalse: 3 },
-  sas: { mcqSingle: 15, mcqMulti: 5, trueFalse: 5 },
-  tka: { mcqSingle: 15, mcqMulti: 5, trueFalse: 5 }
-} as const satisfies Record<ExamType, Composition>
-
-export function rescaleComposition(profileComp: Composition, oldTotal: number, newTotal: number): Composition {
-  const mcqSingle = Math.round(profileComp.mcqSingle / oldTotal * newTotal)
-  const mcqMulti = Math.round(profileComp.mcqMulti / oldTotal * newTotal)
-  const trueFalse = Math.max(0, newTotal - mcqSingle - mcqMulti)
-  return { mcqSingle, mcqMulti, trueFalse }
-}
+export {
+  type Composition,
+  DEFAULT_COMPOSITION as DEFAULT_COMPOSITION_BY_JENIS,
+  DEFAULT_TOTAL_SOAL,
+  rescaleComposition
+} from "@teacher-exam/shared"
 
 // Budget for the elapsed-time animation. Real Claude calls run 25–60s;
 // 45s keeps the bar crawling through ~P75 without freezing early.

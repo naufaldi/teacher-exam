@@ -1,4 +1,15 @@
-import type { CognitiveLevel, ExamDifficulty, ExamType } from "@teacher-exam/shared"
+import {
+  type CognitiveLevel,
+  type Composition,
+  DEFAULT_COMPOSITION,
+  DEFAULT_TOTAL_SOAL,
+  EXAM_TYPE_KOP_LABELS,
+  type ExamDifficulty,
+  type ExamType,
+  rescaleComposition
+} from "@teacher-exam/shared"
+
+export type { Composition }
 
 /**
  * Per-exam-type steering profile injected into the AI prompt so generated
@@ -9,11 +20,12 @@ import type { CognitiveLevel, ExamDifficulty, ExamType } from "@teacher-exam/sha
  * Use `rescaleDifficultyDist()` to scale to any other total.
  */
 
-export interface Composition {
-  mcqSingle: number
-  mcqMulti: number
-  trueFalse: number
-}
+/** Sheet defaults shared with the Generate page. */
+const sheetDefaults = (type: ExamType) => ({
+  defaultTotalSoal: DEFAULT_TOTAL_SOAL[type],
+  kopLabel: EXAM_TYPE_KOP_LABELS[type],
+  composition: DEFAULT_COMPOSITION[type]
+})
 
 export interface ExamTypeProfile {
   /** Baseline distribution across difficulty buckets; sums to defaultTotalSoal. Use rescaleDifficultyDist() to scale to other totals. */
@@ -34,56 +46,46 @@ export interface ExamTypeProfile {
 
 export const EXAM_TYPE_PROFILE: Record<ExamType, ExamTypeProfile> = {
   latihan: {
+    ...sheetDefaults("latihan"),
     difficultyDist: { mudah: 8, sedang: 8, sulit: 4 },
-    defaultTotalSoal: 20,
     cognitiveLevels: ["C1", "C2", "C3"],
     stemHint: "Gunakan konteks kehidupan sehari-hari siswa SD; soal eksploratif dan ramah.",
     promptPreamble:
-      "Lembar ini untuk LATIHAN mandiri. Tone ramah, fokus membangun pemahaman dasar dan aplikasi sederhana.",
-    kopLabel: "LATIHAN SOAL",
-    composition: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 }
+      "Lembar ini untuk LATIHAN mandiri. Tone ramah, fokus membangun pemahaman dasar dan aplikasi sederhana."
   },
   formatif: {
+    ...sheetDefaults("formatif"),
     difficultyDist: { mudah: 6, sedang: 10, sulit: 4 },
-    defaultTotalSoal: 20,
     cognitiveLevels: ["C1", "C2", "C3"],
     stemHint: "Soal berfokus pada satu topik; tonjolkan miskonsepsi umum siswa sebagai distractor.",
     promptPreamble:
-      "Lembar ini untuk ULANGAN HARIAN (Asesmen Formatif). Ukur penguasaan satu topik dengan soal terukur dan distractor edukatif.",
-    kopLabel: "ULANGAN HARIAN",
-    composition: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 }
+      "Lembar ini untuk ULANGAN HARIAN (Asesmen Formatif). Ukur penguasaan satu topik dengan soal terukur dan distractor edukatif."
   },
   sts: {
+    ...sheetDefaults("sts"),
     difficultyDist: { mudah: 8, sedang: 13, sulit: 4 },
-    defaultTotalSoal: 25,
     cognitiveLevels: ["C1", "C2", "C3"],
     stemHint: "Cakup variasi sub-topik dalam bab; sebagian soal berbasis stimulus singkat (1-2 kalimat).",
     promptPreamble:
-      "Lembar ini untuk UTS / Sumatif Tengah Semester. Cakupan lebih luas dari ulangan harian, distribusi kesulitan terukur.",
-    kopLabel: "PENILAIAN TENGAH SEMESTER",
-    composition: { mcqSingle: 18, mcqMulti: 4, trueFalse: 3 }
+      "Lembar ini untuk UTS / Sumatif Tengah Semester. Cakupan lebih luas dari ulangan harian, distribusi kesulitan terukur."
   },
   sas: {
+    ...sheetDefaults("sas"),
     difficultyDist: { mudah: 5, sedang: 13, sulit: 7 },
-    defaultTotalSoal: 25,
     cognitiveLevels: ["C2", "C3", "C4"],
     stemHint:
       "Cakup seluruh topik semester; tambahkan beberapa soal dengan stimulus paragraf pendek (3-4 kalimat) untuk analisis.",
     promptPreamble:
-      "Lembar ini untuk UAS / Sumatif Akhir Semester. Cakupan satu semester penuh; sertakan elemen analisis dan evaluasi.",
-    kopLabel: "PENILAIAN AKHIR SEMESTER",
-    composition: { mcqSingle: 15, mcqMulti: 5, trueFalse: 5 }
+      "Lembar ini untuk UAS / Sumatif Akhir Semester. Cakupan satu semester penuh; sertakan elemen analisis dan evaluasi."
   },
   tka: {
+    ...sheetDefaults("tka"),
     difficultyDist: { mudah: 4, sedang: 11, sulit: 10 },
-    defaultTotalSoal: 25,
     cognitiveLevels: ["C2", "C3", "C4"],
     stemHint:
       "Soal kontekstual / HOTS dengan stimulus berupa paragraf 3-5 kalimat, infografik sederhana, atau dialog. Distractor menggoda.",
     promptPreamble:
-      "Lembar ini untuk TKA (Tes Kemampuan Akademik). Format formal, soal HOTS, banyak konteks dan analisis.",
-    kopLabel: "TKA",
-    composition: { mcqSingle: 15, mcqMulti: 5, trueFalse: 5 }
+      "Lembar ini untuk TKA (Tes Kemampuan Akademik). Format formal, soal HOTS, banyak konteks dan analisis."
   }
 }
 
@@ -187,8 +189,5 @@ export function resolveComposition(
   const base = EXAM_TYPE_PROFILE[examType].composition
   const baseTotal = base.mcqSingle + base.mcqMulti + base.trueFalse
   if (baseTotal === 0) return { mcqSingle: totalSoal, mcqMulti: 0, trueFalse: 0 }
-  const mcqSingle = Math.round((base.mcqSingle / baseTotal) * totalSoal)
-  const mcqMulti = Math.round((base.mcqMulti / baseTotal) * totalSoal)
-  const trueFalse = Math.max(0, totalSoal - mcqSingle - mcqMulti)
-  return { mcqSingle, mcqMulti, trueFalse }
+  return rescaleComposition(base, baseTotal, totalSoal)
 }

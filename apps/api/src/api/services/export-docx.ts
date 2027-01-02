@@ -1,9 +1,15 @@
 import {
   type ExportVariant,
   formatMcqOption,
+  kopLabelFor,
   MCQ_OPTION_LETTERS,
+  pointsPerQuestion,
+  QUESTION_TYPE_LABELS,
+  questionCorrectLabel,
   resolveExamSubjectLabel,
-  SHEET_CREDIT
+  SHEET_CREDIT,
+  TOTAL_POINTS,
+  totalPoints
 } from "@teacher-exam/shared"
 import {
   AlignmentType,
@@ -25,16 +31,7 @@ import { Match } from "effect"
 import { type DocxImage, loadDocxImages, type Rasterize } from "./export-docx-images.js"
 import { type MarkdownSpan, parseMarkdown } from "./export-markdown.js"
 import { renderMathPartPlain, renderMathPlain } from "./export-math.js"
-import {
-  answerColumns,
-  examDateLabel,
-  examKop,
-  type ExportExam,
-  instructionLines,
-  pointsPerQuestion,
-  TOTAL_POINTS,
-  totalPoints
-} from "./export-sheet.js"
+import { answerColumns, examDateLabel, examKop, type ExportExam, instructionLines } from "./export-sheet.js"
 
 type DocxImages = ReadonlyArray<ReadonlyArray<DocxImage | null>>
 
@@ -49,18 +46,6 @@ const NO_BORDERS = {
   insideVertical: NO_BORDER
 }
 const BOX_BORDER = { style: BorderStyle.SINGLE, size: 6, color: "000000", space: 6 }
-
-const EXAM_TYPE_KOP_LABELS: Record<string, string> = {
-  latihan: "LATIHAN SOAL",
-  formatif: "ULANGAN HARIAN",
-  sts: "PENILAIAN TENGAH SEMESTER",
-  sas: "PENILAIAN AKHIR SEMESTER",
-  tka: "TKA"
-}
-
-function kopLabelFor(examType: string): string {
-  return EXAM_TYPE_KOP_LABELS[examType] ?? examType.toUpperCase()
-}
 
 function subjectLabel(exam: ExportExam): string {
   return resolveExamSubjectLabel(exam)
@@ -317,15 +302,6 @@ function lembarJawabanChildren(exam: ExportExam, pageBreakBefore: boolean): Arra
   ]
 }
 
-function correctLabel(q: ExportExam["questions"][number]): string {
-  return Match.value(q).pipe(
-    Match.tag("mcq_single", (mcq) => mcq.correct.toUpperCase()),
-    Match.tag("mcq_multi", (mcq) => mcq.correct.map((l) => l.toUpperCase()).join(", ")),
-    Match.tag("true_false", (tf) => tf.statements.map((s) => (s.answer ? "B" : "S")).join(", ")),
-    Match.exhaustive
-  )
-}
-
 function kunciChildren(exam: ExportExam): Array<Paragraph | Table> {
   const cells = exam.questions.map(
     (q) =>
@@ -335,7 +311,7 @@ function kunciChildren(exam: ExportExam): Array<Paragraph | Table> {
             children: [new Paragraph({ children: [new TextRun({ text: `${q.number}.`, bold: true })] })]
           }),
           new TableCell({
-            children: [new Paragraph({ children: [new TextRun({ text: correctLabel(q), bold: true })] })]
+            children: [new Paragraph({ children: [new TextRun({ text: questionCorrectLabel(q), bold: true })] })]
           })
         ]
       })
@@ -381,15 +357,6 @@ function headerRow(labels: ReadonlyArray<string>): TableRow {
   })
 }
 
-function questionTypeLabel(q: ExportExam["questions"][number]): string {
-  return Match.value(q).pipe(
-    Match.tag("mcq_single", () => "Pilihan ganda"),
-    Match.tag("mcq_multi", () => "Pilihan ganda kompleks"),
-    Match.tag("true_false", () => "Benar/Salah"),
-    Match.exhaustive
-  )
-}
-
 function readOptionalText(q: object, key: string): string | undefined {
   if (!Object.hasOwn(q, key)) return undefined
   const value = (q as Record<string, unknown>)[key]
@@ -432,7 +399,7 @@ function kisiKisiChildren(exam: ExportExam): Array<Paragraph | Table> {
           children: [
             textCell(String(q.number)),
             textCell(renderMathPlain(q.text)),
-            textCell(questionTypeLabel(q)),
+            textCell(QUESTION_TYPE_LABELS[q._tag]),
             textCell(q.difficulty ?? ""),
             textCell(q.topic ?? ""),
             ...extra.map((column) => textCell(readOptionalText(q, column.key) ?? ""))
@@ -452,7 +419,7 @@ function kartuSoalChildren(exam: ExportExam): Array<Paragraph | Table> {
           children: [
             textCell(String(q.number)),
             textCell(renderMathPlain(q.text)),
-            textCell(correctLabel(q), true)
+            textCell(questionCorrectLabel(q), true)
           ]
         })
     )

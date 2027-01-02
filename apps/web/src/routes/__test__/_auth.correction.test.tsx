@@ -34,8 +34,9 @@ async function open(questions: Array<Question>, invalidQuestions: Array<InvalidQ
   return view
 }
 
-const answer = (letter: string, n: number) => button(`Jawaban ${letter} untuk soal ${n}`)
-const statement = (s: number, value: string, n: number) => button(`Pernyataan ${s} ${value} untuk soal ${n}`)
+const answer = (letter: string, n: number) => screen.getByLabelText(`Jawaban ${letter} untuk soal ${n}`)
+const statement = (s: number, value: string, n: number) =>
+  screen.getByLabelText(`Pernyataan ${s} ${value} untuk soal ${n}`)
 const row = (el: HTMLElement) => within(el.closest("tr")!)
 const press = (...els: Array<HTMLElement>) => els.forEach((el) => fireEvent.click(el))
 const keys = (...list: Array<string>) => list.forEach((key) => fireEvent.keyDown(document, { key }))

@@ -9,19 +9,6 @@ import {
 
 export type ExportExam = ExamWithQuestions | PublicExamWithQuestions
 
-export const TOTAL_POINTS = 100
-
-/** Points per correct answer, formatted like the Preview answer key. */
-export function pointsPerQuestion(count: number): string {
-  if (count <= 0) return "0"
-  return TOTAL_POINTS % count === 0 ? String(TOTAL_POINTS / count) : `${TOTAL_POINTS}/${count}`
-}
-
-/** Total points printed under the answer key. */
-export function totalPoints(count: number): number {
-  return count > 0 ? TOTAL_POINTS : 0
-}
-
 /** Exam date for the sheet header, or a blank line to fill in. */
 export function examDateLabel(exam: ExportExam): string {
   const stored = exam.examDate?.trim() ?? ""
