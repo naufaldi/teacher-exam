@@ -15,7 +15,7 @@ const externalTokenizer = {
 
 export default defineConfig({
   test: {
-    include: ["src/**/__test__/**/*.test.ts", "scripts/__test__/**/*.test.ts"],
+    include: ["src/**/__test__/**/*.test.ts", "scripts/__test__/**/*.test.ts", "evals/__test__/**/*.test.ts"],
     environment: "node",
     setupFiles: ["./vitest.setup.ts"],
     maxWorkers: parallelism <= 2 || process.env["CI"] !== undefined ? parallelism : parallelism - 1,

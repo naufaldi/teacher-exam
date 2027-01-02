@@ -21,6 +21,7 @@ import {
   resolveInputSubjectLabel
 } from "./ai-generate-mappers"
 import { logAiEvent } from "./ai-log"
+import { traceScores } from "./ai-tracing"
 import { checkAnswerKeys } from "./answer-key-check"
 import { attachTopicDiagram } from "./attach-topic-diagram"
 import { EXAM_SUBJECT_ENUM_MIGRATE_MESSAGE, isExamSubjectEnumMismatch } from "./db-errors"
@@ -35,12 +36,7 @@ import { normalizeGeneratedQuestionLatexFields } from "./normalize-matematika-la
 import { loadReadyPdfUpload, requireOwnedPdfUpload, verifyReadyPdfUpload } from "./pdf-upload-service"
 import { questionToRow } from "./question-mapper"
 import { applyQualityFindings, checkSheetQuality, qualityScores, type SheetFindings } from "./question-quality-checks"
-import { agenticSearch } from "./retrieval/agentic-search"
-import {
-  appendTeacherPdfMaterial,
-  InsufficientMateriError,
-  resolveRetrievalContext
-} from "./retrieval/retrieval-service"
+import { InsufficientMateriError, resolveRetrievalContext } from "./retrieval/retrieval-service"
 import { activeFunnelSink } from "./sentry"
 import { shouldValidateLatexForGenerate, supportsFigures } from "./should-validate-latex.js"
 import { citeQuestionSourcePage } from "./source-page"
@@ -263,12 +259,16 @@ export function executeGenerateExam(
       topics: promptTopics
     })
     const findings = checkSheetQuality(sheet, { ...spec, chosenDifficulty: input.difficulty })
+    let keysChecked = false
     const keyFindings = yield* withinDeadline(
       checkAnswerKeys(
         aiService,
         { subject: subjectLabel, grade: input.grade, material: curriculumText },
         sheet,
-        input.answerKeyCheck ?? "off"
+        input.answerKeyCheck ?? "off",
+        () => {
+          keysChecked = true
+        }
       ),
       deadline
     ).pipe(Effect.orElseSucceed((): SheetFindings => new Map()))
@@ -279,6 +279,8 @@ export function executeGenerateExam(
       ([name, score]) => Effect.annotateCurrentSpan(`quality.${name}`, score),
       { discard: true }
     ).pipe(Effect.withSpan("exam.quality"))
+    const { answer_key_mismatch: keyScore, ...sheetScores } = scores
+    yield* traceScores("quality", keysChecked ? { ...sheetScores, answer_key_mismatch: keyScore } : sheetScores)
     logAiEvent("api.ai.generate.quality", "info", { examId: resolvedExamId, flagged: findings.size, scores })
 
     const insertedQuestions = sheet.map((question) =>
@@ -459,66 +461,47 @@ function prepareGenerateContext(
       : [...input.topics]
 
     const effectivePdfUploadId = sourceMode === "default" ? undefined : input.pdfUploadId
-    const useRag = process.env["USE_RAG"] === "1"
-    const pasteCombinedExcerpts = input.includePdfImages !== true
-
     let curriculumText: string
-    if (!useRag && sourceMode !== "pdf_guru") {
+    const retrievalResult = yield* Effect.either(
+      resolveRetrievalContext({
+        userId,
+        sourceMode,
+        subject: input.subject ?? "",
+        grade: input.grade,
+        topics: [...promptTopics],
+        freeTopic: input.freeTopic,
+        pdfUploadId: effectivePdfUploadId,
+        includePdfExcerpts: input.includePdfImages !== true,
+        questionCount: totalSoal
+      })
+    )
+    if (Either.isRight(retrievalResult)) {
+      curriculumText = retrievalResult.right.curriculumText
+    } else if (retrievalResult.left instanceof InsufficientMateriError) {
+      if (effectivePdfUploadId !== undefined) {
+        const owned = yield* Effect.either(requireOwnedPdfUpload(userId, effectivePdfUploadId))
+        if (Either.isLeft(owned)) {
+          return owned.left._tag === "PdfUploadValidationError"
+            ? { _tag: "err", result: pdfUploadLoadFailureToResult(owned.left) }
+            : { _tag: "err", result: { _tag: "database_error", message: "Gagal memuat PDF." } }
+        }
+      }
+      return {
+        _tag: "err",
+        result: { _tag: "insufficient_materi", details: retrievalResult.left.message }
+      }
+    } else if (retrievalResult.left instanceof CurriculumReadError) {
+      return yield* Effect.fail(retrievalResult.left)
+    } else if (sourceMode !== "pdf_guru") {
       const curriculum = yield* CurriculumService
       curriculumText = selectChosenBabText(
         yield* curriculum.getText(input.subject!, input.grade),
         promptTopics
       )
-      if (sourceMode === "combine" && effectivePdfUploadId !== undefined && pasteCombinedExcerpts) {
-        const pdfResult = yield* agenticSearch({
-          query: promptTopics.join(" "),
-          docIds: [effectivePdfUploadId],
-          source: "teacher_pdf",
-          ownerUserId: userId
-        })
-        curriculumText = appendTeacherPdfMaterial(curriculumText, pdfResult.material)
-      }
     } else {
-      const retrievalResult = yield* Effect.either(
-        resolveRetrievalContext({
-          userId,
-          sourceMode,
-          subject: input.subject ?? "",
-          grade: input.grade,
-          topics: [...promptTopics],
-          freeTopic: input.freeTopic,
-          pdfUploadId: effectivePdfUploadId,
-          includePdfExcerpts: pasteCombinedExcerpts
-        })
-      )
-      if (Either.isRight(retrievalResult)) {
-        curriculumText = retrievalResult.right.curriculumText
-      } else if (retrievalResult.left instanceof InsufficientMateriError) {
-        if (effectivePdfUploadId !== undefined) {
-          const owned = yield* Effect.either(requireOwnedPdfUpload(userId, effectivePdfUploadId))
-          if (Either.isLeft(owned)) {
-            return owned.left._tag === "PdfUploadValidationError"
-              ? { _tag: "err", result: pdfUploadLoadFailureToResult(owned.left) }
-              : { _tag: "err", result: { _tag: "database_error", message: "Gagal memuat PDF." } }
-          }
-        }
-        return {
-          _tag: "err",
-          result: { _tag: "insufficient_materi", details: retrievalResult.left.message }
-        }
-      } else if (retrievalResult.left instanceof CurriculumReadError) {
-        return yield* Effect.fail(retrievalResult.left)
-      } else if (sourceMode !== "pdf_guru") {
-        const curriculum = yield* CurriculumService
-        curriculumText = selectChosenBabText(
-          yield* curriculum.getText(input.subject!, input.grade),
-          promptTopics
-        )
-      } else {
-        return {
-          _tag: "err",
-          result: { _tag: "database_error", message: "Retrieval failed" }
-        }
+      return {
+        _tag: "err",
+        result: { _tag: "database_error", message: "Retrieval failed" }
       }
     }
 

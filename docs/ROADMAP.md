@@ -277,8 +277,8 @@ _(Record issues here as they're discovered)_
 | F0 | Corpus v2 richer text (operator track) | 🔄 Existing RFC-E2 work |
 | F1 | R2 upload + 3-mode schema + basic generate | ✅ Done (filesystem dev; PR #203) |
 | F2 | Perpustakaan + async ingest | ✅ Done (`ingest_jobs`, library picker, GET/DELETE pdf-uploads) |
-| F3 | pgvector RAG topic-focused | ✅ Done (`document_chunks`, `USE_RAG=1`; `real[]` embeddings, no pgvector) |
-| F4 | Agentic search | ✅ Done (max 3 steps, retrieval trace) |
+| F3 | Topic-focused retrieval | ✅ Done (in-memory BM25, always on; no embeddings or pgvector, see `docs/ops/RETRIEVAL.md`) |
+| F4 | Agentic search | ⏸️ Dropped (replaced by per-topic BM25 quotas and a retrieval summary, see `docs/ops/RETRIEVAL.md`) |
 | F5 | PDF images + streaming + durable jobs | ✅ Done (`generation_jobs`, `VITE_ASYNC_GENERATE`, `includePdfImages`) |
 
 ### Decisions

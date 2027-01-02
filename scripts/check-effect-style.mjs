@@ -10,6 +10,7 @@ const ROOT = new URL("..", import.meta.url).pathname
 
 const SCAN_ROOTS = [
   join(ROOT, "apps/api/src"),
+  join(ROOT, "apps/api/evals"),
   join(ROOT, "packages/shared/src"),
   join(ROOT, "apps/web/src/lib"),
   join(ROOT, "apps/web/src/routes"),

@@ -2,6 +2,7 @@ import { Effect } from "effect"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { makeSqliteD1Fixture, type SqliteD1Fixture } from "../../../__test__/sqlite-d1-fixture"
 import { agenticSearch } from "../agentic-search"
+import { rankDocumentChunks } from "../search-chunks"
 
 vi.mock("@teacher-exam/db", async () => import("@teacher-exam/db/schema"))
 
@@ -25,6 +26,15 @@ function seed(passages: Readonly<Record<number, string>>, count = 60) {
   }
 }
 
+async function topPageFor(query: string) {
+  const ranked = await Effect.runPromise(
+    rankDocumentChunks({ docIds: ["pdf"], source: "teacher_pdf", ownerUserId: "teacher" }, [query]).pipe(
+      Effect.provide(fixture.layer)
+    )
+  )
+  return ranked.perQuery[0]?.[0]?.metadata["page"]
+}
+
 async function pagesFor(query: string) {
   const { material } = await Effect.runPromise(
     agenticSearch({ query, docIds: ["pdf"], source: "teacher_pdf", ownerUserId: "teacher" }).pipe(
@@ -36,7 +46,7 @@ async function pagesFor(query: string) {
 
 it("finds the page when the teacher types another form of the word", async () => {
   seed({ 47: "Air laut menguap karena panas matahari." })
-  expect((await pagesFor("penguapan"))[0]).toBe(47)
+  expect(await topPageFor("penguapan")).toBe(47)
 })
 
 it("lets the topic word outweigh common words that fill other pages", async () => {
@@ -44,13 +54,13 @@ it("lets the topic word outweigh common words that fill other pages", async () =
   fixture.store.prepare("UPDATE document_chunks SET content = ? WHERE id = 'chunk-13'").run(
     `Fosil ditemukan pada batuan Sangiran. ${"Lapisan sedimen menyimpan sisa makhluk purba. ".repeat(20)}`
   )
-  expect((await pagesFor("fosil di dalam buku dan tugas"))[0]).toBe(47)
+  expect(await topPageFor("fosil di dalam buku dan tugas")).toBe(47)
 })
 
-it("fills the remaining places in page order when few or no pages match", async () => {
+it("fills the remaining places around a lone match, or across the document when none match", async () => {
   seed({ 47: "Fosil ditemukan di Sangiran." })
-  const firstPages = Array.from({ length: 15 }, (_, index) => index + 1)
-  expect(await pagesFor("fosil")).toEqual([47, ...firstPages.slice(0, 14)])
-  expect(await pagesFor("xilofon")).toEqual(firstPages)
-  expect(await pagesFor("?!")).toEqual(firstPages)
+  const spreadPages = Array.from({ length: 15 }, (_, index) => index * 4 + 3)
+  expect(await pagesFor("fosil")).toEqual(Array.from({ length: 15 }, (_, index) => index + 40))
+  expect(await pagesFor("xilofon")).toEqual(spreadPages)
+  expect(await pagesFor("?!")).toEqual(spreadPages)
 })

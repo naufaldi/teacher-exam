@@ -55,6 +55,14 @@ describe("selectChosenBabText", () => {
     expect(selectChosenBabText(SAMPLE, ["Bab 9: Tidak ada"])).toBe("")
   })
 
+  it("adds passages for a custom topic mixed with a bab", () => {
+    const book = `${SAMPLE}\n## Bab 3: Peluang\nPeluang munculnya angka pada dadu.\n`
+    const text = selectChosenBabText(book, ["Bab 1: Bunyi", "Peluang dadu"])
+    expect(text).toContain("Kalimat unik satu.")
+    expect(text).toContain("angka pada dadu")
+    expect(text).not.toContain("Kalimat unik dua.")
+  })
+
   it("keeps the full markdown when no topic names a bab", () => {
     expect(selectChosenBabText(SAMPLE, ["Ekosistem"])).toBe(SAMPLE)
   })

@@ -1,5 +1,7 @@
 # D6 Diagram Geometry QA Checklist
 
+> **Legacy:** `qa:samples` is superseded by the [generation eval suite](generation-evals.md).
+
 ## Automated Fixture Run
 
 Run 50 fixture samples, including circle figure specs:

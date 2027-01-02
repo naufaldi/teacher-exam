@@ -13,19 +13,3 @@ export function embedText(text: string, dims = EMBED_DIMS): ReadonlyArray<number
   const norm = Math.sqrt(vec.reduce((sum, value) => sum + value * value, 0)) || 1
   return vec.map((value) => value / norm)
 }
-
-export function cosineSimilarity(a: ReadonlyArray<number>, b: ReadonlyArray<number>): number {
-  let dot = 0
-  let normA = 0
-  let normB = 0
-  const len = Math.min(a.length, b.length)
-  for (let i = 0; i < len; i++) {
-    const av = a[i] ?? 0
-    const bv = b[i] ?? 0
-    dot += av * bv
-    normA += av * av
-    normB += bv * bv
-  }
-  const denom = Math.sqrt(normA) * Math.sqrt(normB)
-  return denom === 0 ? 0 : dot / denom
-}

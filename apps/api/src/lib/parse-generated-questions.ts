@@ -1,6 +1,7 @@
 import { type GeneratedQuestion, GeneratedQuestionSchema } from "@teacher-exam/shared"
 import { Effect, Either, Schema } from "effect"
 import { AiGenerationError } from "../errors"
+import { traceParse } from "./ai-tracing"
 import { normalizeGeneratedQuestionItem, stripCodeFence } from "./normalize-ai-output"
 import { parseAiJsonArray } from "./repair-ai-json"
 
@@ -25,6 +26,23 @@ function formatDecodeError(error: unknown): string {
  * Decode each array element independently so one bad soal does not reject the batch.
  */
 export function parseGeneratedQuestions(
+  raw: string,
+  expectedCount: number
+): Either.Either<ParseGeneratedQuestionsResult, AiGenerationError> {
+  return traceParse(
+    () => parseQuestions(raw, expectedCount),
+    (result) =>
+      Either.isRight(result)
+        ? {
+          valid: result.right.valid.length,
+          invalid: result.right.failed.length,
+          missing: result.right.missingNumbers.length
+        }
+        : undefined
+  )
+}
+
+function parseQuestions(
   raw: string,
   expectedCount: number
 ): Either.Either<ParseGeneratedQuestionsResult, AiGenerationError> {

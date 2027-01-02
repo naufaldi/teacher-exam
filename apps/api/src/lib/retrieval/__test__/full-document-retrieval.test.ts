@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { makeSqliteD1Fixture, type SqliteD1Fixture } from "../../../__test__/sqlite-d1-fixture"
 import { agenticSearch } from "../agentic-search"
 import { embedText } from "../embed"
+import { rankDocumentChunks } from "../search-chunks"
 
 vi.mock("@teacher-exam/db", async () => import("@teacher-exam/db/schema"))
 
@@ -51,8 +52,15 @@ function search(ownerUserId: string, docId = "pdf-sixty") {
 
 it("ranks the 240th chunk on page 60 of a dense PDF first", async () => {
   seedUpload("pdf-sixty", "teacher", sixtyPages(60))
+  const ranked = await Effect.runPromise(
+    rankDocumentChunks(
+      { docIds: ["pdf-sixty"], source: "teacher_pdf", ownerUserId: "teacher" },
+      ["Kristal Velanthor berpendar"]
+    ).pipe(Effect.provide(fixture.layer))
+  )
+  expect(ranked.perQuery[0]?.[0]?.content).toBe(FACT)
   const result = await search("teacher")
-  expect(result.material.startsWith(`[hal. 60]\n${FACT}`)).toBe(true)
+  expect(result.material.endsWith(`[hal. 60]\n${FACT}`)).toBe(true)
 })
 
 it("returns the same material on repeated runs", async () => {

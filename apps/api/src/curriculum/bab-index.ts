@@ -3,7 +3,10 @@ import { createHash } from "node:crypto"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { formatBabLabel, parseBabBlocks } from "./parse-bab.js"
+import { searchCorpus } from "../lib/retrieval/corpus-search"
+import { formatBabLabel, parseBabBlocks, parseChosenBabNumbers } from "./parse-bab.js"
+
+export { parseChosenBabNumbers }
 
 const MD_DIR = fileURLToPath(new URL("./md", import.meta.url))
 const MANIFEST_PATH = fileURLToPath(new URL("./bab-manifest.json", import.meta.url))
@@ -78,21 +81,13 @@ export function indexMarkdownBabs(markdown: string): ReadonlyArray<IndexedBab> {
   return indexed
 }
 
-export function parseChosenBabNumbers(topics: ReadonlyArray<string>): ReadonlyArray<number> {
-  const numbers: Array<number> = []
-  for (const topic of topics) {
-    const match = /^Bab\s+(\d+)/i.exec(topic.trim())
-    const raw = match?.[1]
-    if (raw === undefined) continue
-    const bab = Number.parseInt(raw, 10)
-    if (!numbers.includes(bab)) numbers.push(bab)
-  }
-  return numbers
-}
-
+/** Text of the chosen chapters plus passages for any custom topics; the whole book when no chapter is named. */
 export function selectChosenBabText(markdown: string, topics: ReadonlyArray<string>): string {
   const numbers = parseChosenBabNumbers(topics)
   if (numbers.length === 0) return markdown
+  if (topics.some((topic) => topic.trim() !== "" && parseChosenBabNumbers([topic]).length === 0)) {
+    return searchCorpus(markdown, topics).material
+  }
 
   const indexed = indexMarkdownBabs(markdown)
   const sections: Array<string> = []

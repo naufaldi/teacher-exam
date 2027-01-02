@@ -12,6 +12,7 @@ import { and, eq, inArray, sql } from "drizzle-orm"
 import { Effect, Either } from "effect"
 import { fetchExamWithQuestions } from "../../lib/exams-query"
 import { questionToRow } from "../../lib/question-mapper"
+import { recordQuestionDeletion } from "../../lib/question-quality"
 import { ApiValidationError422NoDetails } from "../errors/http"
 import { runDb } from "../lib/db-effect"
 import { decodeOrFail422 } from "../lib/validate-payload"
@@ -135,7 +136,9 @@ export function deleteQuestionEffect(id: string) {
       return yield* limitReached(`Satu lembar minimal ${MIN_SHEET_QUESTIONS} soal.`)
     }
     const remove = sheet.db.delete(questions).where(eq(questions.id, id))
-    return yield* commitSheet(sheet, [remove], sheet.ids.filter((other) => other !== id))
+    const updated = yield* commitSheet(sheet, [remove], sheet.ids.filter((other) => other !== id))
+    yield* recordQuestionDeletion(row)
+    return updated
   })
 }
 

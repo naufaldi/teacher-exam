@@ -3,10 +3,12 @@ import { exams, questions } from "@teacher-exam/db"
 import { RegenerateQuestionInputSchema, UpdateQuestionInputSchema } from "@teacher-exam/shared"
 import { and, eq, ne } from "drizzle-orm"
 import { Effect, Either } from "effect"
+import { annotateTrace, traceOperation, traceScores } from "../../lib/ai-tracing"
 import { isAiTimeout } from "../../lib/effect-ai/errors"
 import { AI_TIMEOUT_MESSAGE } from "../../lib/effect-ai/provider-http"
 import { resolveExamGrounding } from "../../lib/exam-grounding"
 import { rowToQuestion } from "../../lib/question-mapper"
+import { recordQuestionChange, recordReplacementUndo } from "../../lib/question-quality"
 import { planReplacement } from "../../lib/question-replacement"
 import { readSnapshot } from "../../lib/question-snapshot"
 import { buildQuestionUpdate, hasContentEdit, hasQuestionChanges } from "../../lib/question-update"
@@ -36,7 +38,7 @@ function writeReplacement(row: typeof questions.$inferSelect, columns: Record<st
       return yield* Effect.fail(new ApiDatabaseError({ error: "Question disappeared", code: "DATABASE_ERROR" }))
     }
     yield* runDb(db.update(exams).set(questionsChanged()).where(eq(exams.id, row.examId)))
-    return rowToQuestion(updated)
+    return updated
   })
 }
 
@@ -78,6 +80,8 @@ export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (
             .where(eq(exams.id, row.examId))
         )
 
+        yield* recordQuestionChange("edited", row, updated)
+
         return rowToQuestion(updated)
       }))
     .handle("regenerateQuestion", ({ path, payload }) =>
@@ -113,37 +117,67 @@ export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (
             .where(and(eq(questions.examId, question.examId), ne(questions.id, id)))
         )
 
-        const grounding = yield* resolveExamGrounding(exam, question.topic ?? undefined).pipe(
-          Effect.mapError(
-            () => new ApiDatabaseError({ error: "Curriculum lookup failed", code: "DATABASE_ERROR" })
-          )
-        )
-        const plan = planReplacement({
-          exam,
-          row: question,
-          original: rowToQuestion(question),
-          siblings: siblingRows.map((row) => rowToQuestion(row)),
-          grounding,
-          input
-        })
-
-        const aiResult = yield* Effect.either(aiService.generate(plan.request))
-        if (Either.isLeft(aiResult)) {
-          return yield* Effect.fail(
-            new ApiAiError({
-              error: isAiTimeout(aiResult.left) ? AI_TIMEOUT_MESSAGE : REGENERATE_FAILED_MESSAGE,
-              code: "AI_ERROR"
+        return yield* traceOperation(
+          "question.regenerate",
+          Effect.gen(function*() {
+            const grounding = yield* resolveExamGrounding(exam, {
+              focus: question.topic ?? undefined,
+              questionCount: 1
+            }).pipe(
+              Effect.mapError(
+                () => new ApiDatabaseError({ error: "Curriculum lookup failed", code: "DATABASE_ERROR" })
+              )
+            )
+            const original = rowToQuestion(question)
+            const plan = planReplacement({
+              exam,
+              row: question,
+              original,
+              siblings: siblingRows.map((row) => rowToQuestion(row)),
+              grounding,
+              input
             })
-          )
-        }
-        const generated = aiResult.right[0]
-        if (generated === undefined || generated._tag !== plan.type) {
-          return yield* Effect.fail(
-            new ApiAiError({ error: REGENERATE_FAILED_MESSAGE, code: "AI_ERROR" })
-          )
-        }
 
-        return yield* writeReplacement(question, plan.toColumns(generated))
+            const direction = original.generationFailed === true ? undefined : input.direction
+            yield* annotateTrace({ question_type: plan.type, direction, grounding: grounding.mode })
+
+            const aiResult = yield* Effect.either(aiService.generate(plan.request))
+            if (Either.isLeft(aiResult)) {
+              return yield* Effect.fail(
+                new ApiAiError({
+                  error: isAiTimeout(aiResult.left) ? AI_TIMEOUT_MESSAGE : REGENERATE_FAILED_MESSAGE,
+                  code: "AI_ERROR"
+                })
+              )
+            }
+            const generated = aiResult.right[0]
+            if (generated === undefined || generated._tag !== plan.type) {
+              return yield* Effect.fail(
+                new ApiAiError({ error: REGENERATE_FAILED_MESSAGE, code: "AI_ERROR" })
+              )
+            }
+
+            const next = plan.toQuestion(generated)
+            const findings = [...(next.qualityFindings ?? [])]
+            yield* traceScores("quality", {
+              overall: findings.length > 0 ? 0 : 1,
+              ...Object.fromEntries(findings.map((f) => [f.code, 0]))
+            })
+            const updated = yield* writeReplacement(question, plan.toColumns(next))
+            yield* recordQuestionChange("replaced", question, updated, direction)
+            return rowToQuestion(updated)
+          }),
+          {
+            retrieval: true,
+            attributes: () => ({
+              subject: exam.subject ?? "custom",
+              grade: exam.grade,
+              exam_type: exam.examType,
+              source_mode: exam.sourceMode,
+              review_mode: exam.reviewMode
+            })
+          }
+        )
       }))
     .handle("undoRegenerateQuestion", ({ path }) =>
       Effect.gen(function*() {
@@ -152,7 +186,9 @@ export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (
         if (snapshot === undefined) {
           return yield* Effect.fail(new ApiConflict({ error: "Soal sebelumnya tidak tersedia lagi." }))
         }
-        return yield* writeReplacement(row, snapshot)
+        const restored = yield* writeReplacement(row, snapshot)
+        yield* recordReplacementUndo(row.id)
+        return rowToQuestion(restored)
       }))
     .handle("setQuestionImage", ({ path, payload }) => setQuestionImageEffect(path.id, payload))
     .handle("uploadQuestionImage", ({ path, payload }) => uploadQuestionImageEffect(path.id, payload))

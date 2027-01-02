@@ -210,7 +210,8 @@ function buildOpenAiModelLayer(
                   inputTokens: part.usage.inputTokens,
                   outputTokens: part.usage.outputTokens,
                   totalTokens: part.usage.totalTokens,
-                  cachedInputTokens: part.usage.cachedInputTokens
+                  cachedInputTokens: part.usage.cachedInputTokens,
+                  reasoningTokens: part.usage.reasoningTokens
                 }
               }
             })
@@ -243,7 +244,8 @@ function buildOpenAiModelLayer(
                   inputTokens: part.usage.inputTokens,
                   outputTokens: part.usage.outputTokens,
                   totalTokens: part.usage.totalTokens,
-                  cachedInputTokens: part.usage.cachedInputTokens
+                  cachedInputTokens: part.usage.cachedInputTokens,
+                  reasoningTokens: part.usage.reasoningTokens
                 }
               }
             }

@@ -26,3 +26,6 @@ data/
 *.sqlite
 .wrangler/
 apps/api/.tmp-vitest.sqlite
+
+# Local generation eval runs
+apps/api/evals/runs/

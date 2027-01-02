@@ -61,6 +61,9 @@ function expectPrivacyNotice() {
       "Sentry menerima laporan kesalahan dan nama tahap pemakaian ketika pemantauan kesalahan dinyalakan."
     )
   ).toBeInTheDocument()
+  expect(screen.getByText(/Catatan mutu soal disimpan paling lama 90 hari dan ikut terhapus ketika ujiannya dihapus/))
+    .toBeInTheDocument()
+  expect(screen.getByText(/Langfuse menerima/)).toBeInTheDocument()
   expect(screen.queryByText("Halaman tidak ditemukan")).not.toBeInTheDocument()
 }
 

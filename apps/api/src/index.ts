@@ -9,6 +9,7 @@ import { setAuthEffectRunner } from "./api/services/auth-service"
 import { databaseRuntime, disposeDatabase, startDatabase } from "./api/services/bootstrap-db"
 import { withHttpSpan } from "./api/telemetry"
 import { startBackgroundWorkers } from "./jobs/poll-workers"
+import { flushAiTraces } from "./lib/ai-tracing"
 import { initAuth } from "./lib/auth"
 import { resolveApiPort } from "./lib/auth-origins"
 import { nodeSignInClientKey, withCredentialSignInGuard } from "./lib/credential-sign-in-guard"
@@ -80,7 +81,7 @@ async function main() {
 
   const shutdown = () => {
     server.close(() => {
-      void dispose().finally(() => {
+      void flushAiTraces().then(() => dispose()).finally(() => {
         void runtime.dispose().finally(() => {
           void disposeDatabase().finally(() => process.exit(0))
         })

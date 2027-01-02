@@ -25,7 +25,8 @@ function formatUnknownError(err: unknown): string {
  */
 export function runDiscussionSse<A>(
   stream: Stream.Stream<string, AiGenerationError>,
-  onComplete: (discussionMd: string) => Effect.Effect<A, unknown, never>
+  onComplete: (discussionMd: string) => Effect.Effect<A, unknown, never>,
+  wrap: (program: Effect.Effect<A, unknown>) => Effect.Effect<A, unknown> = (program) => program
 ): Response {
   const encoder = new TextEncoder()
 
@@ -55,7 +56,7 @@ export function runDiscussionSse<A>(
       })
 
       void Effect.runPromise(
-        program.pipe(
+        wrap(program).pipe(
           Effect.match({
             onFailure: (err) => {
               clearInterval(heartbeat)

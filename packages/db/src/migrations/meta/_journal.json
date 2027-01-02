@@ -57,6 +57,13 @@
       "when": 1798882318458,
       "tag": "0007_discussion_stale",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798884964919,
+      "tag": "0008_question_quality_events",
+      "breakpoints": true
     }
   ]
 }
