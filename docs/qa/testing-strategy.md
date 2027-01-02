@@ -41,9 +41,10 @@ it("hides another teacher's class", async () => {
 
 - `app.get`, `post`, `patch`, `del` and `call` return `{ status, body, headers }`. Paths are relative to `/api`.
 - Pass `{ as: "other" }` to act as another user or `{ as: null }` for an anonymous caller.
-- `app.seed` builds users, a super admin, exams, questions, classes, students, sessions, attempts and results. `app.insert(table, values)` covers other tables.
-- `createTestApp({ driver: "d1" })` uses the D1 client and records statements in `app.prepared`.
-- The test file must import `sqlite-test-app` directly, because `vitest.setup.ts` uses that import to load the real schema.
+- `app.seed` builds users, a super admin, exams, questions, templates, PDF uploads, generation jobs, classes, students, sessions, attempts and results. `app.insert(table, values)` covers other tables.
+- `createTestApp({ driver: "d1" })` uses the D1 client and records statements in `app.prepared` and round trips in `app.roundTrips`.
+- `fakeAi(overrides)` in `apps/api/src/__test__/fake-exam-ai.ts` is a working AI fake. Pass it as `createTestApp({ aiService: fakeAi() })`.
+- `app.run(effect)` runs an Effect against the same database.
 
 Every ownership test seeds a second teacher's row and asserts that it stays hidden and unchanged.
 
@@ -66,10 +67,11 @@ expect(view.sent("POST /api/classes")).toHaveLength(1)
 - Pass `{ path: "/ujian/$code" }` for routes with params. Read `view.router` to check navigation.
 - Import the helper before the route, so clients that capture `fetch` on import are covered.
 - Shared fixtures live in `apps/web/src/test/fixtures/`.
+- Keep each test short. Prefer `fireEvent` or `userEvent.setup({ delay: null })`, small fixtures, `getByLabelText` on large pages and fake timers. The suite allows 20 seconds per test and 5 seconds per wait so that a busy machine does not fail it.
 
 ## Browser suite
 
-`pnpm e2e` runs `apps/web/e2e/*.spec.ts` in headless Chromium. It creates a temporary SQLite database, seeds a dev teacher and starts the API, Vite and a fake AI provider on separate ports, ignoring the root `.env`.
+`pnpm e2e` runs `apps/web/e2e/*.spec.ts` in headless Chromium. It creates a temporary SQLite database, seeds a dev teacher and starts the API, a development-mode build of the web app and a fake AI provider on separate ports, ignoring the root `.env`.
 
 - Install the browser once with `pnpm --filter @teacher-exam/api exec playwright install --only-shell chromium`.
 - `E2E_API_PORT`, `E2E_WEB_PORT` and `E2E_AI_PORT` override the default ports 3410, 5410 and 8410.

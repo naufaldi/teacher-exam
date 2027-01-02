@@ -47,7 +47,7 @@ Protected groups attach middleware in the group definition:
 HttpApiGroup.make('me').middleware(Authorization).middleware(GlobalRateLimit)
 ```
 
-Database-backed handlers read `db` and `userId` from `userContext` and use `findOne` and `writeOne` from `api/lib/route-kit.ts`. Declare errors shared by a group's endpoints once on the group.
+Database-backed handlers read `db` and `userId` from `userContext` and use `findOne` and `writeOne` from `api/lib/route-kit.ts`. Owned exams and questions come from `requireOwnedExam` and `requireOwnedQuestion` in `lib/exams-query.ts`. Declare errors shared by a group's endpoints once on the group and fail with the helpers in `api/handlers/http-errors.ts`.
 
 ## Auth Middleware
 
@@ -62,9 +62,10 @@ const { userId } = yield* CurrentUser
 Route tests run over HTTP on a real SQLite database through `src/__test__/sqlite-test-app.ts`:
 
 ```ts
+import { fakeAi } from '../../__test__/fake-exam-ai'
 import { createTestApp } from '../../__test__/sqlite-test-app'
 
-const app = createTestApp({ aiService: fakeAi })
+const app = createTestApp({ aiService: fakeAi() })
 const exam = app.seed.exam()
 const res = await app.get(`/exams/${exam.id}`)
 expect(res.status).toBe(200)

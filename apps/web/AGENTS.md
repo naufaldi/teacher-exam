@@ -133,7 +133,7 @@ Components use CVA variants: `<Button variant="primary" size="md">`.
 
 Follow the root **Testing & TDD** rule: write the failing test first, watch it fail, then implement.
 
-- **Location**: `src/<area>/__test__/<file>.test.tsx` (e.g. `src/routes/__test__/_auth.dashboard.test.tsx`, `src/lib/__test__/api.test.ts`). Keep one main suite per page; split only very large flows into `src/routes/__test__/<feature>/*.test.tsx` with a local `setup.tsx`.
+- **Location**: `src/<area>/__test__/<file>.test.tsx` (e.g. `src/routes/__test__/_auth.dashboard.test.tsx`, `src/lib/__test__/api.test.ts`). Keep one main suite per page; split only very large flows into `src/routes/__test__/<feature>/*.test.tsx` with a local setup file.
 - **Stack**: Vitest + `@testing-library/react` + `@testing-library/user-event` + `jsdom`.
 - **What to test**: route components (render + user interaction), hooks with real logic, `apiFetch` error handling in `core.ts`, and any `Match`-based UI state machine. Thin wrappers and presentational components are covered by the page suite.
 - **Do not test**: generated files (`routeTree.gen.ts`), third-party UI internals.

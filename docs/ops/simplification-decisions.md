@@ -7,7 +7,7 @@ The owner's decisions on the optional subsystems listed in #384. Sizes are the e
 | One-time migration tooling (`import-legacy-export.ts`, `d1-load.ts`, `legacy-postgres-export.sh`, `scripts/d1-rehearsal/`) | 1,000–1,800 | Keep | Still needed until the cutover is finished and the rollback window has closed. |
 | Node runtime beside Workers | 1,500–2,500 | Keep | Both runtimes may be in use. Local development and tests also run on Node. |
 | MiniMax and Anthropic providers | 600–900 | Keep | Either provider may still be configured. |
-| Generate templates | 800–1,100 | Finish | #376 connects them to the Generate page. |
+| Generate templates | 800–1,100 | Finish | #376 connected them to the Generate page. |
 | Old QA scripts | part of 600–2,300 | Retire | `qa-phase1-smoke.ts`, `qa:phase1`, `qa:samples` and the phase 1 validator were removed. The eval suite from #386 (`eval:offline`, `eval:live`) replaces them. |
 | Curriculum extraction tooling | about 1,800 | Keep | #216 may need the extractor, and `docs/pdf-parse/README.md` documents the scripts. |
 

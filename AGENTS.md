@@ -109,9 +109,9 @@ Tests live in a `__test__/` folder next to the code they cover. Prefer one suite
 |---------|--------|------|
 | `apps/web` | `src/routes/_auth.dashboard.tsx` | `src/routes/__test__/_auth.dashboard.test.tsx` |
 | `apps/web` | `src/lib/api.ts` | `src/lib/__test__/api.test.ts` |
-| `apps/api` | `src/routes/exams.ts` | `src/routes/__test__/exams.test.ts` |
-| `apps/api` | `src/layers/AppLayer.ts` | `src/layers/__test__/AppLayer.test.ts` |
-| `apps/api` | `src/middleware/auth.ts` | `src/middleware/__test__/auth.test.ts` |
+| `apps/api` | `src/api/handlers/exams.ts` | `src/routes/__test__/exams.test.ts` |
+| `apps/api` | `src/services/AiService.ts` | `src/services/__test__/AiService.test.ts` |
+| `apps/api` | `src/api/middleware/rate-limit.ts` | `src/api/middleware/__test__/rate-limit.test.ts` |
 | `packages/*` | `src/<area>/<file>.ts` | `src/<area>/__test__/<file>.test.ts` |
 
 Exclude `**/__test__/**` from production `tsconfig` `include` (or add to `exclude`).
