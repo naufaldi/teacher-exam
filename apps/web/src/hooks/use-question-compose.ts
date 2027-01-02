@@ -8,6 +8,7 @@ import { questionComposeApi } from "../lib/api/question-compose.js"
 import { examDraftStore, useExamDraft } from "../lib/exam-draft-store.js"
 import { matchQuestion } from "../lib/question-render.js"
 import type { QuestionStatus } from "../lib/review-config.js"
+import { fastModeStatus } from "../lib/review-selectors.js"
 
 export type ComposeDialog =
   | { kind: "closed" }
@@ -67,7 +68,7 @@ export function useQuestionCompose({
     setStatuses((prev) =>
       Object.fromEntries(next.map((q): [string, QuestionStatus] => {
         if (q.id === writtenId) return [q.id, "accepted"]
-        const seeded = mode === "fast" ? (q.generationFailed === true ? "pending" : "accepted") : q.status
+        const seeded = mode === "fast" ? fastModeStatus(q) : q.status
         return [q.id, prev[q.id] ?? seeded]
       }))
     )

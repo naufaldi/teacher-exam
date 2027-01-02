@@ -7,6 +7,13 @@ export function stripCodeFence(raw: string): string {
   return trimmed
 }
 
+const DIFFICULTY_ALIASES: Readonly<Record<string, string>> = {
+  easy: "mudah",
+  medium: "sedang",
+  hard: "sulit",
+  sukar: "sulit"
+}
+
 /**
  * Best-effort fixes for common LLM JSON shape mistakes before Effect Schema decode.
  */
@@ -16,6 +23,16 @@ export function normalizeGeneratedQuestionItem(item: unknown): unknown {
   }
 
   const record = { ...(item as Record<string, unknown>) }
+
+  if (typeof record["difficulty"] === "string") {
+    const difficulty = record["difficulty"].trim().toLowerCase()
+    record["difficulty"] = DIFFICULTY_ALIASES[difficulty] ?? difficulty
+  }
+
+  if (record["cognitive_level"] === null) delete record["cognitive_level"]
+  if (typeof record["cognitive_level"] === "string") {
+    record["cognitive_level"] = record["cognitive_level"].trim().toUpperCase()
+  }
 
   if (typeof record["correct_answer"] === "string") {
     record["correct_answer"] = record["correct_answer"].toLowerCase()

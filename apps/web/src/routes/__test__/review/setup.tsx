@@ -35,7 +35,10 @@ const { apiMocks, getSearchParams, mockNavigate, mockToast, reviewTestCtx, setSe
       classesCreate: vi.fn(),
       classesUpdate: vi.fn(),
       questionsPatch: vi.fn(),
-      questionsRegenerate: vi.fn()
+      questionsRegenerate: vi.fn(),
+      questionsUndoRegenerate: vi.fn(),
+      questionsSetImage: vi.fn(),
+      questionsRemoveImage: vi.fn()
     },
     mockNavigate: vi.fn<(opts: unknown) => Promise<void>>(),
     mockToast: vi.fn(),
@@ -84,7 +87,10 @@ vi.mock("../../../lib/api.js", async (importOriginal) => {
       questions: {
         ...orig.api.questions,
         patch: apiMocks.questionsPatch,
-        regenerate: apiMocks.questionsRegenerate
+        regenerate: apiMocks.questionsRegenerate,
+        undoRegenerate: apiMocks.questionsUndoRegenerate,
+        setImage: apiMocks.questionsSetImage,
+        removeImage: apiMocks.questionsRemoveImage
       }
     }
   }
@@ -112,6 +118,9 @@ export const mockClassesCreate = apiMocks.classesCreate
 export const mockClassesUpdate = apiMocks.classesUpdate
 export const mockQuestionsPatch = apiMocks.questionsPatch
 export const mockQuestionsRegenerate = apiMocks.questionsRegenerate
+export const mockQuestionsUndoRegenerate = apiMocks.questionsUndoRegenerate
+export const mockQuestionsSetImage = apiMocks.questionsSetImage
+export const mockQuestionsRemoveImage = apiMocks.questionsRemoveImage
 export const mockExamsValidateCurriculum = apiMocks.examsValidateCurriculum
 
 export function getReviewRouteOptions(): RouteOptions {

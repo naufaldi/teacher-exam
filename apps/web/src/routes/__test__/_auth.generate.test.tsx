@@ -1232,3 +1232,25 @@ describe("M7 UX polish (#215)", () => {
     )
   })
 })
+
+describe("Cek kunci jawaban", () => {
+  it("defaults to off and omits answerKeyCheck", async () => {
+    mockApiResolvedValueOnce(mockApi.ai.generate, syncGenerateResult("exam_key"))
+    queueCatalogAndBab()
+    renderGeneratePage()
+    await chooseBab()
+    expect(screen.getByTestId("answer-key-check")).toHaveValue("off")
+    await clickGenerateAndFlush()
+    expect(mockApi.ai.generate.mock.calls[0]![0]).not.toHaveProperty("answerKeyCheck")
+  })
+
+  it("sends the chosen answerKeyCheck", async () => {
+    mockApiResolvedValueOnce(mockApi.ai.generate, syncGenerateResult("exam_key"))
+    queueCatalogAndBab()
+    renderGeneratePage()
+    await chooseBab()
+    fireEvent.change(screen.getByTestId("answer-key-check"), { target: { value: "sampled" } })
+    await clickGenerateAndFlush()
+    expect(mockApi.ai.generate).toHaveBeenCalledWith(expect.objectContaining({ answerKeyCheck: "sampled" }))
+  })
+})

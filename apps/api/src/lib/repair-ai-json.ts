@@ -12,25 +12,24 @@ export function repairAiJson(raw: string): string {
   return raw.replace(UNQUOTED_RP_PATTERN, "$1\"$2\"")
 }
 
+function unwrapArray(parsed: unknown, key: string, cause?: unknown): Array<unknown> {
+  if (Array.isArray(parsed)) return parsed
+  const wrapped = parsed !== null && typeof parsed === "object" ? (parsed as Record<string, unknown>)[key] : undefined
+  if (Array.isArray(wrapped)) return wrapped
+  throw new Error("AI returned non-array JSON", cause === undefined ? undefined : { cause })
+}
+
 /**
- * Parse AI JSON array output; repair once on syntax failure.
+ * Parse AI JSON array output, bare or wrapped as `{ [key]: [...] }`; repair once on syntax failure.
  */
-export function parseAiJsonArray(raw: string): Array<unknown> {
+export function parseAiJsonArray(raw: string, key = "questions"): Array<unknown> {
   try {
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) {
-      throw new Error("AI returned non-array JSON")
-    }
-    return parsed
+    return unwrapArray(JSON.parse(raw), key)
   } catch (firstError) {
     const repaired = repairAiJson(raw)
     if (repaired === raw) {
       throw firstError
     }
-    const parsed: unknown = JSON.parse(repaired)
-    if (!Array.isArray(parsed)) {
-      throw new Error("AI returned non-array JSON", { cause: firstError })
-    }
-    return parsed
+    return unwrapArray(JSON.parse(repaired), key, firstError)
   }
 }

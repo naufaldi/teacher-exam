@@ -5,6 +5,7 @@ import { Effect } from "effect"
 import type { ApiDatabaseError } from "../api/errors/http"
 import { batches, writeBatch } from "../api/lib/write-batch"
 import { DbClient } from "../api/services/db"
+import { withoutSnapshot } from "./question-snapshot"
 
 type ExamRow = typeof exams.$inferSelect
 type QuestionRow = typeof questions.$inferSelect
@@ -73,7 +74,7 @@ export function cloneExam(
       optionC: q.optionC,
       optionD: q.optionD,
       correctAnswer: q.correctAnswer,
-      payload: q.payload,
+      payload: withoutSnapshot(q.payload),
       topic: q.topic,
       difficulty: q.difficulty,
       status: options.questionStatus === "keep" ? q.status : options.questionStatus,

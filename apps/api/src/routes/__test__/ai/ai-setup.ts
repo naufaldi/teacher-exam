@@ -32,7 +32,7 @@ function makeFakeQuestion(n: number): GeneratedQuestion {
     option_b: "Option B",
     option_c: "Option C",
     option_d: "Option D",
-    correct_answer: "a",
+    correct_answer: (["a", "b", "c", "d"] as const)[(n - 1) % 4]!,
     topic: "Teks Narasi",
     difficulty: "sedang"
   }

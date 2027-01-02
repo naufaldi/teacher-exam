@@ -10,6 +10,8 @@ import {
 } from "@teacher-exam/shared"
 import { and, eq } from "drizzle-orm"
 import { Effect, Schema } from "effect"
+import { isAiTimeout } from "../../lib/effect-ai/errors"
+import { AI_TIMEOUT_MESSAGE } from "../../lib/effect-ai/provider-http"
 import { detectGptImageMediaType, stimulusSvgPrompt } from "../../lib/gpt-image"
 import { questionToRow, rowToQuestion } from "../../lib/question-mapper"
 import { ApiAiError, ApiDatabaseError, ApiNotFound, ApiValidationError422 } from "../errors/http"
@@ -97,7 +99,11 @@ function drawSvgImage(questionText: string) {
     const raw = yield* ai.generatePlainText({
       system: "You draw exam stimulus pictures as SVG.",
       user: stimulusSvgPrompt(questionText)
-    }).pipe(Effect.mapError(() => failed))
+    }).pipe(
+      Effect.mapError((error) =>
+        isAiTimeout(error) ? new ApiAiError({ error: AI_TIMEOUT_MESSAGE, code: "AI_ERROR" }) : failed
+      )
+    )
     const svg = sanitizeStimulusSvg(raw)
     if (svg === null) {
       return yield* Effect.fail(new ApiAiError({ error: "SVG image failed", code: "AI_ERROR" }))

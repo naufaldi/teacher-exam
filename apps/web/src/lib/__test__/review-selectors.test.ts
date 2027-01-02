@@ -4,7 +4,10 @@ import { makeMcqSingle } from "../../test/fixtures/exam.js"
 import {
   countAccepted,
   countGenerationFailed,
+  countQualityPending,
   countReviewFlagged,
+  fastModeStatus,
+  fastModeSummary,
   hasCurriculumValidation,
   selectVisibleQuestions
 } from "../review-selectors.js"
@@ -20,6 +23,35 @@ describe("review-selectors", () => {
 
   it("hasCurriculumValidation is true once any question has a verdict", () => {
     expect(hasCurriculumValidation([makeMcqSingle(1), withValidation(2, "valid")])).toBe(true)
+  })
+
+  const flagged: Question = {
+    ...withValidation(1, "needs_review"),
+    status: "pending",
+    qualityFindings: [{ code: "near_duplicate", message: "Mirip soal 2." }]
+  }
+
+  it("hasCurriculumValidation ignores verdicts that come from quality findings", () => {
+    expect(hasCurriculumValidation([flagged, makeMcqSingle(2)])).toBe(false)
+    expect(hasCurriculumValidation([flagged, withValidation(2, "valid")])).toBe(true)
+  })
+
+  it("fastModeStatus keeps only unaccepted flagged questions pending", () => {
+    expect(fastModeStatus(flagged)).toBe("pending")
+    expect(fastModeStatus({ ...flagged, status: "accepted" })).toBe("accepted")
+    expect(fastModeStatus({ ...flagged, qualityFindings: [] })).toBe("accepted")
+    expect(fastModeStatus({ ...makeMcqSingle(2), status: "pending" })).toBe("accepted")
+  })
+
+  it("countQualityPending counts flagged questions not yet accepted", () => {
+    const other = { ...makeMcqSingle(2), status: "pending" as const }
+    expect(countQualityPending([flagged, other], { "q-1": "pending", "q-2": "pending" })).toBe(1)
+    expect(countQualityPending([flagged], { "q-1": "accepted" })).toBe(0)
+  })
+
+  it("fastModeSummary mentions flagged questions awaiting acceptance", () => {
+    expect(fastModeSummary(20, 0)).toBe("20 soal auto-diterima")
+    expect(fastModeSummary(20, 2)).toBe("18 dari 20 soal diterima · 2 menunggu persetujuan")
   })
 
   it("countReviewFlagged counts needs_review and invalid only", () => {

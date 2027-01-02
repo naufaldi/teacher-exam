@@ -55,9 +55,9 @@ describe("prompt-blocks", () => {
   })
 
   it("authorityOrderBlock declares corpus over PDF", () => {
-    const block = authorityOrderBlock()
+    const block = authorityOrderBlock("combine")
     expect(block.toLowerCase()).toContain("authority order")
-    expect(block).toMatch(/PDF guru.*konteks tambahan|konteks tambahan.*PDF guru/i)
+    expect(block).toMatch(/PDF materi guru.*konteks tambahan/i)
     expect(block).toMatch(/baseline/i)
   })
 

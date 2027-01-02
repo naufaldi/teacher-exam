@@ -1,8 +1,10 @@
 import * as FetchHttpClient from "@effect/platform/FetchHttpClient"
 import * as HttpClient from "@effect/platform/HttpClient"
 import * as HttpClientRequest from "@effect/platform/HttpClientRequest"
-import { Context, Effect, Layer } from "effect"
+import { Context, Duration, Effect, Layer } from "effect"
 import { DEFAULT_OPENAI_BASE_URL } from "../../lib/effect-ai/constants"
+import { AI_TIMEOUT_MESSAGE } from "../../lib/effect-ai/provider-http"
+import { aiTimeoutMs } from "../../lib/effect-ai/settings"
 import { decodeGptImagePayload, gptImageGenerationBody, resolveGptImageModelId } from "../../lib/gpt-image"
 import { ApiAiError } from "../errors/http"
 
@@ -52,7 +54,12 @@ export function generateGptImage(prompt: string): Effect.Effect<
       )
     }
     return decoded
-  })
+  }).pipe(
+    Effect.timeoutFail({
+      duration: Duration.millis(aiTimeoutMs("image")),
+      onTimeout: () => new ApiAiError({ error: AI_TIMEOUT_MESSAGE, code: "AI_ERROR" })
+    })
+  )
 }
 
 export const SoalImageModelLive = Layer.succeed(SoalImageModel, {

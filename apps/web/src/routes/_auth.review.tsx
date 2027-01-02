@@ -1,5 +1,13 @@
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
-import type { ClassEntity, CreateClassInput, ExamType, Question, Semester, UpdateExamInput } from "@teacher-exam/shared"
+import type {
+  ClassEntity,
+  CreateClassInput,
+  ExamType,
+  Question,
+  RegenerateQuestionInput,
+  Semester,
+  UpdateExamInput
+} from "@teacher-exam/shared"
 import {
   academicYearFor,
   CreateClassInputSchema,
@@ -42,13 +50,21 @@ import { FastModeTopicBadge } from "../components/review/fast-mode-topic-badge.j
 import { QuestionComposeControls } from "../components/review/question-compose-controls.js"
 import { QuestionComposePanel } from "../components/review/question-compose-panel.js"
 import { QuestionEditDialog } from "../components/review/question-edit-dialog.js"
+import {
+  QualityPendingActions,
+  QualityPendingBanner,
+  ReplaceQuestionButton,
+  UndoReplacementButton
+} from "../components/review/question-replacement-actions.js"
 import { RegenerateBatchDialog } from "../components/review/regenerate-batch-dialog.js"
 import { RegenerateConfirmDialog } from "../components/review/regenerate-confirm-dialog.js"
 import { RegenerateQuestionButton } from "../components/review/regenerate-question-button.js"
 import { ReviewExamTitle } from "../components/review/review-exam-title.js"
 import { ReviewFastModeLegend } from "../components/review/review-fast-mode-legend.js"
+import { ReviewReasonNotice } from "../components/review/review-reason-notice.js"
 import { SwitchModeDialog } from "../components/review/switch-mode-dialog.js"
 import { TolakRegenerateDialog } from "../components/review/tolak-regenerate-dialog.js"
+import { useReplacementUndo } from "../components/review/use-replacement-undo.js"
 import { SoalImageControls } from "../components/soal-image-controls.js"
 import { SoalImageView } from "../components/soal-image-view.js"
 import { useQuestionCompose } from "../hooks/use-question-compose.js"
@@ -57,12 +73,16 @@ import { api, unwrapApiEither } from "../lib/api.js"
 import { examDraftStore, useExamDraft } from "../lib/exam-draft-store.js"
 import { previewMetadataBlockReason } from "../lib/preview-block-reason.js"
 import { matchQuestion } from "../lib/question-render.js"
-import { ACADEMIC_YEARS, type QuestionStatus, STATUS_BORDER } from "../lib/review-config.js"
+import { ACADEMIC_YEARS, hasQuestionVisual, type QuestionStatus, STATUS_BORDER } from "../lib/review-config.js"
 import {
   countAccepted,
   countGenerationFailed,
+  countQualityPending,
   countReviewFlagged,
+  fastModeStatus,
+  fastModeSummary,
   hasCurriculumValidation as computeHasCurriculumValidation,
+  isQualityPending,
   selectVisibleQuestions
 } from "../lib/review-selectors.js"
 import { fileToSoalUpload } from "../lib/soal-image-file.js"
@@ -265,7 +285,7 @@ function ReviewPage() {
       draft.questions.map((q) => [
         q.id,
         mode === "fast"
-          ? (q.generationFailed === true ? "pending" : "accepted")
+          ? fastModeStatus(q)
           : ((q.status as QuestionStatus | undefined) ?? "pending")
       ])
     )
@@ -287,11 +307,12 @@ function ReviewPage() {
   const [newReplacementIds, setNewReplacementIds] = useState<Set<string>>(new Set())
   type TolakDialogState =
     | { kind: "closed" }
-    | { kind: "open"; questionId: string; mode: "tolak" | "retry"; initialHint?: string }
+    | { kind: "open"; questionId: string; initialInput?: RegenerateQuestionInput }
   const [tolakDialogState, setTolakDialogState] = useState<TolakDialogState>({ kind: "closed" })
 
   // Transient maps — refs avoid re-renders on mutation
-  const lastHintsRef = useRef<Record<string, string>>({})
+  const lastInputsRef = useRef<Record<string, RegenerateQuestionInput>>({})
+  const replacementUndo = useReplacementUndo(mode, setQuestionStatuses)
   const prevSnapshotsRef = useRef<Record<string, Question>>({})
   const newBadgeTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
 
@@ -350,7 +371,7 @@ function ReviewPage() {
       for (const q of draft.questions) {
         if (!(q.id in next)) {
           next[q.id] = mode === "fast"
-            ? (q.generationFailed === true ? "pending" : "accepted")
+            ? fastModeStatus(q)
             : ((q.status as QuestionStatus | undefined) ?? "pending")
         }
       }
@@ -542,10 +563,11 @@ function ReviewPage() {
     examDate,
     durationMinutes
   })
-  const canPreview = acceptedCount === questions.length &&
+  const qualityPendingCount = mode === "fast" ? countQualityPending(questions, questionStatuses) : 0
+  const canPreview = acceptedCount + qualityPendingCount === questions.length &&
     isMetadataComplete &&
     generationFailedCount === 0
-  const isRegenerating = regeneratingIds.size > 0 || batchRegenerating
+  const isRegenerating = regeneratingIds.size > 0 || batchRegenerating || replacementUndo.isUndoing
 
   const editingQuestion = editingId !== null
     ? questions.find((q) => q.id === editingId) ?? null
@@ -616,7 +638,7 @@ function ReviewPage() {
       const server = unwrapApiEither(
         await api.questions.patch(updated.id, diff as Parameters<typeof api.questions.patch>[1])
       )
-      examDraftStore.replaceQuestion(server.id, server)
+      replacementUndo.applyServerQuestion(server)
       toast({
         variant: "success",
         title: "Soal disimpan"
@@ -635,7 +657,7 @@ function ReviewPage() {
     setImageBusyId(question.id)
     try {
       const server = unwrapApiEither(await api.questions.setImage(question.id, { route }))
-      examDraftStore.replaceQuestion(server.id, server)
+      replacementUndo.applyServerQuestion(server)
       toast({ variant: "success", title: "Gambar tersimpan" })
     } catch (err) {
       toast({
@@ -657,7 +679,7 @@ function ReviewPage() {
     setImageBusyId(question.id)
     try {
       const server = unwrapApiEither(await api.questions.uploadImage(question.id, upload))
-      examDraftStore.replaceQuestion(server.id, server)
+      replacementUndo.applyServerQuestion(server)
       toast({ variant: "success", title: "Gambar tersimpan" })
     } catch (err) {
       toast({
@@ -674,7 +696,7 @@ function ReviewPage() {
     setImageBusyId(question.id)
     try {
       const server = unwrapApiEither(await api.questions.removeImage(question.id))
-      examDraftStore.replaceQuestion(server.id, server)
+      replacementUndo.applyServerQuestion(server)
       toast({ variant: "success", title: "Gambar dihapus" })
     } catch (err) {
       toast({
@@ -737,32 +759,33 @@ function ReviewPage() {
     }
   }
 
-  const openTolakDialog = (qId: string) => {
+  const openTolakDialog = (qId: string, initialInput: RegenerateQuestionInput = {}) => {
     clearNewBadge(qId)
-    setTolakDialogState({ kind: "open", questionId: qId, mode: "tolak" })
+    setTolakDialogState({ kind: "open", questionId: qId, initialInput })
   }
 
   const openRetryDialog = (qId: string) => {
-    const initialHint = lastHintsRef.current[qId] ?? ""
-    setTolakDialogState({ kind: "open", questionId: qId, mode: "retry", initialHint })
+    setTolakDialogState({ kind: "open", questionId: qId, initialInput: lastInputsRef.current[qId] ?? {} })
   }
 
   const closeTolakDialog = () => setTolakDialogState({ kind: "closed" })
 
-  const handleTolakRegenerateConfirm = (hint?: string) => {
+  const handleTolakRegenerateConfirm = (input: RegenerateQuestionInput) => {
     if (tolakDialogState.kind !== "open") return
-    const { mode, questionId } = tolakDialogState
-    if (mode === "tolak") {
-      const current = questions.find((q) => q.id === questionId)
-      if (current) prevSnapshotsRef.current[questionId] = current
-    }
-    if (hint !== undefined) {
-      lastHintsRef.current[questionId] = hint
-    } else {
-      delete lastHintsRef.current[questionId]
-    }
     setTolakDialogState({ kind: "closed" })
-    void handleRegenerateOne(questionId, hint)
+    void handleRegenerateOne(tolakDialogState.questionId, input)
+  }
+
+  const handleFixQuestion = (q: Question, hint: string) => {
+    if (hasQuestionVisual(q)) openTolakDialog(q.id, { hint })
+    else void handleRegenerateOne(q.id, { hint })
+  }
+
+  const handleUndoReplacement = async (qId: string) => {
+    if (await replacementUndo.undo(qId)) {
+      clearNewBadge(qId)
+      handleBatalkan(qId)
+    }
   }
 
   const handleValidateCurriculum = async () => {
@@ -807,7 +830,7 @@ function ReviewPage() {
       }))
       delete prevSnapshotsRef.current[qId]
     }
-    delete lastHintsRef.current[qId]
+    delete lastInputsRef.current[qId]
     setFailedRegenIds((prev) => {
       if (!prev.has(qId)) return prev
       const next = new Set(prev)
@@ -822,7 +845,7 @@ function ReviewPage() {
     setBatchRegenerating(true)
     try {
       const results = await Promise.allSettled(
-        ids.map((id) => handleRegenerateOne(id, lastHintsRef.current[id]))
+        ids.map((id) => handleRegenerateOne(id, lastInputsRef.current[id]))
       )
       const succeededCount = results.filter(
         (r) => r.status === "fulfilled" && r.value === true
@@ -845,14 +868,18 @@ function ReviewPage() {
     }
   }
 
-  const handleRegenerateOne = async (id: string, hint?: string): Promise<boolean> => {
+  const handleRegenerateOne = async (id: string, input: RegenerateQuestionInput = {}): Promise<boolean> => {
+    const original = questions.find((q) => q.id === id)
+    if (original) prevSnapshotsRef.current[id] ??= { ...original, status: questionStatuses[id] ?? original.status }
+    lastInputsRef.current[id] = input
     setRegeneratingIds((prev) => new Set(prev).add(id))
     try {
-      const server = unwrapApiEither(await api.questions.regenerate(id, hint !== undefined ? { hint } : {}))
+      const server = unwrapApiEither(await api.questions.regenerate(id, input))
       examDraftStore.updateQuestion(id, server)
+      replacementUndo.markReplaced(id, original)
       setQuestionStatuses((prev) => ({
         ...prev,
-        [id]: mode === "fast" ? "accepted" : "pending"
+        [id]: mode === "fast" ? fastModeStatus(server) : "pending"
       }))
       setFailedRegenIds((prev) => {
         if (!prev.has(id)) return prev
@@ -861,7 +888,7 @@ function ReviewPage() {
         return s
       })
       delete prevSnapshotsRef.current[id]
-      delete lastHintsRef.current[id]
+      delete lastInputsRef.current[id]
       scheduleNewBadge(id)
       const stillFailed = examDraftStore
         .getSnapshot()
@@ -891,7 +918,11 @@ function ReviewPage() {
   }
 
   const handleTerimaSemuaClick = async () => {
-    const pending = questions.filter((q) => (questionStatuses[q.id] ?? "pending") !== "accepted")
+    const pending = questions.filter((q) =>
+      mode === "fast"
+        ? isQualityPending(q, questionStatuses[q.id])
+        : (questionStatuses[q.id] ?? "pending") !== "accepted"
+    )
     if (pending.length === 0) return
     const prevStatuses = Object.fromEntries(
       pending.map((q) => [q.id, questionStatuses[q.id] ?? "pending"] as const)
@@ -938,6 +969,14 @@ function ReviewPage() {
         variant: "warning",
         title: "Selesaikan soal yang gagal dibuat",
         description: `Masih ada ${generationFailedCount} soal yang perlu di-Regenerate sebelum preview.`
+      })
+      return
+    }
+    if (qualityPendingCount > 0) {
+      toast({
+        variant: "warning",
+        title: "Masih ada soal yang perlu ditinjau",
+        description: `Terima atau ganti ${qualityPendingCount} soal yang menunggu persetujuan sebelum preview.`
       })
       return
     }
@@ -988,7 +1027,7 @@ function ReviewPage() {
           (
             <PageHeader
               title="Konfirmasi Paket"
-              subtitle={`${questions.length} soal auto-diterima`}
+              subtitle={fastModeSummary(questions.length, qualityPendingCount)}
               onBack={() => {
                 void navigate({ to: "/generate" })
               }}
@@ -1072,10 +1111,15 @@ function ReviewPage() {
         {mode === "fast" && (
           <div>
             <ReviewFastModeLegend />
+            <QualityPendingBanner
+              count={qualityPendingCount}
+              disabled={isRegenerating}
+              onAcceptAll={() => void handleTerimaSemuaClick()}
+            />
 
             <div className="flex items-center justify-between mb-4 mt-4">
               <span className="text-body-sm text-text-secondary">
-                {questions.length} soal auto-diterima
+                {fastModeSummary(questions.length, qualityPendingCount)}
               </span>
               <Button
                 variant="ghost"
@@ -1094,6 +1138,8 @@ function ReviewPage() {
                   className={`flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 transition-colors ${
                     q.generationFailed === true
                       ? "bg-danger-bg/40 border-l-4 border-l-danger-solid"
+                      : isQualityPending(q, questionStatuses[q.id])
+                      ? "bg-warning-bg/40 border-l-4 border-l-warning-solid"
                       : "hover:bg-kertas-50"
                   }`}
                 >
@@ -1158,6 +1204,50 @@ function ReviewPage() {
                         </button>
                       </div>
                     )}
+                  {q.generationFailed !== true ?
+                    (
+                      <div
+                        className={`basis-full min-w-0 space-y-2 ${
+                          needsCurriculumReview(q.validationStatus) || isQualityPending(q, questionStatuses[q.id])
+                            ? "sm:pl-9"
+                            : "pl-6 sm:pl-0 sm:basis-auto"
+                        }`}
+                      >
+                        <ReviewReasonNotice
+                          question={q}
+                          disabled={isRegenerating}
+                          onFix={(hint) => handleFixQuestion(q, hint)}
+                        />
+                        <div className="flex flex-wrap items-center gap-2">
+                          {isQualityPending(q, questionStatuses[q.id]) ?
+                            (
+                              <QualityPendingActions
+                                questionNumber={q.number}
+                                disabled={regeneratingIds.has(q.id)}
+                                onAccept={() => void setStatus(q.id, "accepted")}
+                              />
+                            ) :
+                            null}
+                          <ReplaceQuestionButton
+                            questionNumber={q.number}
+                            loading={regeneratingIds.has(q.id)}
+                            failedRetry={failedRegenIds.has(q.id)}
+                            disabled={isRegenerating}
+                            onClick={() => failedRegenIds.has(q.id) ? openRetryDialog(q.id) : openTolakDialog(q.id)}
+                          />
+                          {replacementUndo.canUndo(q.id) ?
+                            (
+                              <UndoReplacementButton
+                                questionNumber={q.number}
+                                disabled={isRegenerating}
+                                onClick={() => void handleUndoReplacement(q.id)}
+                              />
+                            ) :
+                            null}
+                        </div>
+                      </div>
+                    ) :
+                    null}
                   <QuestionComposeControls compose={compose} question={q} />
                 </div>
               ))}
@@ -1378,6 +1468,13 @@ function ReviewPage() {
                                 </div>
                               )
                             })}
+                            <div className="mb-3 empty:hidden">
+                              <ReviewReasonNotice
+                                question={q}
+                                disabled={isRegenerating}
+                                onFix={(hint) => handleFixQuestion(q, hint)}
+                              />
+                            </div>
                             <div className="flex gap-2 flex-wrap">
                               {q.generationFailed === true ?
                                 (
@@ -1432,6 +1529,11 @@ function ReviewPage() {
                                         disabled={isRegenerating}
                                         onClick={() => setEditingId(q.id)}
                                       />
+                                      <ReplaceQuestionButton
+                                        questionNumber={q.number}
+                                        disabled={isRegenerating}
+                                        onClick={() => openTolakDialog(q.id)}
+                                      />
                                     </>
                                   )),
                                   Match.when("pending", () => (
@@ -1471,6 +1573,15 @@ function ReviewPage() {
                                   )),
                                   Match.exhaustive
                                 )}
+                              {replacementUndo.canUndo(q.id) ?
+                                (
+                                  <UndoReplacementButton
+                                    questionNumber={q.number}
+                                    disabled={isRegenerating || imageBusyId === q.id}
+                                    onClick={() => void handleUndoReplacement(q.id)}
+                                  />
+                                ) :
+                                null}
                               <QuestionComposeControls compose={compose} question={q} />
                             </div>
                           </>
@@ -1705,8 +1816,9 @@ function ReviewPage() {
         <TolakRegenerateDialog
           open={tolakDialogState.kind === "open"}
           questionNumber={tolakDialogQuestion?.number ?? null}
-          {...(tolakDialogState.kind === "open" && tolakDialogState.initialHint !== undefined
-            ? { initialHint: tolakDialogState.initialHint }
+          question={tolakDialogQuestion}
+          {...(tolakDialogState.kind === "open" && tolakDialogState.initialInput !== undefined
+            ? { initialInput: tolakDialogState.initialInput }
             : {})}
           onConfirm={handleTolakRegenerateConfirm}
           onClose={closeTolakDialog}

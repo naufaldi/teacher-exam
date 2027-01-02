@@ -1,5 +1,6 @@
 import { createFileRoute, useLocation, useNavigate } from "@tanstack/react-router"
 import type {
+  AnswerKeyCheckMode,
   CurriculumCatalogResponse,
   ExamSubject,
   ExamType,
@@ -38,6 +39,7 @@ import {
 import { Either } from "effect"
 import { AlertTriangle, ArrowLeft, FileText, Lock, Sparkles, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { AnswerKeyCheckSelect } from "../components/generate/answer-key-check-select.js"
 import { FokusGuruChips } from "../components/generate/fokus-guru-chips.js"
 import { GenerateErrorDialog } from "../components/generate/generate-error-dialog.js"
 import { GeneratePrefillGate } from "../components/generate/generate-prefill-gate.js"
@@ -149,6 +151,7 @@ function GeneratePage({ prefill, teacher }: { prefill: GeneratePrefill; teacher:
   const [totalSoal, setTotalSoal] = useState<number>(template?.totalSoal ?? defaultTotal)
   const [totalSoalError, setTotalSoalError] = useState<string | null>(null)
   const [reviewMode, setReviewMode] = useState<"fast" | "slow">(template?.reviewMode ?? "fast")
+  const [answerKeyCheck, setAnswerKeyCheck] = useState<AnswerKeyCheckMode>("off")
   const [fokusGuru, setFokusGuru] = useState<string>(template?.classContext ?? "")
   const [contohSoal, setContohSoal] = useState<string>(template?.exampleQuestions ?? "")
   const [composition, setComposition] = useState<Composition>(() => {
@@ -449,6 +452,7 @@ function GeneratePage({ prefill, teacher }: { prefill: GeneratePrefill; teacher:
         difficulty: kesulitan as "mudah" | "sedang" | "sulit" | "campuran",
         topics: submitTopics,
         reviewMode,
+        ...(answerKeyCheck !== "off" ? { answerKeyCheck } : {}),
         examType,
         totalSoal,
         composition,
@@ -582,6 +586,7 @@ function GeneratePage({ prefill, teacher }: { prefill: GeneratePrefill; teacher:
 
     startGenerate()
   }, [
+    answerKeyCheck,
     clearTimers,
     composition,
     contohSoal,
@@ -1275,6 +1280,8 @@ function GeneratePage({ prefill, teacher }: { prefill: GeneratePrefill; teacher:
                   </div>
                 </RadioGroup>
               </div>
+
+              <AnswerKeyCheckSelect value={answerKeyCheck} onChange={setAnswerKeyCheck} />
             </section>
 
             {/* Section C: Konteks & Referensi (PRD §8.7) */}

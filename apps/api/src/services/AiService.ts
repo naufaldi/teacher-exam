@@ -1,10 +1,11 @@
 import {
   type CurriculumValidationItem,
   CurriculumValidationItemSchema,
-  type GeneratedQuestion
+  type GeneratedQuestion,
+  GeneratedQuestionSchema
 } from "@teacher-exam/shared"
 import type { Stream } from "effect"
-import { Effect, Either, Schema } from "effect"
+import { Duration, Effect, Either, Schedule, Schema } from "effect"
 import { AiGenerationError } from "../errors"
 import { logAiEvent } from "../lib/ai-log"
 import { DEFAULT_DISCUSSION_MODEL, DEFAULT_MODEL } from "../lib/effect-ai/constants"
@@ -21,15 +22,30 @@ import { runGenerateObject, runGenerateText, runStreamText } from "../lib/effect
 import { CURRICULUM_VALIDATION_OBJECT_NAME, GENERATED_QUESTIONS_OBJECT_NAME } from "../lib/effect-ai/schema-bridge"
 import { CurriculumValidationBatchSchema } from "../lib/effect-ai/schemas/curriculum-validation"
 import { GeneratedQuestionsBatchSchema } from "../lib/effect-ai/schemas/generated-questions"
+import {
+  fromWireQuestions,
+  WireQuestionsEnvelopeSchema,
+  WireQuestionsNoFiguresEnvelopeSchema
+} from "../lib/effect-ai/schemas/generated-questions-wire"
+import { type AiOperation, aiTimeoutMs } from "../lib/effect-ai/settings"
 import { stripCodeFence } from "../lib/normalize-ai-output"
 import { parseGeneratedQuestionsStrict } from "../lib/parse-generated-questions"
 import { assertAiProviderReady, readAiProvider } from "../lib/production-ai-config"
+import { parseAiJsonArray } from "../lib/repair-ai-json"
+
+/** Extra attempts after a transient provider failure (429, 5xx, dropped connection). */
+export const AI_TRANSIENT_RETRIES = 2
+/** Upper bound of provider requests behind one structured AiService call. */
+export const MAX_REQUESTS_PER_STRUCTURED_CALL = 2 * (AI_TRANSIENT_RETRIES + 1)
+const DEFAULT_RETRY_BASE_MS = 1000
 
 export interface GenerateInput {
   system: string
   user: string
   pdfBytes?: Buffer
   expectedCount: number
+  figures?: boolean
+  operation?: AiOperation
 }
 
 export interface DiscussionInput {
@@ -47,6 +63,10 @@ export interface GenerateRawInput {
   system: string
   user: string
   pdfBytes?: Buffer
+  figures?: boolean
+  /** Skips the structured question schema for free-form output such as SVG. */
+  plainText?: boolean
+  operation?: AiOperation
 }
 
 export interface AiService {
@@ -67,6 +87,7 @@ export interface AiServiceConfig {
   model?: string
   pdfModel?: string
   discussionModel?: string
+  retryBaseMs?: number
 }
 
 interface ResolvedAiModels {
@@ -101,16 +122,12 @@ function parseCurriculumValidation(
 ): Effect.Effect<Array<CurriculumValidationItem>, AiGenerationError> {
   return Effect.gen(function*() {
     const parsed = yield* Effect.try({
-      try: () => JSON.parse(stripCodeFence(raw)) as unknown,
+      try: () => parseAiJsonArray(stripCodeFence(raw), "items"),
       catch: (cause) =>
         new AiGenerationError({
           cause: `AI returned non-JSON output: ${(cause as Error).message}`
         })
     })
-
-    if (!Array.isArray(parsed)) {
-      return yield* Effect.fail(new AiGenerationError({ cause: "AI returned non-array JSON" }))
-    }
 
     const decoded = Schema.decodeUnknownEither(Schema.Array(CurriculumValidationItemSchema))(parsed)
     if (Either.isLeft(decoded)) {
@@ -124,11 +141,40 @@ function parseCurriculumValidation(
   })
 }
 
+function withTransientRetry<A>(
+  config: AiServiceConfig,
+  effect: Effect.Effect<A, AiGenerationError>
+): Effect.Effect<A, AiGenerationError> {
+  const schedule = Schedule.exponential(Duration.millis(config.retryBaseMs ?? DEFAULT_RETRY_BASE_MS)).pipe(
+    Schedule.intersect(Schedule.recurs(AI_TRANSIENT_RETRIES))
+  )
+  return effect.pipe(Effect.retry({ schedule, while: (error) => error.kind === "transient" }))
+}
+
+function withSchemaFallback<A>(
+  objectName: string,
+  structured: Effect.Effect<A, AiGenerationError>,
+  fallback: () => Effect.Effect<A, AiGenerationError>
+): Effect.Effect<A, AiGenerationError> {
+  return structured.pipe(
+    Effect.catchIf(
+      (error) => error.kind === "schema_rejected" || error.kind === "decode_failed",
+      (error) =>
+        Effect.gen(function*() {
+          logAiEvent("ai.structured.fallback", "warn", { objectName, reason: error.kind })
+          yield* Effect.annotateCurrentSpan("ai.fallback.reason", error.kind ?? "unknown")
+          return yield* fallback()
+        })
+    )
+  )
+}
+
 function callGenerateText(
   config: AiServiceConfig,
   models: ResolvedAiModels,
   input: { system: string; user: string; pdfBytes?: Buffer },
-  slot: "text" | "pdf" | "discussion" | "validation"
+  slot: "text" | "pdf" | "discussion" | "validation",
+  operation: AiOperation
 ): Effect.Effect<string, AiGenerationError> {
   const modelLayer = config.layers[slot]
   const model = slot === "discussion" || slot === "validation"
@@ -137,13 +183,17 @@ function callGenerateText(
     ? models.pdfModel
     : models.generateModel
 
-  return runGenerateText({
-    modelLayer,
-    prompt: buildPrompt(input),
-    model,
-    logEvent: "ai.languageModel.generateText",
-    errorContext: errorContext(config)
-  })
+  return withTransientRetry(
+    config,
+    runGenerateText({
+      modelLayer,
+      prompt: buildPrompt(input),
+      model,
+      logEvent: "ai.languageModel.generateText",
+      errorContext: errorContext(config),
+      timeoutMs: aiTimeoutMs(operation)
+    })
+  )
 }
 
 function callGenerateObject<A, I extends Record<string, unknown>>(
@@ -152,7 +202,8 @@ function callGenerateObject<A, I extends Record<string, unknown>>(
   input: { system: string; user: string; pdfBytes?: Buffer },
   slot: "text" | "pdf" | "discussion" | "validation",
   schema: Schema.Schema<A, I, never>,
-  objectName: string
+  objectName: string,
+  operation: AiOperation
 ): Effect.Effect<A, AiGenerationError> {
   const modelLayer = config.layers[slot]
   const model = slot === "discussion" || slot === "validation"
@@ -161,22 +212,56 @@ function callGenerateObject<A, I extends Record<string, unknown>>(
     ? models.pdfModel
     : models.generateModel
 
-  return runGenerateObject({
-    modelLayer,
-    prompt: buildPrompt(input),
-    model,
-    logEvent: "ai.languageModel.generateObject",
-    errorContext: errorContext(config),
-    schema,
-    objectName
-  })
+  return withTransientRetry(
+    config,
+    runGenerateObject({
+      modelLayer,
+      prompt: buildPrompt(input),
+      model,
+      logEvent: "ai.languageModel.generateObject",
+      errorContext: errorContext(config),
+      schema,
+      objectName,
+      timeoutMs: aiTimeoutMs(operation)
+    })
+  )
+}
+
+function callGenerateQuestions(
+  config: AiServiceConfig,
+  models: ResolvedAiModels,
+  input: GenerateRawInput,
+  operation: AiOperation
+): Effect.Effect<ReadonlyArray<unknown>, AiGenerationError> {
+  const slot = input.pdfBytes !== undefined ? "pdf" : "text"
+  const batch: Effect.Effect<{ readonly questions: ReadonlyArray<unknown> }, AiGenerationError> =
+    config.provider !== "openai"
+      ? callGenerateObject(
+        config,
+        models,
+        input,
+        slot,
+        GeneratedQuestionsBatchSchema,
+        GENERATED_QUESTIONS_OBJECT_NAME,
+        operation
+      )
+      : callGenerateObject(
+        config,
+        models,
+        input,
+        slot,
+        input.figures === false ? WireQuestionsNoFiguresEnvelopeSchema : WireQuestionsEnvelopeSchema,
+        GENERATED_QUESTIONS_OBJECT_NAME,
+        operation
+      )
+  return batch.pipe(Effect.map(({ questions }) => fromWireQuestions(questions)))
 }
 
 export function createAiService(config: AiServiceConfig): AiService {
   const models = resolveModels(config)
 
   const getDiscussionText = (input: DiscussionInput): Effect.Effect<string, AiGenerationError> =>
-    callGenerateText(config, models, input, "discussion").pipe(
+    callGenerateText(config, models, input, "discussion", "discussion").pipe(
       Effect.map((text) => stripCodeFence(text))
     )
 
@@ -186,47 +271,49 @@ export function createAiService(config: AiServiceConfig): AiService {
       prompt: buildPrompt(input),
       model: models.discussionModel,
       logEvent: "ai.languageModel.streamText",
-      errorContext: errorContext(config)
+      errorContext: errorContext(config),
+      timeoutMs: aiTimeoutMs("discussion")
     })
 
   return {
     generateRaw(input) {
+      const operation = input.operation ?? "generate"
+      if (input.plainText === true) {
+        const textSlot = operation === "validation" ? "validation" : input.pdfBytes !== undefined ? "pdf" : "text"
+        return callGenerateText(config, models, input, textSlot, operation)
+      }
       const slot = input.pdfBytes !== undefined ? "pdf" : "text"
-      const promptInput = input.pdfBytes !== undefined
-        ? { system: input.system, user: input.user, pdfBytes: input.pdfBytes }
-        : { system: input.system, user: input.user }
-
-      return callGenerateObject(
-        config,
-        models,
-        promptInput,
-        slot,
-        GeneratedQuestionsBatchSchema,
-        GENERATED_QUESTIONS_OBJECT_NAME
-      ).pipe(
-        Effect.map((batch) => JSON.stringify(batch.questions)),
-        Effect.catchAll(() => callGenerateText(config, models, promptInput, slot))
+      return withSchemaFallback(
+        GENERATED_QUESTIONS_OBJECT_NAME,
+        callGenerateQuestions(config, models, input, operation).pipe(
+          Effect.map((questions) => JSON.stringify(questions))
+        ),
+        () => callGenerateText(config, models, input, slot, operation)
       )
     },
 
-    generate({ expectedCount, pdfBytes, system, user }) {
-      const slot = pdfBytes !== undefined ? "pdf" : "text"
+    generate(input) {
+      const { expectedCount } = input
+      const slot = input.pdfBytes !== undefined ? "pdf" : "text"
       const generateModel = slot === "pdf" ? models.pdfModel : models.generateModel
-      const promptInput = pdfBytes !== undefined ? { system, user, pdfBytes } : { system, user }
+      const operation = input.operation ?? "generate"
 
       return Effect.gen(function*() {
-        const batch = yield* callGenerateObject(
-          config,
-          models,
-          promptInput,
-          slot,
-          GeneratedQuestionsBatchSchema,
-          GENERATED_QUESTIONS_OBJECT_NAME
-        ).pipe(
-          Effect.catchAll(() =>
+        const questions = yield* withSchemaFallback(
+          GENERATED_QUESTIONS_OBJECT_NAME,
+          callGenerateQuestions(config, models, input, operation).pipe(
+            Effect.andThen((raw) =>
+              Schema.decodeUnknown(Schema.Array(GeneratedQuestionSchema))(raw).pipe(
+                Effect.mapError(() =>
+                  new AiGenerationError({ cause: "Structured output failed schema validation", kind: "decode_failed" })
+                )
+              )
+            )
+          ),
+          () =>
             Effect.gen(function*() {
-              const text = yield* callGenerateText(config, models, promptInput, slot)
-              const questions = yield* parseGeneratedQuestionsStrict(text, expectedCount).pipe(
+              const text = yield* callGenerateText(config, models, input, slot, operation)
+              return yield* parseGeneratedQuestionsStrict(text, expectedCount).pipe(
                 Effect.tapError((e) =>
                   Effect.sync(() =>
                     logAiEvent("ai.generate.parse", "warn", {
@@ -236,44 +323,45 @@ export function createAiService(config: AiServiceConfig): AiService {
                   )
                 )
               )
-              return { questions: Array.from(questions) }
             })
-          )
         )
 
-        if (batch.questions.length !== expectedCount) {
+        if (questions.length !== expectedCount) {
           return yield* Effect.fail(
             new AiGenerationError({
-              cause: `Expected ${expectedCount} questions, got ${batch.questions.length}`
+              cause: `Expected ${expectedCount} questions, got ${questions.length}`
             })
           )
         }
-        return batch.questions
+        return questions
       })
     },
 
     validateCurriculum({ expectedCount, system, user }) {
       return Effect.gen(function*() {
-        const batch = yield* callGenerateObject(
-          config,
-          models,
-          { system, user },
-          "validation",
-          CurriculumValidationBatchSchema,
-          CURRICULUM_VALIDATION_OBJECT_NAME
-        ).pipe(
-          Effect.catchAll(() =>
+        const batch = yield* withSchemaFallback(
+          CURRICULUM_VALIDATION_OBJECT_NAME,
+          callGenerateObject(
+            config,
+            models,
+            { system, user },
+            "validation",
+            CurriculumValidationBatchSchema,
+            CURRICULUM_VALIDATION_OBJECT_NAME,
+            "validation"
+          ),
+          () =>
             Effect.gen(function*() {
               const text = yield* callGenerateText(
                 config,
                 models,
                 { system, user },
+                "validation",
                 "validation"
               )
               const items = yield* parseCurriculumValidation(text)
               return { items: Array.from(items) }
             })
-          )
         )
 
         if (batch.items.length !== expectedCount) {
@@ -288,7 +376,7 @@ export function createAiService(config: AiServiceConfig): AiService {
     },
 
     generatePlainText(input) {
-      return callGenerateText(config, models, input, "text")
+      return callGenerateText(config, models, input, "text", "image")
     },
 
     generateDiscussion(input) {

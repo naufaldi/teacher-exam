@@ -7,13 +7,12 @@ import { Effect } from "effect"
 import type { ApiDatabaseError } from "../api/errors/http"
 import { runDb } from "../api/lib/db-effect"
 import { writeBatch } from "../api/lib/write-batch"
-import type { CurriculumReadError } from "../api/services/curriculum-service"
-import { CurriculumService } from "../api/services/curriculum-service"
+import type { CurriculumReadError, CurriculumService } from "../api/services/curriculum-service"
 import { DbClient } from "../api/services/db"
-import { selectChosenBabText } from "../curriculum/bab-index.js"
 import type { AiService } from "../services/AiService"
 import { validateQuestionBatch } from "../services/ValidatorService"
 import { logAiEvent } from "./ai-log"
+import { resolveExamGrounding } from "./exam-grounding"
 import { fetchExamWithQuestions } from "./exams-query"
 import { rowToQuestion } from "./question-mapper"
 
@@ -48,13 +47,7 @@ export function validateExamCurriculum(
       return yield* fetchExamWithQuestions(examId)
     }
 
-    const curriculum = yield* CurriculumService
-    const curriculumText = examRow.subject
-      ? selectChosenBabText(
-        yield* curriculum.getText(examRow.subject, examRow.grade),
-        examRow.topics
-      )
-      : (examRow.freeTopic ?? "")
+    const grounding = yield* resolveExamGrounding(examRow)
 
     const validationUpdates = yield* validateQuestionBatch({
       aiService,
@@ -66,7 +59,8 @@ export function validateExamCurriculum(
         grade: examRow.grade,
         examType: examRow.examType ?? "formatif"
       },
-      curriculumText,
+      curriculumText: grounding.material,
+      sourceMode: grounding.mode,
       questions: questionsForCurriculum
     })
 

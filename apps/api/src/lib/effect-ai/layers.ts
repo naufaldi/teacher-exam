@@ -4,7 +4,7 @@ import * as AiError from "@effect/ai/AiError"
 import * as LanguageModel from "@effect/ai/LanguageModel"
 import * as FetchHttpClient from "@effect/platform/FetchHttpClient"
 import type { HttpClient } from "@effect/platform/HttpClient"
-import { Effect, JSONSchema, Layer, Redacted, type Schema, Stream } from "effect"
+import { Effect, JSONSchema, Layer, Option, Redacted, type Schema, Stream } from "effect"
 import { createMinimaxFetch, isMinimaxDnsFallbackEnabled } from "../minimax-fetch"
 import {
   DEFAULT_DISCUSSION_MAX_TOKENS,
@@ -22,6 +22,8 @@ import {
 import { completeOpenAiParts, isOpenAiPlatform, streamOpenAiParts } from "./openai-responses"
 import type { OpenAiCompletionRequest, OpenAiFilePart } from "./openai-responses"
 import { getPromptSystemContent, getPromptUserFileParts, getPromptUserText } from "./prompt"
+import { wireSchemaFor } from "./schemas/generated-questions-wire"
+import { readPositiveInt } from "./settings"
 
 export type AiProvider = "anthropic" | "minimax" | "openai"
 
@@ -35,6 +37,13 @@ export interface ModelLayerConfig {
   maxTokens: number
   discussionMaxTokens: number
   validationMaxTokens: number
+  reasoningEffort?: ReasoningEfforts
+}
+
+export interface ReasoningEfforts {
+  generate?: string
+  discussion?: string
+  validation?: string
 }
 
 export interface ModelLayers {
@@ -109,6 +118,8 @@ function buildOpenAiJsonSchema(
   schema: Schema.Schema.Any,
   objectName: string
 ): NonNullable<OpenAiCompletionRequest["jsonSchema"]> {
+  const wire = wireSchemaFor(schema)
+  if (wire !== undefined) return { name: objectName, schema: wire }
   const document = JSONSchema.make(schema) as unknown as Record<string, unknown>
   const rest: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(document)) {
@@ -131,7 +142,9 @@ function toOpenAiRequest(
   config: Pick<ModelLayerConfig, "apiKey" | "apiUrl">,
   model: string,
   maxTokens: number,
-  options: LanguageModel.ProviderOptions
+  options: LanguageModel.ProviderOptions,
+  reasoningEffort: string | undefined,
+  signal: AbortSignal
 ): OpenAiCompletionRequest {
   const files: Array<OpenAiFilePart> = getPromptUserFileParts(options.prompt).map((part) => ({
     mediaType: part.mediaType,
@@ -145,6 +158,8 @@ function toOpenAiRequest(
     ...(isOpenAiPlatform(config.apiUrl) ? { promptCacheKey: promptCacheKey(model, system) } : {}),
     model,
     maxOutputTokens: maxTokens,
+    ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
+    signal,
     system,
     userText: getPromptUserText(options.prompt),
     files
@@ -172,15 +187,18 @@ function buildAnthropicModelLayer(
 function buildOpenAiModelLayer(
   config: Pick<ModelLayerConfig, "apiKey" | "apiUrl">,
   model: string,
-  maxTokens: number
+  maxTokens: number,
+  reasoningEffort?: string
 ): Layer.Layer<LanguageModel.LanguageModel> {
   return Layer.effect(
     LanguageModel.LanguageModel,
     LanguageModel.make({
       generateText: (options) =>
         Effect.tryPromise({
-          try: async () => {
-            const parts = await completeOpenAiParts(toOpenAiRequest(config, model, maxTokens, options))
+          try: async (signal) => {
+            const parts = await completeOpenAiParts(
+              toOpenAiRequest(config, model, maxTokens, options, reasoningEffort, signal)
+            )
             return parts.map((part) => {
               if (part.type === "text") {
                 return { type: "text" as const, text: part.text }
@@ -201,10 +219,21 @@ function buildOpenAiModelLayer(
         }),
       streamText: (options) =>
         Stream.map(
-          Stream.fromAsyncIterable(
-            streamOpenAiParts(toOpenAiRequest(config, model, maxTokens, options)),
-            (cause) => unknownOpenAiError("streamText", cause)
-          ),
+          Stream.suspend(() => {
+            const controller = new AbortController()
+            const parts = streamOpenAiParts(
+              toOpenAiRequest(config, model, maxTokens, options, reasoningEffort, controller.signal)
+            )
+            const next = Effect.tryPromise({
+              try: () => parts.next(),
+              catch: (cause) => unknownOpenAiError("streamText", cause)
+            })
+            return Stream.unfoldEffect(
+              undefined,
+              () =>
+                Effect.map(next, (part) => part.done ? Option.none() : Option.some([part.value, undefined] as const))
+            ).pipe(Stream.ensuring(Effect.sync(() => controller.abort())))
+          }),
           (part) => {
             if (part.type === "finish") {
               return {
@@ -252,10 +281,20 @@ export function buildAnthropicModelLayers(config: ModelLayerConfig): ModelLayers
 
 export function buildOpenAiModelLayers(config: ModelLayerConfig): ModelLayers {
   return {
-    text: buildOpenAiModelLayer(config, config.model, config.maxTokens),
-    pdf: buildOpenAiModelLayer(config, config.model, config.maxTokens),
-    discussion: buildOpenAiModelLayer(config, config.discussionModel, config.discussionMaxTokens),
-    validation: buildOpenAiModelLayer(config, config.discussionModel, config.validationMaxTokens)
+    text: buildOpenAiModelLayer(config, config.model, config.maxTokens, config.reasoningEffort?.generate),
+    pdf: buildOpenAiModelLayer(config, config.model, config.maxTokens, config.reasoningEffort?.generate),
+    discussion: buildOpenAiModelLayer(
+      config,
+      config.discussionModel,
+      config.discussionMaxTokens,
+      config.reasoningEffort?.discussion
+    ),
+    validation: buildOpenAiModelLayer(
+      config,
+      config.discussionModel,
+      config.validationMaxTokens,
+      config.reasoningEffort?.validation
+    )
   }
 }
 
@@ -266,6 +305,23 @@ export function buildModelLayers(config: ModelLayerConfig): ModelLayers {
   return buildAnthropicModelLayers(config)
 }
 
+function resolveTokenCaps(env: NodeJS.ProcessEnv) {
+  return {
+    maxTokens: readPositiveInt(env, "AI_MAX_TOKENS_GENERATE") ?? DEFAULT_MAX_TOKENS,
+    discussionMaxTokens: readPositiveInt(env, "AI_MAX_TOKENS_DISCUSSION") ?? DEFAULT_DISCUSSION_MAX_TOKENS,
+    validationMaxTokens: readPositiveInt(env, "AI_MAX_TOKENS_VALIDATION") ?? DEFAULT_VALIDATION_MAX_TOKENS
+  }
+}
+
+function resolveReasoningEfforts(env: NodeJS.ProcessEnv): ReasoningEfforts {
+  const efforts: ReasoningEfforts = {}
+  for (const operation of ["generate", "discussion", "validation"] as const) {
+    const effort = env[`AI_REASONING_EFFORT_${operation.toUpperCase()}`]?.trim()
+    if (effort) efforts[operation] = effort
+  }
+  return efforts
+}
+
 export function resolveAnthropicLayerConfig(env: NodeJS.ProcessEnv = process.env): ResolvedModelLayerConfig {
   return {
     provider: "anthropic",
@@ -273,9 +329,7 @@ export function resolveAnthropicLayerConfig(env: NodeJS.ProcessEnv = process.env
     model: env["AI_MODEL"]?.trim() || DEFAULT_MODEL,
     pdfModel: env["AI_MODEL"]?.trim() || DEFAULT_MODEL,
     discussionModel: env["AI_DISCUSSION_MODEL"]?.trim() || DEFAULT_DISCUSSION_MODEL,
-    maxTokens: DEFAULT_MAX_TOKENS,
-    discussionMaxTokens: DEFAULT_DISCUSSION_MAX_TOKENS,
-    validationMaxTokens: DEFAULT_VALIDATION_MAX_TOKENS
+    ...resolveTokenCaps(env)
   }
 }
 
@@ -288,9 +342,7 @@ export function resolveMinimaxLayerConfig(env: NodeJS.ProcessEnv = process.env):
     model,
     pdfModel: model,
     discussionModel: env["AI_DISCUSSION_MODEL"]?.trim() || DEFAULT_MINIMAX_DISCUSSION_MODEL,
-    maxTokens: DEFAULT_MAX_TOKENS,
-    discussionMaxTokens: DEFAULT_DISCUSSION_MAX_TOKENS,
-    validationMaxTokens: DEFAULT_VALIDATION_MAX_TOKENS
+    ...resolveTokenCaps(env)
   }
 }
 
@@ -303,9 +355,8 @@ export function resolveOpenAiLayerConfig(env: NodeJS.ProcessEnv = process.env): 
     model,
     pdfModel: model,
     discussionModel: env["AI_DISCUSSION_MODEL"]?.trim() || DEFAULT_OPENAI_DISCUSSION_MODEL,
-    maxTokens: DEFAULT_MAX_TOKENS,
-    discussionMaxTokens: DEFAULT_DISCUSSION_MAX_TOKENS,
-    validationMaxTokens: DEFAULT_VALIDATION_MAX_TOKENS
+    reasoningEffort: resolveReasoningEfforts(env),
+    ...resolveTokenCaps(env)
   }
 }
 
@@ -319,7 +370,8 @@ export function createModelLayersFromResolved(config: ResolvedModelLayerConfig):
     discussionModel: config.discussionModel,
     maxTokens: config.maxTokens,
     discussionMaxTokens: config.discussionMaxTokens,
-    validationMaxTokens: config.validationMaxTokens
+    validationMaxTokens: config.validationMaxTokens,
+    ...(config.reasoningEffort !== undefined ? { reasoningEffort: config.reasoningEffort } : {})
   })
 }
 

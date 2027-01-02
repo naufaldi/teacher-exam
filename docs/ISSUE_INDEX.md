@@ -132,6 +132,11 @@ Updated by `scripts/sync-github-progress.mjs` on merged PRs; edit rows here when
 | Extra | — | #376 | Reuse Generate settings: working templates, regenerate with the same setup, profile defaults | open | apps/web/src/routes/__test__/templates-reuse.test.tsx | — |
 | Extra | — | #394 | Deliver pembahasan to the page and stream it as it is written | open | apps/api/src/api/handlers/__test__/discussion-stream.sqlite.test.ts | — |
 | Extra | — | #396 | Make multi-row writes D1-safe and cut sequential D1 round trips | open | apps/api/src/api/handlers/__test__/exam-copy-d1.test.ts | — |
+| Extra | — | #372 | Guided question replacement with undo | open | apps/api/src/api/handlers/__test__/regenerate-guided.test.ts | — |
+| Extra | — | #387 | Strict structured output and targeted repair | open | apps/api/src/lib/effect-ai/schemas/generated-questions-wire.ts | — |
+| Extra | — | #388 | Answer key and sheet quality checks | open | apps/api/src/lib/question-quality-checks.ts | — |
+| Extra | — | #389 | Reuse exam grounding and fix prompt conflicts | open | apps/api/src/lib/exam-grounding.ts | — |
+| Extra | — | #395 | Bounded AI calls and parallel generation | open | apps/api/src/lib/generation-plan.ts | — |
 | M7 | #204 | — | M7 PRD v8 + RFC generate PDF enhancement docs | open | docs/PRD-v8-generate-pdf-enhancement.md | PR #203 |
 | M7 | #204 | #216 | M7.F0 corpus v2 richer text | open | apps/api/src/curriculum/md/ | — |
 | M7 | #204 | #207 | M7.F1 R2 upload + 3-mode schema + basic generate | open | apps/api/src/lib/pdf-upload-service.ts | PR #203 scaffold |

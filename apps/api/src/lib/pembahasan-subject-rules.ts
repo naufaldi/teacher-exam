@@ -40,7 +40,7 @@ export function resolveKnownSubjectKey(subject: string): KnownSubjectKey | null 
 export function buildPembahasanGradeRules(grade: number): ReadonlyArray<string> {
   if (grade <= 5) {
     return [
-      "Aturan kedalaman kelas 5:",
+      `Aturan kedalaman kelas ${grade}:`,
       "- **Langkah:** 2–3 langkah bernomor; pakai contoh sehari-hari (uang jajan, mainan, sekolah).",
       "- **Penjelasan:** 2–3 kalimat; ~10–15 kata per kalimat; sangat konkret.",
       "- **Opsi Lain:** 1 alasan singkat per opsi salah.",
@@ -49,7 +49,7 @@ export function buildPembahasanGradeRules(grade: number): ReadonlyArray<string> 
   }
 
   return [
-    "Aturan kedalaman kelas 6:",
+    `Aturan kedalaman kelas ${grade}:`,
     "- **Langkah:** 3–5 langkah bernomor; boleh hubungkan konsep terkait.",
     "- **Penjelasan:** 3–4 kalimat; ~12–18 kata per kalimat; istilah sederhana boleh dipakai.",
     "- **Opsi Lain:** jelaskan alasan tiap opsi salah; sebut kesalahan umum siswa sebaya jika relevan.",

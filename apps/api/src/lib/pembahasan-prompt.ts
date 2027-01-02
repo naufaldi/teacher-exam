@@ -1,3 +1,4 @@
+import type { FigureSpec } from "@teacher-exam/shared"
 import { Match } from "effect"
 import {
   buildPembahasanGradeRules,
@@ -39,6 +40,7 @@ export interface PembahasanMcqSingleQuestion {
   correct: "a" | "b" | "c" | "d"
   topic: string | null
   difficulty: string | null
+  figure?: FigureSpec | null | undefined
 }
 
 export interface PembahasanMcqMultiQuestion {
@@ -49,6 +51,7 @@ export interface PembahasanMcqMultiQuestion {
   correct: ReadonlyArray<"a" | "b" | "c" | "d">
   topic: string | null
   difficulty: string | null
+  figure?: FigureSpec | null | undefined
 }
 
 export interface PembahasanTrueFalseQuestion {
@@ -58,6 +61,7 @@ export interface PembahasanTrueFalseQuestion {
   statements: ReadonlyArray<{ text: string; answer: boolean }>
   topic: string | null
   difficulty: string | null
+  figure?: FigureSpec | null | undefined
 }
 
 export type PembahasanQuestion =
@@ -82,7 +86,8 @@ export {
   buildPembahasanGradeRules,
   buildPembahasanSubjectRules,
   isKnownPembahasanSubject,
-  normalizeSubjectLabel
+  normalizeSubjectLabel,
+  resolveKnownSubjectKey
 } from "./pembahasan-subject-rules.js"
 
 function isTypedQuestion(q: PembahasanQuestion): q is Exclude<PembahasanQuestion, PembahasanLegacyQuestion> {
@@ -109,7 +114,8 @@ export function serializeQuestionForPrompt(q: PembahasanQuestion) {
     type: q._tag,
     text: q.text,
     topic: q.topic ?? "",
-    difficulty: q.difficulty ?? ""
+    difficulty: q.difficulty ?? "",
+    ...(q.figure != null ? { figure: q.figure } : {})
   }
 
   return Match.value(q).pipe(
@@ -249,6 +255,9 @@ export function buildPembahasanPrompt(input: BuildPembahasanInput): BuiltPrompt 
     "- Pakai kata sehari-hari; hindari istilah akademik tinggi.",
     "- Boleh memakai contoh sederhana dari kehidupan sehari-hari.",
     "- Jawaban Benar wajib mengikuti format label jawaban sesuai jenis soal.",
+    ...(input.questions.some((q) => isTypedQuestion(q) && q.figure != null)
+      ? ["- Jika soal memiliki field `figure`, gunakan angka pada diagram itu dalam pembahasan."]
+      : []),
     ...gradeRules,
     ...subjectRules,
     outputBlock([...buildOutputTemplate(), ...buildAnswerLabelRules()]),

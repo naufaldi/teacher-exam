@@ -311,11 +311,11 @@ describe("POST /api/ai/generate", () => {
     })
 
     expect(res.status).toBe(201)
-    expect(fakeAiService.generateRaw).toHaveBeenCalledTimes(2)
+    expect(fakeAiService.generateRaw).toHaveBeenCalledTimes(3)
     const insertedQuestions = (insertChain.values as ReturnType<typeof vi.fn>).mock.calls[1]?.[0] as
       | Array<Record<string, unknown>>
       | undefined
-    expect(insertedQuestions?.[0]?.["payload"]).toBeNull()
+    expect(insertedQuestions?.[0]?.["payload"]).not.toHaveProperty("figure")
     expect(insertedQuestions?.[0]?.["validationStatus"]).toBe("needs_review")
     expect(insertedQuestions?.[0]?.["validationReason"]).toContain("Kunci tidak sesuai diagram")
   })
@@ -350,7 +350,7 @@ describe("POST /api/ai/generate", () => {
       | Array<Record<string, unknown>>
       | undefined
     const firstQuestion = insertedQuestions?.[0]
-    expect(firstQuestion?.["payload"]).toBeNull()
+    expect(firstQuestion?.["payload"]).not.toHaveProperty("figure")
     expect(firstQuestion?.["validationStatus"]).toBe("needs_review")
     expect(firstQuestion?.["validationReason"]).toContain("FigureSpec")
   })

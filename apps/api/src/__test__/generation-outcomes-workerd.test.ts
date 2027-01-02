@@ -31,14 +31,15 @@ function fakeQuestions(count: number) {
 
 function startFakeOpenAi(): Promise<Server> {
   const server = createServer((request, response) => {
-    request.resume()
+    let body = ""
+    request.on("data", (chunk) => (body += chunk))
     request.on("end", () => {
       if (aiMode === "broken") {
         response.writeHead(500, { "content-type": "application/json" })
         response.end(JSON.stringify({ error: { message: "synthetic provider outage" } }))
         return
       }
-      const questions = fakeQuestions(aiMode === "partial" ? 4 : 5)
+      const questions = fakeQuestions(aiMode !== "partial" ? 5 : body.includes("rencana_soal") ? 0 : 4)
       response.writeHead(200, { "content-type": "application/json" })
       response.end(JSON.stringify({
         status: "completed",

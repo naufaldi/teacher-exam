@@ -6,11 +6,14 @@ import { PdfUploadIdSchema, SchoolAddressSchema, SchoolLogoDataUrlSchema } from 
 import type { Exam, ExamWithQuestions, PublicExamWithQuestions, Question, UserProfile } from "./entities.js"
 import { SourceModeSchema } from "./pdf-upload.js"
 import {
+  AnswerKeyCheckModeSchema,
   AnswerSchema,
   ExamDifficultySchema,
   ExamSubjectSchema,
   ExamTypeSchema,
   GradeSchema,
+  QuestionTypeSchema,
+  RegenerateDirectionSchema,
   ReviewModeSchema,
   SemesterSchema,
   ValidationStatusSchema
@@ -35,6 +38,7 @@ export const GenerateExamInputSchema = Schema.Struct({
   pdfUploadId: Schema.optional(PdfUploadIdSchema),
   includePdfImages: Schema.optional(Schema.Boolean),
   asyncJob: Schema.optional(Schema.Boolean),
+  answerKeyCheck: Schema.optional(AnswerKeyCheckModeSchema),
   exampleQuestions: Schema.optional(Schema.String.pipe(Schema.maxLength(8000))),
   totalSoal: Schema.optional(Schema.Int.pipe(Schema.between(5, 50))),
   composition: Schema.optional(Schema.Struct({
@@ -108,7 +112,9 @@ export const UpdateQuestionInputSchema = Schema.Union(
 export type UpdateQuestionInput = typeof UpdateQuestionInputSchema.Type
 
 export const RegenerateQuestionInputSchema = Schema.Struct({
-  hint: Schema.optional(Schema.String)
+  hint: Schema.optional(Schema.String.pipe(Schema.maxLength(1000))),
+  type: Schema.optional(QuestionTypeSchema),
+  direction: Schema.optional(RegenerateDirectionSchema)
 })
 export type RegenerateQuestionInput = typeof RegenerateQuestionInputSchema.Type
 

@@ -10,7 +10,10 @@ import {
   type ExamType,
   GradeSchema,
   MultiAnswerSchema,
+  QualityFindingCodeSchema,
+  QuestionDifficultySchema,
   QuestionStatusSchema,
+  QuestionTypeSchema,
   ReviewModeSchema,
   SemesterSchema,
   ValidationStatusSchema
@@ -105,6 +108,12 @@ const Options4Schema = Schema.Struct({
   d: Schema.NonEmptyString
 })
 
+export const QualityFindingSchema = Schema.Struct({
+  code: QualityFindingCodeSchema,
+  message: Schema.NonEmptyString
+})
+export type QualityFinding = typeof QualityFindingSchema.Type
+
 const QuestionCommonFields = {
   id: QuestionIdSchema,
   examId: ExamIdSchema,
@@ -117,6 +126,9 @@ const QuestionCommonFields = {
   validationReason: Schema.NullOr(Schema.String),
   /** True when bulk generate could not produce this soal; guru should use Regenerate. */
   generationFailed: Schema.optional(Schema.Boolean),
+  intendedType: Schema.optional(QuestionTypeSchema),
+  cognitiveLevel: Schema.optional(CognitiveLevelSchema),
+  qualityFindings: Schema.optional(Schema.Array(QualityFindingSchema)),
   sourcePage: Schema.optional(Schema.Int.pipe(Schema.between(1, 10_000))),
   figure: Schema.optional(Schema.NullOr(FigureSpecSchema)),
   image: Schema.optional(Schema.NullOr(SoalImageSchema)),
@@ -255,7 +267,7 @@ const GeneratedBaseFields = {
   number: Schema.Int,
   text: Schema.NonEmptyString,
   topic: Schema.String,
-  difficulty: Schema.String,
+  difficulty: QuestionDifficultySchema,
   cognitive_level: Schema.optional(CognitiveLevelSchema),
   figure: Schema.optional(Schema.Unknown)
 } as const

@@ -1,21 +1,21 @@
 import * as HttpApiBuilder from "@effect/platform/HttpApiBuilder"
 import { exams, questions } from "@teacher-exam/db"
-import { RegenerateQuestionInputSchema, resolveExamSubjectLabel, UpdateQuestionInputSchema } from "@teacher-exam/shared"
+import { RegenerateQuestionInputSchema, UpdateQuestionInputSchema } from "@teacher-exam/shared"
 import { and, eq, ne } from "drizzle-orm"
 import { Effect, Either } from "effect"
-import { selectChosenBabText } from "../../curriculum/bab-index.js"
-import { validateGeneratedQuestionLatex } from "../../lib/latex-validator.js"
-import { normalizeMatematikaLatexField } from "../../lib/normalize-matematika-latex.js"
-import { buildRegeneratePrompt } from "../../lib/prompt"
+import { isAiTimeout } from "../../lib/effect-ai/errors"
+import { AI_TIMEOUT_MESSAGE } from "../../lib/effect-ai/provider-http"
+import { resolveExamGrounding } from "../../lib/exam-grounding"
 import { rowToQuestion } from "../../lib/question-mapper"
+import { planReplacement } from "../../lib/question-replacement"
+import { readSnapshot } from "../../lib/question-snapshot"
 import { buildQuestionUpdate, hasContentEdit, hasQuestionChanges } from "../../lib/question-update"
 import { TeacherExamApi } from "../definition"
-import { ApiAiError, ApiDatabaseError, ApiNotFound, ApiValidationError422NoDetails } from "../errors/http"
+import { ApiAiError, ApiConflict, ApiDatabaseError, ApiNotFound, ApiValidationError422NoDetails } from "../errors/http"
 import { runDb } from "../lib/db-effect"
 import { decodeOrFail422 } from "../lib/validate-payload"
 import { CurrentUser } from "../middleware/auth"
 import { AiClient } from "../services/ai"
-import { CurriculumService } from "../services/curriculum-service"
 import { DbClient } from "../services/db"
 import { questionsChanged } from "./discussion-effects"
 import { addQuestionEffect, deleteQuestionEffect, reorderQuestionsEffect } from "./question-compose-effects"
@@ -27,6 +27,18 @@ import {
 } from "./question-image-effects"
 
 const REGENERATE_FAILED_MESSAGE = "Soal pengganti gagal dibuat. Coba lagi sebentar lagi."
+
+function writeReplacement(row: typeof questions.$inferSelect, columns: Record<string, unknown>) {
+  return Effect.gen(function*() {
+    const db = yield* DbClient
+    const [updated] = yield* runDb(db.update(questions).set(columns).where(eq(questions.id, row.id)).returning())
+    if (!updated) {
+      return yield* Effect.fail(new ApiDatabaseError({ error: "Question disappeared", code: "DATABASE_ERROR" }))
+    }
+    yield* runDb(db.update(exams).set(questionsChanged()).where(eq(exams.id, row.examId)))
+    return rowToQuestion(updated)
+  })
+}
 
 export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (handlers) =>
   handlers
@@ -76,7 +88,6 @@ export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (
         const db = yield* DbClient
 
         const input = yield* decodeOrFail422(RegenerateQuestionInputSchema, payload)
-        const hint = input.hint
 
         const ownerRows = yield* runDb(
           db
@@ -97,112 +108,51 @@ export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (
 
         const siblingRows = yield* runDb(
           db
-            .select({ text: questions.text })
+            .select()
             .from(questions)
             .where(and(eq(questions.examId, question.examId), ne(questions.id, id)))
         )
 
-        const siblingTexts = siblingRows.map((r) => r.text)
-        const examSubjectLabel = resolveExamSubjectLabel({
-          subject: exam.subject,
-          subjectLabel: exam.subjectLabel
-        })
-        const isMatematika = exam.subject === "matematika" || examSubjectLabel === "Matematika"
-        const curriculum = yield* CurriculumService
-        const curriculumText = exam.subject
-          ? selectChosenBabText(
-            yield* curriculum.getText(exam.subject, exam.grade).pipe(
-              Effect.mapError(
-                () => new ApiDatabaseError({ error: "Curriculum lookup failed", code: "DATABASE_ERROR" })
-              )
-            ),
-            exam.topics
+        const grounding = yield* resolveExamGrounding(exam, question.topic ?? undefined).pipe(
+          Effect.mapError(
+            () => new ApiDatabaseError({ error: "Curriculum lookup failed", code: "DATABASE_ERROR" })
           )
-          : (exam.freeTopic ?? "")
-        const { system, user } = buildRegeneratePrompt({
-          grade: exam.grade,
-          subjectLabel: examSubjectLabel,
-          ...(exam.subject !== null ? { examSubject: exam.subject } : {}),
-          topic: question.topic ?? exam.topics[0] ?? examSubjectLabel,
-          difficulty: question.difficulty ?? exam.difficulty,
-          siblingTexts,
-          hint,
-          curriculumText
+        )
+        const plan = planReplacement({
+          exam,
+          row: question,
+          original: rowToQuestion(question),
+          siblings: siblingRows.map((row) => rowToQuestion(row)),
+          grounding,
+          input
         })
 
-        const aiResult = yield* Effect.either(aiService.generate({ system, user, expectedCount: 1 }))
+        const aiResult = yield* Effect.either(aiService.generate(plan.request))
         if (Either.isLeft(aiResult)) {
           return yield* Effect.fail(
-            new ApiAiError({ error: REGENERATE_FAILED_MESSAGE, code: "AI_ERROR" })
-          )
-        }
-        const result = aiResult.right
-
-        if (result.length === 0 || !result[0]) {
-          return yield* Effect.fail(
-            new ApiAiError({ error: REGENERATE_FAILED_MESSAGE, code: "AI_ERROR" })
-          )
-        }
-
-        let generated = result[0]
-        if (generated._tag !== "mcq_single") {
-          return yield* Effect.fail(
-            new ApiAiError({ error: REGENERATE_FAILED_MESSAGE, code: "AI_ERROR" })
-          )
-        }
-
-        if (isMatematika) {
-          generated = {
-            ...generated,
-            text: normalizeMatematikaLatexField(generated.text),
-            option_a: normalizeMatematikaLatexField(generated.option_a),
-            option_b: normalizeMatematikaLatexField(generated.option_b),
-            option_c: normalizeMatematikaLatexField(generated.option_c),
-            option_d: normalizeMatematikaLatexField(generated.option_d)
-          }
-        }
-
-        const latexResult = isMatematika
-          ? validateGeneratedQuestionLatex(generated)
-          : { _tag: "valid" as const }
-        const validationReason = latexResult._tag === "invalid"
-          ? `LaTeX validation failed: ${latexResult.reason}`
-          : null
-
-        const updatedRows = yield* runDb(
-          db
-            .update(questions)
-            .set({
-              type: "mcq_single",
-              text: generated.text,
-              optionA: generated.option_a,
-              optionB: generated.option_b,
-              optionC: generated.option_c,
-              optionD: generated.option_d,
-              correctAnswer: generated.correct_answer,
-              payload: null,
-              status: "pending" as const,
-              topic: generated.topic,
-              difficulty: generated.difficulty,
-              validationStatus: validationReason !== null ? ("needs_review" as const) : null,
-              validationReason
+            new ApiAiError({
+              error: isAiTimeout(aiResult.left) ? AI_TIMEOUT_MESSAGE : REGENERATE_FAILED_MESSAGE,
+              code: "AI_ERROR"
             })
-            .where(eq(questions.id, id))
-            .returning()
-        )
-
-        const updatedRow = updatedRows[0]
-        if (!updatedRow) {
+          )
+        }
+        const generated = aiResult.right[0]
+        if (generated === undefined || generated._tag !== plan.type) {
           return yield* Effect.fail(
-            new ApiDatabaseError({ error: "Question disappeared", code: "DATABASE_ERROR" })
+            new ApiAiError({ error: REGENERATE_FAILED_MESSAGE, code: "AI_ERROR" })
           )
         }
 
-        yield* runDb(
-          db.update(exams).set(questionsChanged()).where(eq(exams.id, question.examId))
-        )
-
-        return rowToQuestion(updatedRow)
+        return yield* writeReplacement(question, plan.toColumns(generated))
+      }))
+    .handle("undoRegenerateQuestion", ({ path }) =>
+      Effect.gen(function*() {
+        const { row } = yield* loadOwnedQuestion(path.id)
+        const snapshot = readSnapshot(row.payload)
+        if (snapshot === undefined) {
+          return yield* Effect.fail(new ApiConflict({ error: "Soal sebelumnya tidak tersedia lagi." }))
+        }
+        return yield* writeReplacement(row, snapshot)
       }))
     .handle("setQuestionImage", ({ path, payload }) => setQuestionImageEffect(path.id, payload))
     .handle("uploadQuestionImage", ({ path, payload }) => uploadQuestionImageEffect(path.id, payload))
