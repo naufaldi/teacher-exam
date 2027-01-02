@@ -14,12 +14,6 @@ export const ExportVariantSchema = Schema.Literal(
 )
 export type ExportVariant = typeof ExportVariantSchema.Type
 
-export const ExportQuerySchema = Schema.Struct({
-  format: ExportFormatSchema,
-  variant: Schema.optional(ExportVariantSchema)
-})
-export type ExportQuery = typeof ExportQuerySchema.Type
-
 export const ExportOptionsSchema = Schema.Struct({
   variant: ExportVariantSchema
 })
@@ -31,5 +25,3 @@ export const ExportUrlParamsSchema = Schema.Struct({
   variant: Schema.optional(ExportVariantSchema)
 })
 export type ExportUrlParams = typeof ExportUrlParamsSchema.Type
-
-export const DEFAULT_EXPORT_VARIANT: ExportVariant = "soal"

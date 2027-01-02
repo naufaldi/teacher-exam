@@ -173,8 +173,6 @@ export const SubmitSessionResponseSchema = Schema.Struct({
 })
 export type SubmitSessionResponse = typeof SubmitSessionResponseSchema.Type
 
-export type SessionListResponse = ReadonlyArray<ExamSession>
-
 // ── Teacher delivery views ─────────────────────────────────
 export const TeacherSessionSummarySchema = Schema.Struct({
   ...ExamSessionSchema.fields,

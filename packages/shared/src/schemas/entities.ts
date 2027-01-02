@@ -40,7 +40,6 @@ export const brandUserId = (id: string): UserId => Schema.decodeSync(UserIdSchem
 export const brandExamId = (id: string): ExamId => Schema.decodeSync(ExamIdSchema)(id)
 export const brandQuestionId = (id: string): QuestionId => Schema.decodeSync(QuestionIdSchema)(id)
 export const brandPdfUploadId = (id: string): PdfUploadId => Schema.decodeSync(PdfUploadIdSchema)(id)
-export const brandTemplateId = (id: string): TemplateId => Schema.decodeSync(TemplateIdSchema)(id)
 
 // ── User profile ───────────────────────────────────────────
 export const SCHOOL_ADDRESS_MAX = 200

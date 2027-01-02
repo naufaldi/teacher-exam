@@ -71,8 +71,6 @@ export const TemplateApplyResponseSchema = Schema.Struct({
 }).pipe(Schema.filter((config) => hasSubject(config)))
 export type TemplateApplyResponse = typeof TemplateApplyResponseSchema.Type
 
-export type TemplateListResponse = ReadonlyArray<ExamTemplate>
-
 /** Generate settings recovered from one of the teacher's own sheets. */
 export const ExamGenerateConfigSchema = Schema.Struct({
   ...TemplateConfigFields,
