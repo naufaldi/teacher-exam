@@ -14,6 +14,7 @@
     "curriculum:stats": "node --import tsx/esm scripts/curriculum-stats.ts",
     "qa:samples": "node --env-file-if-exists=../../.env --import tsx/esm scripts/qa-generate-samples.ts",
     "qa:phase1": "node --env-file-if-exists=../../.env --import tsx/esm scripts/qa-phase1-sampling.ts",
+    "bench:parallel": "node --env-file-if-exists=../../.env --import tsx/esm scripts/bench-parallel-generation.ts",
     "qa:live-ai": "node --env-file-if-exists=../../.env --import tsx/esm scripts/ai-provider-smoke.ts",
     "db:seed:dev": "node --env-file-if-exists=../../.env --import tsx/esm scripts/seed-dev-guru.ts",
     "admin:bootstrap": "node --env-file-if-exists=../../.env --import tsx/esm scripts/bootstrap-super-admin.ts",

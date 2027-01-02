@@ -71,6 +71,13 @@ it("marks pembahasan stale when a question is replaced", async () => {
   expect((await exam()).discussionStale).toBe(true)
 })
 
+it("marks pembahasan stale when a replacement is undone", async () => {
+  await send("POST", "/questions/q/regenerate", {})
+  fixture.store.exec("UPDATE exams SET discussion_stale = 0 WHERE id = 'e'")
+  expect((await send("POST", "/questions/q/undo-regenerate")).status).toBe(200)
+  expect((await exam()).discussionStale).toBe(true)
+})
+
 it("leaves sheets without pembahasan unmarked", async () => {
   await send("PATCH", "/questions/q2", { text: "Baru?" })
   expect((await exam("empty")).discussionStale).toBeUndefined()

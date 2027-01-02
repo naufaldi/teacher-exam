@@ -2,6 +2,9 @@
  * Direct OpenAI Responses API client over global fetch, so it runs the same on Node and
  * Cloudflare Workers (no runtime module resolution).
  */
+import type { AiFailureKind } from "../../errors"
+import { classifyHttpFailure } from "./errors"
+
 export interface OpenAiFilePart {
   readonly mediaType: string
   readonly fileName?: string
@@ -23,6 +26,8 @@ export interface OpenAiCompletionRequest {
   readonly files: ReadonlyArray<OpenAiFilePart>
   readonly jsonSchema?: OpenAiJsonSchemaRequest
   readonly promptCacheKey?: string
+  readonly reasoningEffort?: string
+  readonly signal?: AbortSignal
 }
 
 export interface OpenAiFinishPart {
@@ -249,6 +254,9 @@ function requestPayload(
   if (request.promptCacheKey !== undefined) {
     payload["prompt_cache_key"] = request.promptCacheKey
   }
+  if (request.reasoningEffort !== undefined) {
+    payload["reasoning"] = { effort: request.reasoningEffort }
+  }
   if (request.jsonSchema !== undefined) {
     payload["text"] = {
       format: {
@@ -311,6 +319,14 @@ function readUsage(body: { readonly usage?: OpenAiUsageBody }): OpenAiFinishPart
 
 const defaultApiUrl = "https://api.openai.com/v1"
 
+class OpenAiHttpError extends Error {
+  readonly kind: AiFailureKind
+  constructor(status: number, kind: AiFailureKind) {
+    super(`OpenAI Responses API returned HTTP ${status}`)
+    this.kind = kind
+  }
+}
+
 async function postResponses(request: OpenAiCompletionRequest, extra: Record<string, unknown> = {}): Promise<Response> {
   const base = (request.apiUrl ?? defaultApiUrl).replace(/\/+$/, "")
   const response = await globalThis.fetch(`${base}/responses`, {
@@ -319,11 +335,12 @@ async function postResponses(request: OpenAiCompletionRequest, extra: Record<str
       authorization: `Bearer ${request.apiKey}`,
       "content-type": "application/json"
     },
-    body: requestBody(request, extra, base === defaultApiUrl)
+    body: requestBody(request, extra, base === defaultApiUrl),
+    ...(request.signal !== undefined ? { signal: request.signal } : {})
   })
   if (!response.ok) {
-    await response.body?.cancel()
-    throw new Error(`OpenAI Responses API returned HTTP ${response.status}`)
+    const body = await response.text().catch(() => "")
+    throw new OpenAiHttpError(response.status, classifyHttpFailure(response.status, body.slice(0, 4000)))
   }
   return response
 }

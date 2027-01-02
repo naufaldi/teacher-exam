@@ -3,7 +3,7 @@ import { CURRICULUM_CORPUS } from "../../curriculum/corpus.js"
 import { corpusBlock } from "../prompt-blocks.js"
 import { buildExamPrompt, buildRegeneratePrompt } from "../prompt.js"
 
-const CORPUS_START = "--- KORPUS BUKU SISWA (Kurikulum Merdeka, Fase C) ---\n"
+const CORPUS_START = "--- KORPUS BUKU SISWA (Kurikulum Merdeka) ---\n"
 const CORPUS_END = "\n--- AKHIR KORPUS ---"
 
 function corpusBody(block: string): string {
@@ -136,7 +136,7 @@ describe("parameter JSON in the user message", () => {
     })
 
     expect(user).toBe(
-      "{\"kelas\":5,\"mata_pelajaran\":\"Matematika\",\"topik\":\"Pecahan\",\"kesulitan\":\"sedang\",\"hindari_soal_mirip\":[\"Soal lama\"]}"
+      "{\"kelas\":5,\"mata_pelajaran\":\"Matematika\",\"topik\":\"Pecahan\",\"kesulitan\":\"sedang\",\"jenis_soal\":\"mcq_single\",\"hindari_soal_mirip\":[\"Soal lama\"]}"
     )
   })
 })

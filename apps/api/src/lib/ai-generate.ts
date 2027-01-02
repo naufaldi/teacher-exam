@@ -1,7 +1,7 @@
 import type { SqlClient } from "@effect/sql/SqlClient"
 import { exams, generationJobs, questions } from "@teacher-exam/db"
 import { formatExamTitle, normalizeExamType, validateGenerateExamInput } from "@teacher-exam/shared"
-import type { GeneratedQuestion, GenerateExamInput, Question } from "@teacher-exam/shared"
+import type { GenerateExamInput, Question } from "@teacher-exam/shared"
 import { recordFunnelStage } from "@teacher-exam/shared/funnel"
 import { Data, Effect, Either } from "effect"
 import type { ApiDatabaseError } from "../api/errors/http"
@@ -12,30 +12,29 @@ import { DbClient } from "../api/services/db"
 import type { ObjectStorage } from "../api/services/object-storage"
 import { selectChosenBabText } from "../curriculum/bab-index.js"
 import { isReadySibiPdfForGenerate } from "../curriculum/catalog.js"
-import { AiGenerationError } from "../errors"
+import type { AiGenerationError } from "../errors"
 import { type AiService } from "../services/AiService"
 import {
   convertGeneratedToQuestion,
   examSubjectInsertFields,
-  failureReasonForNumber,
-  generatedDiagramNeedsRetry,
-  makeFakeQuestionShape,
   makePlaceholderQuestion,
   resolveInputSubjectLabel
 } from "./ai-generate-mappers"
 import { logAiEvent } from "./ai-log"
+import { checkAnswerKeys } from "./answer-key-check"
 import { attachTopicDiagram } from "./attach-topic-diagram"
 import { EXAM_SUBJECT_ENUM_MIGRATE_MESSAGE, isExamSubjectEnumMismatch } from "./db-errors"
-import { EXAM_TYPE_PROFILE, resolveComposition } from "./exam-type-profile"
+import { generationBudgetMs } from "./effect-ai/settings"
+import { EXAM_TYPE_PROFILE, resolveComposition, resolveDifficultyDist } from "./exam-type-profile"
 import { fetchExamWithQuestions } from "./exams-query"
+import { type GeneratedSheet, generateQuestions, withinDeadline } from "./generate-questions"
 import { createGenerationJob, type GenerationLease, ownsGenerationJob } from "./generation-job-service"
 import { trackDirectGeneration, trackQueuedGenerationRequest } from "./generation-outcomes"
-import { type LatexValidationResult, validateGeneratedQuestionLatex } from "./latex-validator"
+import { planGeneration, type PlannedSlot, splitGenerationPlan } from "./generation-plan"
 import { normalizeGeneratedQuestionLatexFields } from "./normalize-matematika-latex.js"
-import { type ParsedItemFailure, parseGeneratedQuestions } from "./parse-generated-questions"
 import { loadReadyPdfUpload, requireOwnedPdfUpload, verifyReadyPdfUpload } from "./pdf-upload-service"
-import { buildExamPrompt } from "./prompt"
 import { questionToRow } from "./question-mapper"
+import { applyQualityFindings, checkSheetQuality, qualityScores, type SheetFindings } from "./question-quality-checks"
 import { agenticSearch } from "./retrieval/agentic-search"
 import {
   appendTeacherPdfMaterial,
@@ -43,163 +42,48 @@ import {
   resolveRetrievalContext
 } from "./retrieval/retrieval-service"
 import { activeFunnelSink } from "./sentry"
-import { shouldValidateLatexForGenerate } from "./should-validate-latex.js"
+import { shouldValidateLatexForGenerate, supportsFigures } from "./should-validate-latex.js"
 import { citeQuestionSourcePage } from "./source-page"
 
 class CompositionValidationError extends Data.TaggedError("CompositionValidationError")<{
   message: string
 }> {}
 
-type SalvageGenerationResult = {
-  questions: ReadonlyArray<Question>
-  generationIncomplete: boolean
-  failedQuestionNumbers: ReadonlyArray<number>
-}
-
-async function generateWithSalvage(
-  aiService: AiService,
-  request: {
-    system: string
-    user: string
-    pdfBytes?: Buffer
-    expectedCount: number
-    shouldValidateLatex: boolean
-    reviewMode: "fast" | "slow"
+/** Builds the stored questions for a generated sheet, with placeholders for gaps. */
+function sheetQuestions(
+  sheet: GeneratedSheet,
+  plan: ReadonlyArray<PlannedSlot>,
+  meta: {
     examId: string
     createdAt: Date
-    includePdfImages?: boolean
+    reviewMode: "fast" | "slow"
+    validateLatex: boolean
     topics: ReadonlyArray<string>
   }
-): Promise<Either.Either<SalvageGenerationResult, AiGenerationError>> {
-  const maxAttempts = request.shouldValidateLatex ? 3 : 2
-  let lastSalvage:
-    | {
-      valid: ReadonlyArray<GeneratedQuestion>
-      failed: ReadonlyArray<ParsedItemFailure>
-      missingNumbers: ReadonlyArray<number>
-      latexByNumber: Map<number, LatexValidationResult>
+): Array<Question> {
+  return plan.map((slot) => {
+    const accepted = sheet.accepted.get(slot.number)
+    if (accepted === undefined) {
+      const reason = sheet.failures.get(slot.number) ?? "Soal tidak ada dalam output AI."
+      return {
+        ...makePlaceholderQuestion(meta.examId, slot.number, meta.createdAt, reason),
+        intendedType: slot.type,
+        topic: slot.topic,
+        difficulty: slot.difficulty
+      }
     }
-    | null = null
-  let lastParseError: AiGenerationError | null = null
-
-  const devSimulateSalvage = process.env["DEV_SIMULATE_SALVAGE"] === "1"
-
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const rawResult = devSimulateSalvage
-      ? Either.right(
-        JSON.stringify(
-          Array.from({ length: request.expectedCount }, (_, i) => {
-            const n = i + 1
-            if (n === request.expectedCount) {
-              return { ...makeFakeQuestionShape(n), correct_answer: "z" }
-            }
-            return makeFakeQuestionShape(n)
-          })
-        )
-      )
-      : await Effect.runPromise(
-        Effect.either(
-          aiService.generateRaw({
-            system: request.system,
-            user: request.user,
-            ...(request.pdfBytes !== undefined ? { pdfBytes: request.pdfBytes } : {})
-          })
-        )
-      )
-    if (Either.isLeft(rawResult)) return Either.left(rawResult.left)
-
-    const parsed = parseGeneratedQuestions(rawResult.right, request.expectedCount)
-    if (Either.isLeft(parsed)) {
-      lastParseError = parsed.left
-      continue
-    }
-
-    const { failed, missingNumbers, valid } = parsed.right
-    const latexByNumber = new Map<number, LatexValidationResult>()
-    for (const question of valid) {
-      latexByNumber.set(
-        question.number,
-        request.shouldValidateLatex
-          ? validateGeneratedQuestionLatex(question)
-          : { _tag: "valid" }
-      )
-    }
-
-    const hasInvalidLatex = [...latexByNumber.values()].some((r) => r._tag === "invalid")
-    const hasDiagramMismatch = valid.some((question) => generatedDiagramNeedsRetry(question))
-    lastSalvage = { valid, failed, missingNumbers, latexByNumber }
-    if (!hasInvalidLatex && !hasDiagramMismatch) break
-  }
-
-  if (!lastSalvage) {
-    if (lastParseError) return Either.left(lastParseError)
-    return Either.left(new AiGenerationError({ cause: "AI generation produced no output" }))
-  }
-
-  const validNumbers = new Set(lastSalvage.valid.map((q) => q.number))
-  const failedQuestionNumbers: Array<number> = []
-  for (let n = 1; n <= request.expectedCount; n++) {
-    if (!validNumbers.has(n)) failedQuestionNumbers.push(n)
-  }
-  const generationIncomplete = failedQuestionNumbers.length > 0
-
-  if (lastSalvage.valid.length === 0 && failedQuestionNumbers.length === 0) {
-    return Either.left(new AiGenerationError({ cause: "AI generation produced no valid questions" }))
-  }
-
-  logAiEvent("api.ai.generate.salvage", "warn", {
-    path: "/api/ai/generate",
-    valid: lastSalvage.valid.length,
-    failedItems: lastSalvage.failed.length,
-    missing: lastSalvage.missingNumbers.length,
-    gaps: failedQuestionNumbers.length
-  })
-
-  const statusForValid: "accepted" | "pending" = request.reviewMode === "fast" ? "accepted" : "pending"
-
-  const byNumber = new Map<number, Question>()
-  for (const q of lastSalvage.valid) {
-    const latex = lastSalvage.latexByNumber.get(q.number) ?? { _tag: "valid" as const }
-    const stored = request.shouldValidateLatex ? normalizeGeneratedQuestionLatexFields(q) : q
-    byNumber.set(
-      q.number,
-      convertGeneratedToQuestion(
-        attachTopicDiagram(stored, request.topics),
-        {
-          id: crypto.randomUUID(),
-          examId: request.examId,
-          number: q.number,
-          status: statusForValid,
-          createdAt: request.createdAt
-        },
-        latex
-      )
+    const stored = meta.validateLatex ? normalizeGeneratedQuestionLatexFields(accepted.question) : accepted.question
+    return convertGeneratedToQuestion(
+      attachTopicDiagram(stored, meta.topics),
+      {
+        id: crypto.randomUUID(),
+        examId: meta.examId,
+        number: slot.number,
+        status: meta.reviewMode === "fast" ? "accepted" : "pending",
+        createdAt: meta.createdAt
+      },
+      accepted.latex
     )
-  }
-
-  for (const number of failedQuestionNumbers) {
-    if (byNumber.has(number)) continue
-    byNumber.set(
-      number,
-      makePlaceholderQuestion(
-        request.examId,
-        number,
-        request.createdAt,
-        failureReasonForNumber(number, lastSalvage.failed, lastSalvage.missingNumbers)
-      )
-    )
-  }
-
-  const questions: Array<Question> = []
-  for (let n = 1; n <= request.expectedCount; n++) {
-    const row = byNumber.get(n)
-    if (row) questions.push(row)
-  }
-
-  return Either.right({
-    questions,
-    generationIncomplete,
-    failedQuestionNumbers
   })
 }
 
@@ -320,42 +204,48 @@ export function executeGenerateExam(
 
     const resolvedExamId = opts?.examId ?? examId
 
-    const { system, user } = buildExamPrompt({
-      examType,
-      difficulty: input.difficulty,
-      ...(input.subject !== undefined ? { examSubject: input.subject } : {}),
-      subjectLabel: resolveInputSubjectLabel(input),
-      grade: input.grade,
-      topics: [...promptTopics],
-      totalSoal,
-      composition,
-      curriculumText,
+    const subjectLabel = resolveInputSubjectLabel(input)
+    const validateLatex = shouldValidateLatexForGenerate({
       sourceMode,
-      pdfAttached: pdfBytes !== undefined,
-      classContext: input.classContext,
-      exampleQuestions: input.exampleQuestions
+      ...(input.subject !== undefined ? { subject: input.subject } : {}),
+      subjectLabel
     })
+    const spec = {
+      composition,
+      difficultyDist: resolveDifficultyDist(examType, input.difficulty, totalSoal),
+      topics: promptTopics
+    }
+    const plan = planGeneration(spec)
+    const deadline = handlerT0 + generationBudgetMs()
 
-    const generated = yield* Effect.tryPromise({
-      try: () =>
-        generateWithSalvage(aiService, {
-          system,
-          user,
-          ...(pdfBytes !== undefined ? { pdfBytes } : {}),
-          expectedCount: totalSoal,
-          shouldValidateLatex: shouldValidateLatexForGenerate({
-            sourceMode,
-            ...(input.subject !== undefined ? { subject: input.subject } : {}),
-            subjectLabel: resolveInputSubjectLabel(input)
-          }),
-          reviewMode: input.reviewMode,
-          examId: resolvedExamId,
-          createdAt: now,
-          includePdfImages: input.includePdfImages === true,
-          topics: [...promptTopics]
+    const generated = yield* Effect.either(
+      generateQuestions({
+        aiService,
+        prompt: {
+          examType,
+          difficulty: input.difficulty,
+          ...(input.subject !== undefined ? { examSubject: input.subject } : {}),
+          subjectLabel,
+          grade: input.grade,
+          topics: [...promptTopics],
+          totalSoal,
+          composition,
+          curriculumText,
+          sourceMode,
+          pdfAttached: pdfBytes !== undefined,
+          classContext: input.classContext,
+          exampleQuestions: input.exampleQuestions
+        },
+        parts: splitGenerationPlan(plan, {
+          enabled: process.env["AI_PARALLEL_GENERATION"] === "1",
+          pdfAttached: pdfBytes !== undefined
         }),
-      catch: (cause) => new AiGenerationError({ cause })
-    })
+        pdfBytes,
+        figures: supportsFigures(input.subject, subjectLabel),
+        validateLatex,
+        deadline
+      })
+    )
     if (Either.isLeft(generated)) {
       const err = generated.left
       logAiEvent("api.ai.generate", "warn", {
@@ -365,11 +255,44 @@ export function executeGenerateExam(
       return { _tag: "ai_error", message: String((err as { cause?: unknown }).cause) }
     }
 
-    const insertedQuestions = generated.right.questions.map((question) =>
-      citeQuestionSourcePage(question, curriculumText)
+    const sheet = sheetQuestions(generated.right, plan, {
+      examId: resolvedExamId,
+      createdAt: now,
+      reviewMode: input.reviewMode,
+      validateLatex,
+      topics: promptTopics
+    })
+    const findings = checkSheetQuality(sheet, { ...spec, chosenDifficulty: input.difficulty })
+    const keyFindings = yield* withinDeadline(
+      checkAnswerKeys(
+        aiService,
+        { subject: subjectLabel, grade: input.grade, material: curriculumText },
+        sheet,
+        input.answerKeyCheck ?? "off"
+      ),
+      deadline
+    ).pipe(Effect.orElseSucceed((): SheetFindings => new Map()))
+    for (const [number, found] of keyFindings) findings.set(number, [...(findings.get(number) ?? []), ...found])
+    const scores = qualityScores(findings, totalSoal)
+    yield* Effect.forEach(
+      Object.entries(scores),
+      ([name, score]) => Effect.annotateCurrentSpan(`quality.${name}`, score),
+      { discard: true }
+    ).pipe(Effect.withSpan("exam.quality"))
+    logAiEvent("api.ai.generate.quality", "info", { examId: resolvedExamId, flagged: findings.size, scores })
+
+    const insertedQuestions = sheet.map((question) =>
+      citeQuestionSourcePage(applyQualityFindings(question, findings.get(question.number)), curriculumText)
     )
-    const generationIncomplete = generated.right.generationIncomplete
-    const failedQuestionNumbers = [...generated.right.failedQuestionNumbers]
+    const failedQuestionNumbers = plan.map((slot) => slot.number).filter((n) => !generated.right.accepted.has(n))
+    const generationIncomplete = failedQuestionNumbers.length > 0
+    if (generationIncomplete) {
+      logAiEvent("api.ai.generate.salvage", "warn", {
+        path: "/api/ai/generate",
+        valid: generated.right.accepted.size,
+        gaps: failedQuestionNumbers.length
+      })
+    }
 
     const db = yield* DbClient
     const writes = []

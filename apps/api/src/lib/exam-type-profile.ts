@@ -87,6 +87,32 @@ export const EXAM_TYPE_PROFILE: Record<ExamType, ExamTypeProfile> = {
   }
 }
 
+/** Exam-type guidance adapted to the grade's phase and the number of chosen topics. */
+export function resolveExamGuidance(
+  examType: ExamType,
+  grade: number,
+  topicCount: number
+): Pick<ExamTypeProfile, "cognitiveLevels" | "stemHint" | "promptPreamble"> {
+  const { cognitiveLevels, promptPreamble, stemHint } = EXAM_TYPE_PROFILE[examType]
+  if (grade <= 2) {
+    return {
+      cognitiveLevels: ["C1", "C2"],
+      promptPreamble: `Lembar ini untuk ${
+        EXAM_TYPE_PROFILE[examType].kopLabel
+      } bagi pembaca awal. Ukur pengenalan dan pemahaman konkret.`,
+      stemHint: "Gunakan stimulus sangat singkat (1-2 kalimat sederhana) dan situasi yang akrab bagi anak."
+    }
+  }
+  if (examType === "formatif" && topicCount > 1) {
+    return {
+      cognitiveLevels,
+      promptPreamble: promptPreamble.replace("satu topik", "topik yang dipilih"),
+      stemHint: stemHint.replace("satu topik", "topik yang dipilih")
+    }
+  }
+  return { cognitiveLevels, promptPreamble, stemHint }
+}
+
 function scaleDifficultyDist(
   base: { mudah: number; sedang: number; sulit: number },
   totalSoal: number

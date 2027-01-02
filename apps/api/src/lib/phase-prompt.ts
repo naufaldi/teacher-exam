@@ -14,7 +14,7 @@ export function gradeAppropriatenessRules(grade: number): ReadonlyArray<string> 
   if (grade <= 2) {
     return [
       "Aturan tingkat kelas rendah:",
-      "- Gunakan kalimat pendek dan kosakata konkret yang sesuai anak kelas 1–2.",
+      `- Gunakan kalimat pendek dan kosakata konkret yang sesuai anak kelas ${grade}.`,
       "- Hindari bacaan panjang; jika perlu teks bacaan, buat 1–3 kalimat sederhana.",
       "- Gunakan konteks dekat dengan anak: rumah, sekolah, teman, keluarga, permainan, benda sekitar.",
       "- Hindari penalaran abstrak yang belum cocok untuk pembaca awal."

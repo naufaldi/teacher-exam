@@ -119,3 +119,25 @@ export type QuestionStatus = typeof QuestionStatusSchema.Type
 
 export const ValidationStatusSchema = Schema.Literal("valid", "needs_review", "invalid")
 export type ValidationStatus = typeof ValidationStatusSchema.Type
+
+export const QuestionDifficultySchema = Schema.Literal("mudah", "sedang", "sulit")
+export type QuestionDifficulty = typeof QuestionDifficultySchema.Type
+
+export const RegenerateDirectionSchema = Schema.Literal("easier", "harder", "simpler", "new_context", "wrong_key")
+export type RegenerateDirection = typeof RegenerateDirectionSchema.Type
+
+export const AnswerKeyCheckModeSchema = Schema.Literal("off", "sampled", "always")
+export type AnswerKeyCheckMode = typeof AnswerKeyCheckModeSchema.Type
+
+export const QualityFindingCodeSchema = Schema.Literal(
+  "type_mix",
+  "difficulty_mix",
+  "topic_coverage",
+  "duplicate_options",
+  "near_duplicate",
+  "answer_balance",
+  "answer_key_mismatch",
+  "invalid_latex",
+  "figure_mismatch"
+)
+export type QualityFindingCode = typeof QualityFindingCodeSchema.Type

@@ -1,4 +1,9 @@
 /** GPT-5.4-style modular prompt sections (provider-agnostic). */
+import { phaseForGrade } from "@teacher-exam/shared"
+import { isGrade } from "./phase-prompt.js"
+
+/** Where a prompt's source material comes from; `topic` means only topic names are available. */
+export type GroundingMode = "default" | "pdf_guru" | "combine" | "topic"
 
 export function joinPromptSections(
   sections: ReadonlyArray<string | ReadonlyArray<string> | undefined>
@@ -29,12 +34,49 @@ export function successCriteriaBlock(lines: ReadonlyArray<string>): string {
   return `# Kriteria keberhasilan\n${lines.map((line) => `- ${line}`).join("\n")}`
 }
 
-export function groundingBlock(): string {
+export function groundingBlock(mode: GroundingMode = "default"): string {
+  if (mode === "pdf_guru") {
+    return [
+      "# Grounding",
+      "- PDF materi guru (kutipan di bawah atau lampiran) adalah sumber utama soal.",
+      "- Jangan mengutip Capaian Pembelajaran resmi yang tidak ada di PDF."
+    ].join("\n")
+  }
+  if (mode === "topic") {
+    return [
+      "# Grounding",
+      "- Materi sumber tidak tersedia. Berpeganglah pada topik di bawah dan pengetahuan umum yang sesuai kelas.",
+      "- Jangan mengutip Capaian Pembelajaran resmi."
+    ].join("\n")
+  }
   return [
     "# Grounding",
-    "- Korpus Buku Siswa di bawah adalah sumber otoritatif untuk CP/TP, bab, dan sub-konsep.",
-    "- Basis klaim hanya dari korpus dan parameter user — jangan mengarang CP/TP di luar korpus.",
-    "- Jika bukti kurikulum tidak cukup, tetap buat soal yang selaras topik dan tandai konteks dari parameter user."
+    "- Korpus Buku Siswa di bawah adalah sumber otoritatif untuk bab, kompetensi, dan sub-konsep.",
+    "- Basis klaim hanya dari korpus dan parameter user — jangan mengarang kompetensi di luar korpus.",
+    "- Jika bukti kurikulum tidak cukup, tetap buat soal yang selaras dengan topik dan tingkat kelas."
+  ].join("\n")
+}
+
+/** Grounding rules plus the material block that matches `mode`. */
+export function groundingSections(mode: GroundingMode, material: string, grade: number): Array<string> {
+  const text = material.trim()
+  if (mode === "topic") return [groundingBlock(mode), `Topik: ${text}`]
+  if (mode === "pdf_guru") {
+    return [groundingBlock(mode), authorityOrderBlock(mode), ...(text !== "" ? [pdfMaterialBlock(text)] : [])]
+  }
+  return [groundingBlock(mode), authorityOrderBlock(mode), ...(text !== "" ? [corpusBlock(material, grade)] : [])]
+}
+
+/** General item-writing rules shared by generation and replacement. */
+export function itemWritingBlock(): string {
+  return [
+    "# Kaidah penulisan soal",
+    "- Setiap soal menguji satu gagasan dan dapat dijawab dari stem serta materi yang diberikan.",
+    "- Pada mcq_single hanya ada satu kunci yang dapat dipertanggungjawabkan; periksa ulang kunci sebelum menulis.",
+    "- Pengecoh masuk akal, berasal dari kesalahan umum siswa, berbeda satu sama lain, dan panjangnya mirip kunci.",
+    "- Hindari opsi \"semua benar\" atau \"semua salah\" dan hindari kalimat negatif ganda.",
+    "- Sebarkan posisi kunci jawaban secara merata di a, b, c, dan d; campur pernyataan B dan S.",
+    "- Jangan mengulang soal atau konteks yang sama dengan sedikit perubahan kata."
   ].join("\n")
 }
 
@@ -67,9 +109,10 @@ function compactCorpusForPrompt(curriculumText: string): string {
   return lines.join("\n")
 }
 
-export function corpusBlock(curriculumText: string): string {
+export function corpusBlock(curriculumText: string, grade?: number): string {
+  const phase = grade !== undefined && isGrade(grade) ? `, Fase ${phaseForGrade(grade)}` : ""
   return [
-    "--- KORPUS BUKU SISWA (Kurikulum Merdeka, Fase C) ---",
+    `--- KORPUS BUKU SISWA (Kurikulum Merdeka${phase}) ---`,
     compactCorpusForPrompt(curriculumText),
     "--- AKHIR KORPUS ---"
   ].join("\n")
@@ -94,23 +137,23 @@ export function authorityOrderBlock(sourceMode: "default" | "pdf_guru" | "combin
   if (sourceMode === "combine") {
     return [
       "Authority order:",
-      "  1. Korpus Buku Siswa di bawah = baseline kurikulum (otoritatif untuk CP, daftar bab, sub-konsep).",
+      "  1. Korpus Buku Siswa di bawah = baseline kurikulum (otoritatif untuk kompetensi, daftar bab, sub-konsep).",
       "  2. PDF materi guru (bagian Materi PDF Guru di korpus atau lampiran) = konteks tambahan — bukan pengganti korpus."
     ].join("\n")
   }
   return [
     "Authority order:",
-    "  1. Korpus Buku Siswa di bawah = baseline kurikulum (otoritatif untuk CP, daftar bab, sub-konsep, teks bacaan, dan kosakata).",
-    "  2. PDF guru (jika ada di user message sebagai document block) = konteks tambahan untuk memperkaya soal — bukan pengganti korpus."
+    "  1. Korpus Buku Siswa di bawah = baseline kurikulum (otoritatif untuk kompetensi, daftar bab, sub-konsep, teks bacaan, dan kosakata).",
+    "  2. Parameter topik dan konteks guru menentukan fokus soal — bukan pengganti korpus."
   ].join("\n")
 }
 
-export function structuredJsonOutputBlock(): string {
+export function structuredJsonOutputBlock(key: "questions" | "items" = "questions"): string {
   return [
     "# Kontrak output JSON",
-    "- Jawab HANYA dengan JSON array yang valid — tanpa prosa, tanpa pembungkus markdown.",
+    `- Jawab HANYA dengan objek JSON yang valid berbentuk { "${key}": [ ... ] } — tanpa prosa, tanpa pembungkus markdown.`,
     "- Semua nilai string WAJIB memakai tanda kutip ganda valid JSON.",
-    "- Sebelum mengirim, pastikan array dapat di-parse dan memenuhi skema di bagian Output.",
+    "- Sebelum mengirim, pastikan JSON dapat di-parse dan memenuhi skema di bagian Output.",
     "- Setelah JSON final valid, jangan tulis apa pun lagi."
   ].join("\n")
 }

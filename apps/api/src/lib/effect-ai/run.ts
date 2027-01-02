@@ -2,12 +2,18 @@ import type * as AiError from "@effect/ai/AiError"
 import * as LanguageModel from "@effect/ai/LanguageModel"
 import type * as Prompt from "@effect/ai/Prompt"
 import * as Response from "@effect/ai/Response"
-import { Effect, Option, Stream } from "effect"
+import { Duration, Effect, Option, Stream } from "effect"
 import type { Layer, Schema } from "effect"
 import { withAiSpan } from "../../api/telemetry"
 import { AiGenerationError } from "../../errors"
-import { mapAiError, type ProviderErrorContext } from "./errors"
+import { aiTimeoutError, mapAiError, type ProviderErrorContext } from "./errors"
 import { logGenerateTextFailure, logGenerateTextSuccess } from "./logging"
+import { AI_TIMEOUT_DEFAULTS_MS } from "./settings"
+
+function withDeadline(timeoutMs: number) {
+  return <A>(effect: Effect.Effect<A, AiGenerationError>) =>
+    effect.pipe(Effect.timeoutFail({ duration: Duration.millis(timeoutMs), onTimeout: () => aiTimeoutError() }))
+}
 
 function isAiGenerationError(error: unknown): error is AiGenerationError {
   return (
@@ -37,6 +43,7 @@ export interface RunGenerateTextInput {
   model: string
   logEvent: string
   errorContext: ProviderErrorContext
+  timeoutMs?: number
 }
 
 export function runGenerateText(
@@ -50,7 +57,8 @@ export function runGenerateText(
         prompt: input.prompt
       }).pipe(
         Effect.mapError((error) => mapAiError(error, input.errorContext)),
-        Effect.provide(input.modelLayer)
+        Effect.provide(input.modelLayer),
+        withDeadline(input.timeoutMs ?? AI_TIMEOUT_DEFAULTS_MS.generate)
       )
 
       const durationMs = Date.now() - t0
@@ -97,12 +105,16 @@ export function runGenerateText(
 export function runStreamText(
   input: RunGenerateTextInput
 ): Stream.Stream<string, AiGenerationError> {
+  const expired = Effect.sleep(Duration.millis(input.timeoutMs ?? AI_TIMEOUT_DEFAULTS_MS.discussion)).pipe(
+    Effect.andThen(() => Effect.fail(aiTimeoutError()))
+  )
   return LanguageModel.streamText({
     prompt: input.prompt
   }).pipe(
     Stream.mapError((error) => mapAiError(error, input.errorContext)),
     Stream.filterMap((part) => part.type === "text-delta" ? Option.some(part.delta) : Option.none()),
-    Stream.provideLayer(input.modelLayer)
+    Stream.provideLayer(input.modelLayer),
+    Stream.interruptWhen(expired)
   )
 }
 
@@ -114,6 +126,7 @@ export interface RunGenerateObjectInput<A, I extends Record<string, unknown>> {
   errorContext: ProviderErrorContext
   schema: Schema.Schema<A, I, never>
   objectName: string
+  timeoutMs?: number
 }
 
 export function runGenerateObject<A, I extends Record<string, unknown>>(
@@ -134,7 +147,18 @@ export function runGenerateObject<A, I extends Record<string, unknown>>(
           }
           return mapAiError(error as AiError.AiError, input.errorContext)
         }),
-        Effect.provide(input.modelLayer)
+        Effect.provide(input.modelLayer),
+        withDeadline(input.timeoutMs ?? AI_TIMEOUT_DEFAULTS_MS.generate),
+        Effect.tapError((error) =>
+          Effect.sync(() =>
+            logGenerateTextFailure({
+              model: input.model,
+              event: input.logEvent,
+              durationMs: Date.now() - t0,
+              message: error.kind === "decode_failed" ? "decode_failed" : String(error.cause)
+            })
+          )
+        )
       )
 
       const durationMs = Date.now() - t0

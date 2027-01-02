@@ -11,6 +11,7 @@ import { examHasActiveSession, fetchExamWithQuestions, toExam } from "../../lib/
 import { getGenerateStreamResponse } from "../../lib/generation-job-service"
 import { buildPembahasanPrompt } from "../../lib/pembahasan-prompt"
 import { mapQuestionRow, rowToQuestion } from "../../lib/question-mapper"
+import { readSnapshot, withoutSnapshot } from "../../lib/question-snapshot"
 import { validateExamCurriculum } from "../../lib/validate-exam-curriculum"
 import { TeacherExamApi } from "../definition"
 import {
@@ -23,6 +24,7 @@ import {
 import { runDb } from "../lib/db-effect"
 import { runDiscussionSse } from "../lib/sse-discussion"
 import { decodeOrFail422 } from "../lib/validate-payload"
+import { writeBatch } from "../lib/write-batch"
 import { CurrentUser } from "../middleware/auth"
 import { AiClient } from "../services/ai"
 import { DbClient } from "../services/db"
@@ -313,8 +315,8 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
           )
         }
 
-        const failedQuestionNumbers = questionRows
-          .map((q) => rowToQuestion(q))
+        const mapped = questionRows.map((q) => rowToQuestion(q))
+        const failedQuestionNumbers = mapped
           .filter((q) => q.generationFailed === true)
           .map((q) => q.number)
           .sort((a, b) => a - b)
@@ -334,6 +336,18 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
         const rejectedCount = questionRows.filter((q) => q.status === "rejected").length
 
         if (pendingCount > 0 || rejectedCount > 0) {
+          const flaggedCount = mapped.filter((q) =>
+            q.status !== "accepted" && (q.qualityFindings?.length ?? 0) > 0
+          ).length
+          if (examRows[0]?.reviewMode === "fast" && flaggedCount > 0) {
+            return yield* Effect.fail(
+              new ApiFinalizeNotAllowed({
+                error: "Terima atau ganti soal yang perlu ditinjau sebelum finalisasi.",
+                code: "FINALIZE_NOT_ALLOWED",
+                details: { pendingCount: flaggedCount, rejectedCount: 0 }
+              })
+            )
+          }
           if (examRows[0]?.reviewMode === "fast") {
             yield* runDb(
               db.update(questions).set({ status: "accepted" }).where(eq(questions.examId, id))
@@ -348,6 +362,12 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
             )
           }
         }
+
+        yield* writeBatch(
+          questionRows.filter((q) => readSnapshot(q.payload) !== undefined).map((row) =>
+            db.update(questions).set({ payload: withoutSnapshot(row.payload) }).where(eq(questions.id, row.id))
+          )
+        )
 
         yield* runDb(
           db

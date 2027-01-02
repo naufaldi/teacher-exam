@@ -18,6 +18,10 @@ export const questionsApi = {
       method: "POST",
       body: JSON.stringify(body ?? {})
     }),
+  undoRegenerate: (id: string) =>
+    fetchDecoded(`/questions/${id}/undo-regenerate`, QuestionSchema, {
+      method: "POST"
+    }),
   setImage: (id: string, body: SetSoalImageInput) =>
     fetchDecoded(`/questions/${id}/image`, QuestionSchema, {
       method: "POST",

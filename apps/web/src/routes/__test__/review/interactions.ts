@@ -1,4 +1,8 @@
-import { getReviewSearch, mockNavigate } from "./setup.js"
+import type { Question } from "@teacher-exam/shared"
+import { screen } from "@testing-library/react"
+import type { UserEvent } from "@testing-library/user-event"
+import { makeExamWithCompleteMetadata } from "./fixtures.js"
+import { getReviewSearch, mockNavigate, renderReviewPage, seedReviewLoader, setReviewSearch } from "./setup.js"
 
 export function deferred<T>() {
   let resolve!: (value: T) => void
@@ -22,4 +26,19 @@ export function lastReviewSearchResult() {
     prev: ReturnType<typeof getReviewSearch>
   ) => Record<string, unknown>
   return fn(getReviewSearch())
+}
+
+/** Loads an exam with the given questions and renders Review in `mode`. */
+export async function openReview(mode: "fast" | "slow", questions: Array<Question>) {
+  setReviewSearch({ mode, examId: "E" })
+  await seedReviewLoader("E", { ...makeExamWithCompleteMetadata("E"), reviewMode: mode, questions })
+  return renderReviewPage()
+}
+
+/** Edits the text in the open edit dialog and saves. */
+export async function saveEditedText(user: UserEvent, text: string) {
+  const textArea = await screen.findByLabelText(/teks soal/i)
+  await user.clear(textArea)
+  await user.type(textArea, text)
+  await user.click(screen.getByRole("button", { name: /simpan perubahan/i }))
 }

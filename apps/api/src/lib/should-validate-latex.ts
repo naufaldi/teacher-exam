@@ -12,3 +12,8 @@ export function shouldValidateLatexForGenerate(input: {
   if (input.subject === "matematika") return true
   return isMatematikaSubjectLabel(input.subjectLabel)
 }
+
+/** Whether prompts and the wire schema offer diagram figures for this subject. */
+export function supportsFigures(subject: ExamSubject | undefined, label: string): boolean {
+  return subject === "matematika" || isMatematikaSubjectLabel(label)
+}

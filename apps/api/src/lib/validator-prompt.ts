@@ -1,19 +1,12 @@
 import type { Question } from "@teacher-exam/shared"
-import { Match } from "effect"
-import {
-  type PembahasanMcqMultiQuestion,
-  type PembahasanMcqSingleQuestion,
-  type PembahasanQuestion,
-  type PembahasanTrueFalseQuestion,
-  serializeQuestionForPrompt
-} from "./pembahasan-prompt"
+import { serializeQuestionForPrompt } from "./pembahasan-prompt"
 import { phaseRoleCopyForGrade } from "./phase-prompt.js"
 import type { BuiltPrompt } from "./prompt"
 import {
   completenessBlock,
-  corpusBlock,
   goalBlock,
-  groundingBlock,
+  type GroundingMode,
+  groundingSections,
   joinPromptSections,
   outputBlock,
   roleBlock,
@@ -32,39 +25,15 @@ export interface BuildValidatorInput {
     examType: string
   }
   curriculumText: string
+  sourceMode?: GroundingMode | undefined
   questions: ReadonlyArray<Question>
 }
 
-function questionToPembahasanShape(q: Question): PembahasanQuestion {
-  return Match.value(q).pipe(
-    Match.tag("mcq_single", (x): PembahasanMcqSingleQuestion => ({
-      _tag: "mcq_single",
-      number: x.number,
-      text: x.text,
-      options: x.options,
-      correct: x.correct,
-      topic: x.topic,
-      difficulty: x.difficulty
-    })),
-    Match.tag("mcq_multi", (x): PembahasanMcqMultiQuestion => ({
-      _tag: "mcq_multi",
-      number: x.number,
-      text: x.text,
-      options: x.options,
-      correct: x.correct,
-      topic: x.topic,
-      difficulty: x.difficulty
-    })),
-    Match.tag("true_false", (x): PembahasanTrueFalseQuestion => ({
-      _tag: "true_false",
-      number: x.number,
-      text: x.text,
-      statements: x.statements,
-      topic: x.topic,
-      difficulty: x.difficulty
-    })),
-    Match.exhaustive
-  )
+const BASIS: Record<GroundingMode, string> = {
+  default: "isi bab dan \"Kompetensi yang diuji\" pada korpus di bawah",
+  combine: "isi bab dan \"Kompetensi yang diuji\" pada korpus, dengan Materi PDF Guru sebagai konteks tambahan",
+  pdf_guru: "isi kutipan PDF materi guru di bawah",
+  topic: "topik di bawah dan pengetahuan umum yang sesuai kelas"
 }
 
 export function buildValidatorPrompt(input: BuildValidatorInput): BuiltPrompt {
@@ -73,6 +42,7 @@ export function buildValidatorPrompt(input: BuildValidatorInput): BuiltPrompt {
   }
 
   const questionCount = input.questions.length
+  const mode = input.sourceMode ?? "default"
 
   const system = joinPromptSections([
     roleBlock(
@@ -80,21 +50,23 @@ export function buildValidatorPrompt(input: BuildValidatorInput): BuiltPrompt {
         phaseRoleCopyForGrade(input.exam.grade)
       }. Mata pelajaran: ${input.exam.subject}, kelas ${input.exam.grade}, jenis ujian: ${input.exam.examType}.`
     ),
-    goalBlock("Evaluasi SETIAP soal pada daftar JSON user terhadap CP/TP pada korpus di bawah."),
+    goalBlock(`Evaluasi SETIAP soal pada daftar JSON user terhadap ${BASIS[mode]}.`),
     successCriteriaBlock([
       `Satu objek JSON per soal input (${questionCount} entri).`,
       "Field \"status\" hanya valid | needs_review | invalid.",
       "Field \"reason\": 1–2 kalimat singkat Bahasa Indonesia."
     ]),
-    structuredJsonOutputBlock(),
-    groundingBlock(),
-    corpusBlock(input.curriculumText),
+    structuredJsonOutputBlock("items"),
+    ...groundingSections(mode, input.curriculumText, input.exam.grade),
     completenessBlock(questionCount, "soal"),
     outputBlock([
       "Status yang diizinkan (field \"status\"):",
-      "- \"valid\" — soal sesuai CP/TP dan level kognitif untuk kelas ini",
+      "- \"valid\" — soal sesuai materi acuan dan level kognitif untuk kelas ini",
       "- \"needs_review\" — ketidaksesuaian minor (mis. level kognitif sedikit tinggi/rendah)",
-      "- \"invalid\" — soal keluar topik atau tidak selaras CP",
+      "- \"invalid\" — soal keluar topik atau tidak selaras dengan materi acuan",
+      ...(input.questions.some((q) => q.figure != null)
+        ? ["Jika soal memiliki field \"figure\", nilai juga kesesuaian angka diagram dengan soal dan kunci."]
+        : []),
       "",
       "Bentuk setiap objek:",
       "  { \"number\": <int>, \"status\": \"valid\"|\"needs_review\"|\"invalid\", \"reason\": \"...\" }"
@@ -105,14 +77,12 @@ export function buildValidatorPrompt(input: BuildValidatorInput): BuiltPrompt {
       "Pastikan status hanya nilai enum yang diizinkan."
     ]),
     stopRulesBlock([
-      "Setelah array JSON valid, jangan tulis apa pun lagi.",
-      "Jangan minta klarifikasi; evaluasi dari korpus dan soal yang diberikan."
+      "Setelah JSON valid, jangan tulis apa pun lagi.",
+      "Jangan minta klarifikasi; evaluasi dari materi acuan dan soal yang diberikan."
     ])
   ])
 
-  const user = JSON.stringify(
-    input.questions.map((q) => serializeQuestionForPrompt(questionToPembahasanShape(q)))
-  )
+  const user = JSON.stringify(input.questions.map((q) => serializeQuestionForPrompt(q)))
 
   return { system, user }
 }

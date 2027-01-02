@@ -1,13 +1,16 @@
 import {
+  CognitiveLevelSchema,
   ExamIdSchema,
   type FigureSpec,
   FigureSpecSchema,
   type InvalidQuestion,
   type McqMultiQuestion,
   type McqSingleQuestion,
+  QualityFindingSchema,
   type Question,
   QuestionIdSchema,
   QuestionSchema,
+  QuestionTypeSchema,
   type SoalImage,
   SoalImageSchema,
   type TrueFalseQuestion
@@ -37,7 +40,7 @@ type QuestionRow = {
 
 type QuestionRowPayload = Record<string, unknown>
 
-function payloadObject(payload: unknown): Record<string, unknown> {
+export function payloadObject(payload: unknown): Record<string, unknown> {
   if (payload === null || typeof payload !== "object" || Array.isArray(payload)) return {}
   return payload as QuestionRowPayload
 }
@@ -81,6 +84,7 @@ function commonFields(row: QuestionRow): Omit<McqSingleQuestion, "_tag" | "optio
     validationStatus: row.validationStatus as McqSingleQuestion["validationStatus"],
     validationReason: row.validationReason,
     ...(generationFailed === true ? { generationFailed: true } : {}),
+    ...qualityMeta(payloadObject(row.payload)),
     ...(sourcePage !== undefined ? { sourcePage } : {}),
     figure: decodePayloadFigure(row.payload),
     ...(image !== null ? { image } : {}),
@@ -235,20 +239,29 @@ export function mapQuestionRow(row: QuestionRow): MappedQuestionRow {
   return { _tag: "question", question: decoded.right }
 }
 
-function payloadWithFigure(
-  payload: QuestionRowPayload | null,
-  figure: FigureSpec | null | undefined,
-  generationFailed?: boolean,
-  sourcePage?: number,
-  image?: SoalImage | null
-): QuestionRowPayload | null {
-  const base = { ...(payload ?? {}) }
-  if (generationFailed === true) {
-    base["generationFailed"] = true
-  }
-  if (figure) base["figure"] = figure
-  if (sourcePage !== undefined) base["sourcePage"] = sourcePage
-  if (image) base["image"] = image
+const QualityMetaSchema = Schema.Struct({
+  intendedType: Schema.optional(QuestionTypeSchema),
+  cognitiveLevel: Schema.optional(CognitiveLevelSchema),
+  qualityFindings: Schema.optional(Schema.Array(QualityFindingSchema))
+})
+
+function qualityMeta(source: Record<string, unknown>): typeof QualityMetaSchema.Type {
+  const present = Object.fromEntries(
+    ["intendedType", "cognitiveLevel", "qualityFindings"]
+      .filter((key) => source[key] !== undefined)
+      .map((key) => [key, source[key]])
+  )
+  const decoded = Schema.decodeUnknownEither(QualityMetaSchema)(present)
+  return Either.isRight(decoded) ? decoded.right : {}
+}
+
+function payloadWithFigure(payload: QuestionRowPayload | null, q: Question): QuestionRowPayload | null {
+  const base: QuestionRowPayload = { ...(payload ?? {}) }
+  if (q.generationFailed === true) base["generationFailed"] = true
+  if (q.figure) base["figure"] = q.figure
+  if (q.sourcePage !== undefined) base["sourcePage"] = q.sourcePage
+  if (q.image) base["image"] = q.image
+  Object.assign(base, qualityMeta(q))
   if (Object.keys(base).length === 0) return payload
   return base
 }
@@ -262,7 +275,7 @@ export function questionToRow(q: Question): QuestionRowWrite {
       optionC: x.options.c,
       optionD: x.options.d,
       correctAnswer: x.correct,
-      payload: payloadWithFigure(null, x.figure, x.generationFailed, x.sourcePage, x.image)
+      payload: payloadWithFigure(null, x)
     })),
     Match.tag("mcq_multi", (x) => ({
       type: "mcq_multi" as const,
@@ -271,13 +284,7 @@ export function questionToRow(q: Question): QuestionRowWrite {
       optionC: null,
       optionD: null,
       correctAnswer: null,
-      payload: payloadWithFigure(
-        { options: x.options, correct: x.correct },
-        x.figure,
-        x.generationFailed,
-        x.sourcePage,
-        x.image
-      )
+      payload: payloadWithFigure({ options: x.options, correct: x.correct }, x)
     })),
     Match.tag("true_false", (x) => ({
       type: "true_false" as const,
@@ -286,13 +293,7 @@ export function questionToRow(q: Question): QuestionRowWrite {
       optionC: null,
       optionD: null,
       correctAnswer: null,
-      payload: payloadWithFigure(
-        { statements: x.statements },
-        x.figure,
-        x.generationFailed,
-        x.sourcePage,
-        x.image
-      )
+      payload: payloadWithFigure({ statements: x.statements }, x)
     })),
     Match.exhaustive
   )

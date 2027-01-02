@@ -1,8 +1,15 @@
 import type { questions } from "@teacher-exam/db"
-import type { McqMultiQuestion, McqSingleQuestion, TrueFalseQuestion, UpdateQuestionInput } from "@teacher-exam/shared"
+import type {
+  McqMultiQuestion,
+  McqSingleQuestion,
+  Question,
+  TrueFalseQuestion,
+  UpdateQuestionInput
+} from "@teacher-exam/shared"
 import { Match } from "effect"
 import { diagramValidationReason } from "./ai-generate-mappers.js"
 import { questionToRow, rowToQuestion } from "./question-mapper"
+import { readSnapshot, withSnapshot } from "./question-snapshot"
 
 type QuestionRow = typeof questions.$inferSelect
 
@@ -76,8 +83,11 @@ export function buildQuestionUpdate(row: QuestionRow, input: UpdateQuestionInput
     Match.exhaustive
   )
 
-  const { generationFailed: _generationFailed, ...withoutFailedMark } = mergedQuestion
-  const typeCols = questionToRow(hasContentEdit(input) ? withoutFailedMark : mergedQuestion)
+  const contentEdited = contentOf(existingQuestion) !== contentOf(mergedQuestion) ||
+    (existingQuestion.generationFailed === true && hasContentEdit(input))
+  const { generationFailed: _generationFailed, intendedType: _intendedType, qualityFindings: _findings, ...edited } =
+    mergedQuestion
+  const typeCols = questionToRow(contentEdited ? edited : mergedQuestion)
   const diagramReason = diagramValidationReason(mergedQuestion, "edit")
   const updateData: Record<string, unknown> = {
     type: typeCols.type,
@@ -86,17 +96,32 @@ export function buildQuestionUpdate(row: QuestionRow, input: UpdateQuestionInput
     optionC: typeCols.optionC,
     optionD: typeCols.optionD,
     correctAnswer: typeCols.correctAnswer,
-    payload: typeCols.payload
+    payload: contentEdited ? typeCols.payload : withSnapshot(typeCols.payload, readSnapshot(row.payload))
   }
   if (input.text !== undefined) updateData["text"] = input.text
   if (input.status !== undefined) updateData["status"] = input.status
-  if (hasContentEdit(input) && existingQuestion.generationFailed === true) {
-    updateData["validationStatus"] = null
-    updateData["validationReason"] = null
-  }
   if (diagramReason !== null) {
     updateData["validationStatus"] = "needs_review"
     updateData["validationReason"] = diagramReason
+  } else if (contentEdited && existingQuestion.validationStatus != null) {
+    updateData["validationStatus"] = null
+    updateData["validationReason"] = null
   }
   return updateData
+}
+
+function contentOf(question: Question): string {
+  return JSON.stringify(
+    question._tag === "true_false"
+      ? [question._tag, question.text, question.statements.map((s) => [s.text, s.answer])]
+      : [
+        question._tag,
+        question.text,
+        question.options.a,
+        question.options.b,
+        question.options.c,
+        question.options.d,
+        question.correct
+      ]
+  )
 }

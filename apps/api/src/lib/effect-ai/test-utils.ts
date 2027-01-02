@@ -61,7 +61,8 @@ export function createFakeLanguageModelService(
           try: () => JSON.parse(resolved.text) as unknown,
           catch: (cause) =>
             new AiGenerationError({
-              cause: `AI returned non-JSON output: ${(cause as Error).message}`
+              cause: `AI returned non-JSON output: ${(cause as Error).message}`,
+              kind: "decode_failed"
             })
         })
         const payload = Array.isArray(parsed)
@@ -73,7 +74,8 @@ export function createFakeLanguageModelService(
           Effect.mapError(
             (error) =>
               new AiGenerationError({
-                cause: `Structured output failed schema validation: ${String(error)}`
+                cause: `Structured output failed schema validation: ${String(error)}`,
+                kind: "decode_failed"
               })
           )
         )

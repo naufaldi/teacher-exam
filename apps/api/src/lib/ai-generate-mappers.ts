@@ -99,6 +99,7 @@ export function convertGeneratedToQuestion(
     validationStatus: validationReasons.length > 0 ? "needs_review" as const : null,
     validationReason: validationReasons.length > 0 ? validationReasons.join("\n") : null,
     ...(meta.generationFailed === true ? { generationFailed: true as const } : {}),
+    ...(q.cognitive_level !== undefined ? { cognitiveLevel: q.cognitive_level } : {}),
     figure: figureResult.figure,
     createdAt: meta.createdAt.toISOString()
   }

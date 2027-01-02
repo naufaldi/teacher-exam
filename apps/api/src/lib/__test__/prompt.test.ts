@@ -89,12 +89,13 @@ describe("buildExamPrompt", () => {
       grade: 6,
       topics: ["Pemahaman Bacaan"],
       totalSoal: 20,
+      sourceMode: "combine",
       curriculumText: FAKE_CURRICULUM,
       composition: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 }
     })
 
     expect(system.toLowerCase()).toContain("authority order")
-    expect(system).toMatch(/PDF guru.*konteks tambahan|konteks tambahan.*PDF guru/i)
+    expect(system).toMatch(/PDF materi guru.*konteks tambahan/i)
     expect(system).toMatch(/baseline/i)
   })
 

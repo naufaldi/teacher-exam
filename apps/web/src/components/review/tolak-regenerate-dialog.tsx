@@ -1,3 +1,4 @@
+import type { Question, QuestionType, RegenerateDirection, RegenerateQuestionInput } from "@teacher-exam/shared"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -7,81 +8,146 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  Label,
   Textarea
 } from "@teacher-exam/ui"
-import { XCircle } from "lucide-react"
-import { useEffect, useState } from "react"
+import { AlertTriangle, RefreshCw } from "lucide-react"
+import { useState } from "react"
+import {
+  hasQuestionVisual,
+  QUESTION_TYPE_OPTIONS,
+  REGENERATE_DIRECTIONS,
+  REGENERATE_HINT_MAX
+} from "../../lib/review-config.js"
 
 export interface TolakRegenerateDialogProps {
   open: boolean
   questionNumber: number | null
-  initialHint?: string
-  onConfirm: (hint?: string) => void
+  question?: Question | null
+  initialInput?: RegenerateQuestionInput
+  onConfirm: (input: RegenerateQuestionInput) => void
   onClose: () => void
 }
 
-export function TolakRegenerateDialog({
-  initialHint,
-  onClose,
-  onConfirm,
-  open,
-  questionNumber
-}: TolakRegenerateDialogProps) {
-  const [hint, setHint] = useState(initialHint ?? "")
-
-  useEffect(() => {
-    if (open) setHint(initialHint ?? "")
-  }, [open, initialHint])
-
-  const handleConfirm = () => {
-    const trimmed = hint.trim()
-    onConfirm(trimmed.length > 0 ? trimmed : undefined)
-  }
-
+/** Collects a direction, question type and free-text hint before AI replaces one question. */
+export function TolakRegenerateDialog({ onClose, open, ...form }: TolakRegenerateDialogProps) {
   const handleOpenChange = (next: boolean) => {
     if (!next) onClose()
   }
 
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
-      <AlertDialogContent className="max-w-md">
-        <AlertDialogHeader>
-          <div className="flex items-start gap-3">
-            <div className="w-10 h-10 shrink-0 rounded-full bg-danger-bg border border-danger-border flex items-center justify-center">
-              <XCircle className="text-danger-fg" size={18} />
+      <AlertDialogContent
+        className="w-[calc(100%-2rem)] max-w-md max-h-[90dvh] overflow-y-auto p-4 sm:p-6"
+        data-testid="regenerate-dialog"
+      >
+        <RegenerateForm {...form} />
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
+function RegenerateForm({
+  initialInput,
+  onConfirm,
+  question,
+  questionNumber
+}: Omit<TolakRegenerateDialogProps, "open" | "onClose">) {
+  const originalType: QuestionType = question?.intendedType ?? question?._tag ?? "mcq_single"
+  const [hint, setHint] = useState(initialInput?.hint ?? "")
+  const [direction, setDirection] = useState<RegenerateDirection | undefined>(initialInput?.direction)
+  const [type, setType] = useState<QuestionType>(initialInput?.type ?? originalType)
+
+  const handleConfirm = () => {
+    const trimmed = hint.trim()
+    onConfirm({
+      ...(trimmed.length > 0 ? { hint: trimmed } : {}),
+      ...(direction !== undefined ? { direction } : {}),
+      ...(type !== originalType ? { type } : {})
+    })
+  }
+
+  return (
+    <>
+      <AlertDialogHeader>
+        <AlertDialogTitle>
+          Ganti {questionNumber !== null ? `soal #${questionNumber}` : "soal ini"}?
+        </AlertDialogTitle>
+        <AlertDialogDescription>
+          AI akan membuat soal pengganti. Pilih arahan atau tulis petunjuk jika ingin mengarahkan AI.
+        </AlertDialogDescription>
+      </AlertDialogHeader>
+
+      <div className="space-y-4">
+        {question && hasQuestionVisual(question) ?
+          (
+            <p
+              className="flex items-start gap-2 rounded-sm border border-warning-border bg-warning-bg px-3 py-2 text-body-sm text-warning-fg"
+              data-testid="regenerate-image-warning"
+            >
+              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden />
+              <span>
+                Gambar pada soal ini akan dihapus. Anda bisa memulihkannya lewat &ldquo;Kembalikan soal
+                sebelumnya&rdquo;.
+              </span>
+            </p>
+          ) :
+          null}
+
+        {question?.generationFailed !== true ?
+          (
+            <div role="group" aria-label="Arahan penggantian" className="flex flex-wrap gap-2">
+              {REGENERATE_DIRECTIONS.map(({ label, value }) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={direction === value}
+                  data-testid={`regenerate-direction-${value}`}
+                  onClick={() => setDirection(direction === value ? undefined : value)}
+                  className={`rounded-pill border px-3 py-1.5 text-body-sm transition-colors ${
+                    direction === value
+                      ? "border-primary-600 bg-primary-50 text-primary-700 font-medium"
+                      : "border-border-ui bg-bg-surface text-text-secondary hover:bg-bg-muted"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
-            <div className="space-y-1">
-              <AlertDialogTitle>
-                Tolak {questionNumber !== null ? `Soal #${questionNumber}` : "soal ini"}?
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                AI akan langsung membuat soal pengganti dengan topik dan tingkat kesulitan yang sama. Berikan petunjuk
-                di bawah jika ingin mengarahkan AI.
-              </AlertDialogDescription>
-            </div>
-          </div>
-        </AlertDialogHeader>
+          ) :
+          null}
+
+        <div className="space-y-1.5">
+          <Label htmlFor="regenerate-type">Jenis soal</Label>
+          <select
+            id="regenerate-type"
+            data-testid="regenerate-type"
+            value={type}
+            onChange={(e) => setType(e.target.value as QuestionType)}
+            className="h-10 w-full rounded-xs border border-border-ui bg-bg-surface px-3 text-body-sm text-text-primary"
+          >
+            {QUESTION_TYPE_OPTIONS.map(({ label, value }) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </div>
 
         <Textarea
           value={hint}
           onChange={(e) => setHint(e.target.value)}
-          placeholder="Petunjuk untuk AI (opsional) — mis. 'terlalu sulit', 'topik kurang pas'"
+          maxLength={REGENERATE_HINT_MAX}
+          aria-label="Petunjuk untuk AI"
+          placeholder="Petunjuk untuk AI (opsional) — mis. 'gunakan contoh di pasar'"
           rows={3}
-          className="mt-2"
+          data-testid="regenerate-hint"
         />
+      </div>
 
-        <AlertDialogFooter>
-          <AlertDialogCancel>Batal</AlertDialogCancel>
-          <AlertDialogAction
-            autoFocus
-            onClick={handleConfirm}
-            className="bg-danger-solid hover:bg-danger-solid/90 text-white"
-          >
-            <XCircle className="h-4 w-4 mr-2" />
-            Ganti
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+      <AlertDialogFooter>
+        <AlertDialogCancel>Batal</AlertDialogCancel>
+        <AlertDialogAction autoFocus onClick={handleConfirm} data-testid="regenerate-confirm">
+          <RefreshCw className="h-4 w-4 mr-2" aria-hidden />
+          Ganti
+        </AlertDialogAction>
+      </AlertDialogFooter>
+    </>
   )
 }

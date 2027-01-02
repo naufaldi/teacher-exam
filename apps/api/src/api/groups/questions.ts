@@ -46,6 +46,13 @@ export const QuestionsGroup = HttpApiGroup.make("questions")
       .middleware(AiGenerateRateLimit)
   )
   .add(
+    HttpApiEndpoint.post("undoRegenerateQuestion")`/questions/${idParam}/undo-regenerate`
+      .addSuccess(QuestionSchema)
+      .addError(ApiNotFound, { status: 404 })
+      .addError(ApiConflict, { status: 409 })
+      .addError(ApiDatabaseError, { status: 500 })
+  )
+  .add(
     HttpApiEndpoint.post("setQuestionImage")`/questions/${idParam}/image`
       .setPayload(SetSoalImageInputSchema)
       .addSuccess(QuestionSchema)
