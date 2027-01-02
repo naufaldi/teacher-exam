@@ -22,7 +22,7 @@ export const examsApi = {
   get: (id: string) => fetchDecoded(`/exams/${id}`, ExamWithQuestionsSchema),
   getForCorrection: (id: string) => fetchDecoded(`/exams/${id}?includeInvalid=true`, ExamWithQuestionsSchema),
   patch: (id: string, body: Partial<UpdateExamInput>) =>
-    fetchDecoded(`/exams/${id}`, ExamWithQuestionsSchema, {
+    fetchDecoded(`/exams/${id}?excludeQuestions=true`, ExamSchema, {
       method: "PATCH",
       body: JSON.stringify(body)
     }),

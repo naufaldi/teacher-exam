@@ -1,4 +1,9 @@
-import { GPT_IMAGE_MODEL_ID } from "@teacher-exam/shared"
+import {
+  GPT_IMAGE_MODEL_ID,
+  rasterBytesLookValid,
+  type SoalImageMediaType,
+  SoalImageMediaTypeSchema
+} from "@teacher-exam/shared"
 
 export function resolveGptImageModelId(env: NodeJS.ProcessEnv): string {
   const override = env["OPENAI_IMAGE_MODEL"]
@@ -12,7 +17,8 @@ export function gptImageGenerationBody(prompt: string, model: string): {
   n: number
   size: "1024x1024"
   quality: "low"
-  output_format: "png"
+  output_format: "jpeg"
+  output_compression: number
 } {
   return {
     model,
@@ -20,7 +26,8 @@ export function gptImageGenerationBody(prompt: string, model: string): {
     n: 1,
     size: "1024x1024",
     quality: "low",
-    output_format: "png"
+    output_format: "jpeg",
+    output_compression: 80
   }
 }
 
@@ -33,6 +40,11 @@ export function decodeGptImagePayload(body: unknown): { dataBase64: string } | n
   const b64 = (first as { b64_json?: unknown }).b64_json
   if (typeof b64 !== "string" || b64.length < 8) return null
   return { dataBase64: b64 }
+}
+
+/** Reads the media type from the image bytes, since providers may ignore the requested format. */
+export function detectGptImageMediaType(dataBase64: string): SoalImageMediaType | null {
+  return SoalImageMediaTypeSchema.literals.find((mediaType) => rasterBytesLookValid(mediaType, dataBase64)) ?? null
 }
 
 export function stimulusSvgPrompt(questionText: string): string {

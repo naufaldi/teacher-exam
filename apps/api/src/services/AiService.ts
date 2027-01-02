@@ -55,6 +55,7 @@ export interface AiService {
   validateCurriculum: (
     input: ValidateCurriculumInput
   ) => Effect.Effect<ReadonlyArray<CurriculumValidationItem>, AiGenerationError>
+  generatePlainText?: (input: DiscussionInput) => Effect.Effect<string, AiGenerationError>
   generateDiscussion: (input: DiscussionInput) => Effect.Effect<string, AiGenerationError>
   streamDiscussion: (input: DiscussionInput) => Stream.Stream<string, AiGenerationError>
 }
@@ -286,6 +287,10 @@ export function createAiService(config: AiServiceConfig): AiService {
       })
     },
 
+    generatePlainText(input) {
+      return callGenerateText(config, models, input, "text")
+    },
+
     generateDiscussion(input) {
       return getDiscussionText(input)
     },
@@ -298,6 +303,7 @@ export function createAiService(config: AiServiceConfig): AiService {
 
 function wrapPdfAnthropicProxy(primary: AiService, getAnthropicService: () => AiService): AiService {
   return {
+    ...primary,
     generate(input) {
       if (input.pdfBytes !== undefined) {
         return getAnthropicService().generate(input)

@@ -19,7 +19,8 @@ const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwA
 
 const aiService: AiService = {
   generate: () => Effect.succeed([]),
-  generateRaw: () => Effect.succeed("```svg\n" + SVG + "\n```"),
+  generateRaw: () => Effect.succeed("[]"),
+  generatePlainText: () => Effect.succeed("```svg\n" + SVG + "\n```"),
   validateCurriculum: () => Effect.succeed([]),
   generateDiscussion: () => Effect.succeed(""),
   streamDiscussion: () => Stream.empty
@@ -70,6 +71,20 @@ describe("question images", () => {
       const payload = update["payload"] as { image?: { source: string }; figure?: { type: string } } | undefined
       return payload?.image?.source === "svg" && payload.figure?.type === "circle"
     })).toBe(true)
+  })
+
+  it("fails SVG drawing without falling back to exam generation", async () => {
+    ownQuestion(null)
+    const { generatePlainText: _unused, ...withoutPlainText } = aiService
+    const generateRaw = vi.fn(() => Effect.succeed(SVG))
+    const app = buildHttpApiTestApp({ userId: "test-user-id", aiService: { ...withoutPlainText, generateRaw } })
+    const res = await app.request("/api/questions/q-1/image", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ route: "svg" })
+    })
+    expect(res.status).toBe(502)
+    expect(generateRaw).not.toHaveBeenCalled()
   })
 
   it("stores a png from the image model", async () => {

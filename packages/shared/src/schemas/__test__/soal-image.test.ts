@@ -1,11 +1,13 @@
 import { Either, Schema } from "effect"
-import { describe, expect, test } from "vitest"
+import { describe, expect, test, vi } from "vitest"
 import {
   rasterBytesLookValid,
   sanitizeStimulusSvg,
   SetSoalImageInputSchema,
+  SOAL_IMAGE_UPLOAD_MAX_BYTES,
   soalImageHtml,
-  SoalImageSchema
+  SoalImageSchema,
+  UploadSoalImageInputSchema
 } from "../soal-image.js"
 
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
@@ -116,5 +118,76 @@ describe("SetSoalImageInputSchema", () => {
     expect(Either.isRight(Schema.decodeUnknownEither(SetSoalImageInputSchema)({ route: "svg" }))).toBe(true)
     expect(Either.isRight(Schema.decodeUnknownEither(SetSoalImageInputSchema)({ route: "model" }))).toBe(true)
     expect(Either.isRight(Schema.decodeUnknownEither(SetSoalImageInputSchema)({ route: "upload" }))).toBe(false)
+  })
+})
+
+function base64OfSize(header: string, bytes: number): string {
+  return header + "A".repeat(Math.ceil(bytes / 3) * 4 - header.length)
+}
+
+describe("UploadSoalImageInputSchema", () => {
+  const upload = (dataBase64: string) =>
+    Schema.decodeUnknownEither(UploadSoalImageInputSchema)({ mediaType: "image/jpeg", dataBase64 })
+
+  test("accepts an image at the 200 KB budget and rejects a larger one", () => {
+    expect(SOAL_IMAGE_UPLOAD_MAX_BYTES).toBe(204_000)
+    expect(Either.isRight(upload(base64OfSize("/9j/", 204_000)))).toBe(true)
+    expect(Either.isLeft(upload(base64OfSize("/9j/", 204_003)))).toBe(true)
+  })
+
+  test("stored images above the upload budget still decode and render", () => {
+    const stored = {
+      source: "upload" as const,
+      mediaType: "image/jpeg" as const,
+      dataBase64: base64OfSize("/9j/", 3_000_000)
+    }
+    expect(Either.isRight(Schema.decodeUnknownEither(SoalImageSchema)(stored))).toBe(true)
+    expect(soalImageHtml(stored)).toContain("data:image/jpeg;base64,/9j/")
+  })
+})
+
+describe("rasterBytesLookValid", () => {
+  const jpeg = "/9j/4AAQSkZJRgABAQAAAQABAAD/2w=="
+
+  test("matches the header of each media type", () => {
+    expect(rasterBytesLookValid("image/png", PNG)).toBe(true)
+    expect(rasterBytesLookValid("image/jpeg", jpeg)).toBe(true)
+    expect(rasterBytesLookValid("image/webp", "UklGRiQAAABXRUJQVlA4IA==")).toBe(true)
+    expect(rasterBytesLookValid("image/webp", "UklGRiQAAABXQVZFVlA4IA==")).toBe(false)
+    expect(rasterBytesLookValid("image/png", jpeg)).toBe(false)
+  })
+
+  test("accepts wrapped and unpadded base64", () => {
+    expect(rasterBytesLookValid("image/jpeg", `${jpeg.slice(0, 8)}\n${jpeg.slice(8)}`)).toBe(true)
+    expect(rasterBytesLookValid("image/jpeg", jpeg.replace(/=+$/, ""))).toBe(true)
+  })
+
+  test.each([
+    ["a character outside the alphabet", "/9j/4AAQSkZJRgABAQAAAQAB!AD/"],
+    ["a quote that would break out of the attribute", "/9j/4AAQSkZJRgABAQAAAQAB\"AD/"],
+    ["padding inside the payload", "/9j/4AAQSkZJRg==AQAAAQABAAD/"],
+    ["too much padding", "/9j/4AAQSkZJRgABAQAAAQAB===="],
+    ["an impossible length", "/9j/4AAQSkZJRgABA"],
+    ["padding on a partial group", "/9j/4AAQSkZJRgABA="]
+  ])("rejects %s", (_name, value) => {
+    expect(rasterBytesLookValid("image/jpeg", value)).toBe(false)
+  })
+
+  test("rejects payloads outside the stored size range", () => {
+    expect(rasterBytesLookValid("image/jpeg", "/9j/4AAQSkZJ")).toBe(false)
+    expect(rasterBytesLookValid("image/jpeg", "/9j/4AAQSkZJRg==")).toBe(false)
+    expect(rasterBytesLookValid("image/jpeg", "/9j/4AAQSkZJRgAB")).toBe(true)
+    expect(rasterBytesLookValid("image/jpeg", base64OfSize("/9j/", 3_000_000))).toBe(true)
+    expect(rasterBytesLookValid("image/jpeg", base64OfSize("/9j/", 3_000_003))).toBe(false)
+  })
+
+  test("decodes only the header of a large image", () => {
+    const large = base64OfSize("/9j/", 300_000)
+    const lookups = vi.spyOn(String.prototype, "indexOf")
+    const valid = rasterBytesLookValid("image/jpeg", large)
+    const count = lookups.mock.calls.length
+    lookups.mockRestore()
+    expect(valid).toBe(true)
+    expect(count).toBeLessThanOrEqual(32)
   })
 })

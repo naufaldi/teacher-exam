@@ -10,10 +10,10 @@ export const TEST_GPT_IMAGE_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 
 export class SoalImageModel extends Context.Tag("SoalImageModel")<SoalImageModel, {
-  readonly generatePng: (prompt: string) => Effect.Effect<{ readonly dataBase64: string }, ApiAiError>
+  readonly generateImage: (prompt: string) => Effect.Effect<{ readonly dataBase64: string }, ApiAiError>
 }>() {}
 
-export function generateGptImagePng(prompt: string): Effect.Effect<
+export function generateGptImage(prompt: string): Effect.Effect<
   { readonly dataBase64: string },
   ApiAiError,
   HttpClient.HttpClient
@@ -56,9 +56,9 @@ export function generateGptImagePng(prompt: string): Effect.Effect<
 }
 
 export const SoalImageModelLive = Layer.succeed(SoalImageModel, {
-  generatePng: (prompt: string) => generateGptImagePng(prompt).pipe(Effect.provide(FetchHttpClient.layer))
+  generateImage: (prompt: string) => generateGptImage(prompt).pipe(Effect.provide(FetchHttpClient.layer))
 })
 
 export const TestSoalImageModelLive = Layer.succeed(SoalImageModel, {
-  generatePng: () => Effect.succeed({ dataBase64: TEST_GPT_IMAGE_PNG })
+  generateImage: () => Effect.succeed({ dataBase64: TEST_GPT_IMAGE_PNG })
 })

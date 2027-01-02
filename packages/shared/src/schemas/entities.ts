@@ -213,6 +213,11 @@ export const ExamDetailUrlParamsSchema = Schema.Struct({
 })
 export type ExamDetailUrlParams = typeof ExamDetailUrlParamsSchema.Type
 
+export const ExamPatchUrlParamsSchema = Schema.Struct({
+  excludeQuestions: Schema.optional(Schema.Literal("true"))
+})
+export type ExamPatchUrlParams = typeof ExamPatchUrlParamsSchema.Type
+
 export const PublicExamSchema = Schema.Struct({
   id: ExamIdSchema,
   ...ExamContentFields,
