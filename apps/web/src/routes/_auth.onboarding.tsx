@@ -1,8 +1,10 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
-import type { ExamSubject, Grade, UpdateProfileInput, UserProfile } from "@teacher-exam/shared"
+import type { ExamSubject, Grade } from "@teacher-exam/shared"
 import { Button, Input, Label, PaperCard } from "@teacher-exam/ui"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { ProfileAudienceFields, ProfileErrorAlert } from "../components/profile/profile-form-fields.js"
+import { useAction } from "../hooks/use-action.js"
+import { useApiData } from "../hooks/use-api-data.js"
 import { api, unwrapApiEither } from "../lib/api"
 import { authClient } from "../lib/auth-client"
 
@@ -13,73 +15,56 @@ export const Route = createFileRoute("/_auth/onboarding")({
 const DEFAULT_GRADES: Array<Grade> = [5, 6]
 const USERNAME_PATTERN = /^[a-z0-9._-]{3,32}$/
 
+function cleanUsername(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replaceAll(/\s+/g, ".")
+    .replaceAll(/[^a-z0-9._-]/g, "")
+    .replaceAll(/\.{2,}/g, ".")
+    .replaceAll(/^[._-]+|[._-]+$/g, "")
+}
+
 function fillUsername(raw: string, name: string): string {
-  const cleaned = raw
-    .trim()
-    .toLowerCase()
-    .replaceAll(/\s+/g, ".")
-    .replaceAll(/[^a-z0-9._-]/g, "")
-    .replaceAll(/\.{2,}/g, ".")
-    .replaceAll(/^[._-]+|[._-]+$/g, "")
-  if (USERNAME_PATTERN.test(cleaned)) return cleaned
-  const fromName = name
-    .trim()
-    .toLowerCase()
-    .replaceAll(/\s+/g, ".")
-    .replaceAll(/[^a-z0-9._-]/g, "")
-    .replaceAll(/\.{2,}/g, ".")
-    .replaceAll(/^[._-]+|[._-]+$/g, "")
-  if (USERNAME_PATTERN.test(fromName)) return fromName.slice(0, 32)
-  return "guru.dev"
+  return [raw, name].map((value) => cleanUsername(value)).find((value) => USERNAME_PATTERN.test(value)) ?? "guru.dev"
 }
 
 function OnboardingPage() {
   const navigate = useNavigate()
 
-  const [profile, setProfile] = useState<UserProfile | null>(null)
   const [school, setSchool] = useState("")
   const [username, setUsername] = useState("")
   const [grades, setGrades] = useState<Array<Grade>>(DEFAULT_GRADES)
   const [subjects, setSubjects] = useState<Array<ExamSubject>>(["bahasa_indonesia"])
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    void api.me.get().then((result) => {
-      const p = unwrapApiEither(result)
-      setProfile(p)
+  const { error, pending: submitting, run, setError } = useAction("Gagal menyimpan profil.")
+  const { data: profile } = useApiData(() => api.me.get(), {
+    onError: setError,
+    onLoad: (p) => {
       setSchool(p.school ?? "")
       setUsername(p.username)
       if (p.gradesTaught?.length) setGrades([...p.gradesTaught])
       if (p.subjectsTaught?.length) setSubjects([...p.subjectsTaught])
-    }).catch((e: unknown) => {
-      setError(e instanceof Error ? e.message : "Gagal memuat profil")
-    })
-  }, [])
-
+    }
+  })
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
     if (grades.length === 0) return setError("Pilih minimal satu kelas.")
     if (subjects.length === 0) return setError("Pilih minimal satu mata pelajaran.")
 
-    setSubmitting(true)
-    try {
+    await run(async () => {
       const schoolName = school.trim()
-      const payload: UpdateProfileInput = {
-        username: fillUsername(username, profile?.name ?? ""),
-        gradesTaught: grades,
-        subjectsTaught: subjects,
-        ...(schoolName ? { school: schoolName } : {})
-      }
-      unwrapApiEither(await api.me.update(payload))
+      unwrapApiEither(
+        await api.me.update({
+          username: fillUsername(username, profile?.name ?? ""),
+          gradesTaught: grades,
+          subjectsTaught: subjects,
+          ...(schoolName ? { school: schoolName } : {})
+        })
+      )
       await authClient.getSession({ query: { disableCookieCache: true } })
       await navigate({ to: "/generate" })
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal menyimpan profil.")
-    } finally {
-      setSubmitting(false)
-    }
+    })
   }
 
   return (

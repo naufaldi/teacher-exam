@@ -7,15 +7,6 @@ export class ApiUnauthorizedSimple extends Schema.TaggedError<ApiUnauthorizedSim
   HttpApiSchema.annotations({ status: 401 })
 ) {}
 
-export class ApiUnauthorizedWithCode extends Schema.TaggedError<ApiUnauthorizedWithCode>()(
-  "ApiUnauthorizedWithCode",
-  {
-    error: Schema.Literal("Unauthorized"),
-    code: Schema.Literal("UNAUTHORIZED")
-  },
-  HttpApiSchema.annotations({ status: 401 })
-) {}
-
 export class ApiNotFound extends Schema.TaggedError<ApiNotFound>()(
   "ApiNotFound",
   {

@@ -43,13 +43,3 @@ export function probeTable(env) {
     { name: "api", url: env.apiHealthUrl, expectShell: false }
   ]
 }
-
-export function planRollback(input) {
-  if (input.smokeOk) return { action: "keep", tag: input.nextTag }
-  if (input.previousTag === "") return { action: "abort", reason: "no previous image tag" }
-  return { action: "restore", tag: input.previousTag }
-}
-
-export function rollbackCommand(tag) {
-  return `IMAGE_TAG=${tag} docker compose -f docker-compose.prod.yml --env-file .env.production up -d`
-}

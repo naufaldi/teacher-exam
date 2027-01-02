@@ -41,21 +41,15 @@ import {
   GlobalRateLimitLive
 } from "../middleware/rate-limit"
 import { SuperAdminAuthorizationLive } from "../middleware/super-admin"
-import { type AdminManageService, AdminManageServiceLive } from "../services/admin-manage-service"
-import { type AdminService, AdminServiceLive } from "../services/admin-service"
 import { type AiClient, TestAiLayer } from "../services/ai"
-import { type AnalyticsService, AnalyticsServiceLive } from "../services/analytics-service"
 import type { AuthService } from "../services/auth-service"
 import { AuthServiceLive } from "../services/auth-service"
 import { type BankService, BankServiceLive } from "../services/bank-service"
-import { type ClassService, ClassServiceLive } from "../services/class-service"
 import { type CurriculumService, TestCurriculumLayer } from "../services/curriculum-service"
 import type { DbClient } from "../services/db"
 import type { ExportService } from "../services/export-service"
 import { ExportServiceLive } from "../services/export-service"
-import { type GradingService, GradingServiceLive } from "../services/grading-service"
 import { FilesystemObjectStorageLive } from "../services/object-storage-filesystem"
-import { type SessionService, SessionServiceLive } from "../services/session-service"
 import { TestSoalImageModelLive } from "../services/soal-image-model"
 import { type TemplateService, TemplateServiceLive } from "../services/template-service"
 import { createTestDbLayer, TestSqlLayer } from "../services/test-db"
@@ -114,11 +108,11 @@ function createMiddlewareLayer(opts: {
     now?: () => number
   }
   authLayer?: Layer.Layer<AuthService>
-  adminLayer: Layer.Layer<AdminService>
+  dbLayer: Layer.Layer<DbClient | SqlClient>
 }) {
   const superAdminLayer = SuperAdminAuthorizationLive.pipe(
     Layer.provide(opts.authLayer ?? AuthServiceLive),
-    Layer.provide(opts.adminLayer)
+    Layer.provide(opts.dbLayer)
   )
   const authMiddlewareLayer = opts.userId
     ? TestAuthorizationLive(opts.userId)
@@ -152,20 +146,13 @@ export function createHttpApiTestLayer(opts: {
     now?: () => number
   }
   authLayer?: Layer.Layer<AuthService>
-  adminLayer?: Layer.Layer<AdminService>
-  adminManageLayer?: Layer.Layer<AdminManageService>
   curriculumLayer?: Layer.Layer<CurriculumService>
   exportServiceLayer?: Layer.Layer<ExportService>
   dbLayer?: Layer.Layer<DbClient | SqlClient>
-  analyticsServiceLayer?: Layer.Layer<AnalyticsService>
   bankServiceLayer?: Layer.Layer<BankService>
-  classServiceLayer?: Layer.Layer<ClassService>
-  gradingServiceLayer?: Layer.Layer<GradingService>
-  sessionServiceLayer?: Layer.Layer<SessionService>
   templateServiceLayer?: Layer.Layer<TemplateService>
 } = {}) {
   const dbLayer = opts.dbLayer ?? Layer.merge(TestDbLayer, TestSqlLayer)
-  const adminLayer = opts.adminLayer ?? AdminServiceLive.pipe(Layer.provide(dbLayer))
   const apiLayer = HttpApiBuilder.api(TeacherExamApi).pipe(
     Layer.provide(HandlerLayers),
     Layer.provide(
@@ -177,7 +164,7 @@ export function createHttpApiTestLayer(opts: {
           : {}),
         ...(opts.aiRateLimit !== undefined ? { aiRateLimit: opts.aiRateLimit } : {}),
         ...(opts.authLayer !== undefined ? { authLayer: opts.authLayer } : {}),
-        adminLayer
+        dbLayer
       })
     )
   )
@@ -190,12 +177,6 @@ export function createHttpApiTestLayer(opts: {
     TestSoalImageModelLive,
     opts.bankServiceLayer ?? BankServiceLive.pipe(Layer.provide(dbLayer)),
     opts.templateServiceLayer ?? TemplateServiceLive.pipe(Layer.provide(dbLayer)),
-    opts.classServiceLayer ?? ClassServiceLive.pipe(Layer.provide(dbLayer)),
-    opts.sessionServiceLayer ?? SessionServiceLive.pipe(Layer.provide(dbLayer)),
-    opts.gradingServiceLayer ?? GradingServiceLive.pipe(Layer.provide(dbLayer)),
-    opts.analyticsServiceLayer ?? AnalyticsServiceLive.pipe(Layer.provide(dbLayer)),
-    adminLayer,
-    opts.adminManageLayer ?? AdminManageServiceLive.pipe(Layer.provide(dbLayer)),
     FilesystemObjectStorageLive.pipe(Layer.provide(NodeContext.layer)),
     opts.exportServiceLayer ?? ExportServiceLive,
     opts.curriculumLayer ?? TestCurriculumLayer(),

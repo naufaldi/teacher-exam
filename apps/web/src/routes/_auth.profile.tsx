@@ -1,17 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router"
-import {
-  type ExamSubject,
-  type Grade,
-  SCHOOL_ADDRESS_MAX,
-  SCHOOL_LOGO_MAX_CHARS,
-  type UpdateProfileInput,
-  type UserProfile
-} from "@teacher-exam/shared"
+import { type ExamSubject, type Grade, SCHOOL_ADDRESS_MAX, SCHOOL_LOGO_MAX_CHARS } from "@teacher-exam/shared"
 import { Button, Input, Label, PaperCard } from "@teacher-exam/ui"
 import { MapPin } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { ProfileAudienceFields, ProfileErrorAlert } from "../components/profile/profile-form-fields.js"
-import { api, unwrapApiEither } from "../lib/api"
+import { useAction } from "../hooks/use-action.js"
+import { useApiData } from "../hooks/use-api-data.js"
+import { api } from "../lib/api"
 
 export const Route = createFileRoute("/_auth/profile")({
   component: ProfilePage
@@ -46,7 +41,6 @@ function readSchoolLogo(file: File): Promise<string> {
 }
 
 function ProfilePage() {
-  const [profile, setProfile] = useState<UserProfile | null>(null)
   const [name, setName] = useState("")
   const [school, setSchool] = useState("")
   const [schoolAddress, setSchoolAddress] = useState("")
@@ -54,14 +48,10 @@ function ProfilePage() {
   const [username, setUsername] = useState("")
   const [grades, setGrades] = useState<Array<Grade>>([])
   const [subjects, setSubjects] = useState<Array<ExamSubject>>([])
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const { error, pending: submitting, run, setError } = useAction("Gagal menyimpan profil.")
   const [savedAt, setSavedAt] = useState<Date | null>(null)
-
-  useEffect(() => {
-    void api.me.get().then((result) => {
-      const p = unwrapApiEither(result)
-      setProfile(p)
+  const { data: profile, update } = useApiData(() => api.me.get(), {
+    onLoad: (p) => {
       setName(p.name)
       setSchool(p.school ?? "")
       setSchoolAddress(p.schoolAddress ?? "")
@@ -69,10 +59,8 @@ function ProfilePage() {
       setUsername(p.username)
       setGrades([...(p.gradesTaught ?? [])])
       setSubjects([...(p.subjectsTaught ?? [])])
-    }).catch((e: unknown) => {
-      setError(e instanceof Error ? e.message : "Gagal memuat profil")
-    })
-  }, [])
+    }
+  })
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -89,25 +77,22 @@ function ProfilePage() {
       return setError("Username harus 3-32 karakter (a-z, 0-9, titik, garis bawah, atau strip).")
     }
 
-    setSubmitting(true)
-    try {
-      const payload: UpdateProfileInput = {
-        name: name.trim(),
-        school: school.trim(),
-        schoolAddress: schoolAddress.trim() ? schoolAddress.trim() : null,
-        schoolLogo,
-        username,
-        gradesTaught: grades,
-        subjectsTaught: subjects
+    await run(
+      () =>
+        api.me.update({
+          name: name.trim(),
+          school: school.trim(),
+          schoolAddress: schoolAddress.trim() ? schoolAddress.trim() : null,
+          schoolLogo,
+          username,
+          gradesTaught: grades,
+          subjectsTaught: subjects
+        }),
+      (updated) => {
+        update(() => updated)
+        setSavedAt(new Date())
       }
-      const updated = unwrapApiEither(await api.me.update(payload))
-      setProfile(updated)
-      setSavedAt(new Date())
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal menyimpan profil.")
-    } finally {
-      setSubmitting(false)
-    }
+    )
   }
 
   if (!profile) {
@@ -155,7 +140,6 @@ function ProfilePage() {
                 id="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value.toLowerCase())}
-                pattern="[-a-z0-9._]{3,32}"
                 required
               />
             </div>

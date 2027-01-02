@@ -2,12 +2,15 @@ import {
   brandExamId,
   brandQuestionId,
   brandUserId,
+  type ClassEntity,
   type Exam,
   type ExamWithQuestions,
   type McqMultiQuestion,
   type McqSingleQuestion,
   type Question,
-  type TrueFalseQuestion
+  type SessionMonitorStudent,
+  type TrueFalseQuestion,
+  type UserProfile
 } from "@teacher-exam/shared"
 
 export type MakeExamOptions = Partial<Omit<Exam, "id" | "userId">> & { id?: string; userId?: string }
@@ -228,5 +231,62 @@ export function makeTrueFalse(
     validationStatus: null,
     validationReason: null,
     createdAt: now
+  }
+}
+
+const FIXTURE_NOW = "2026-01-01T00:00:00.000Z"
+
+/** Class with a complete sheet template. */
+export function makeClass(overrides: Partial<ClassEntity> = {}): ClassEntity {
+  return {
+    id: "cls-1" as ClassEntity["id"],
+    userId: brandUserId("user-1"),
+    name: "Kelas 5A",
+    grade: 5,
+    subject: "matematika",
+    schoolName: "SDN Jakarta",
+    academicYear: "2025/2026",
+    semester: "ganjil",
+    defaultExamType: "formatif",
+    defaultExamDate: "2026-05-14",
+    defaultDurationMinutes: 60,
+    defaultInstructions: "Kerjakan dengan teliti.",
+    createdAt: FIXTURE_NOW,
+    updatedAt: FIXTURE_NOW,
+    ...overrides
+  }
+}
+
+/** Teacher profile that has not finished onboarding. */
+export function makeProfile(overrides: Partial<UserProfile> = {}): UserProfile {
+  return {
+    id: brandUserId("user-1"),
+    email: "sari@sekolah.test",
+    name: "Sari Wulandari",
+    username: "sari",
+    image: null,
+    school: null,
+    gradesTaught: [5, 6],
+    subjectsTaught: ["bahasa_indonesia"],
+    profileCompleted: false,
+    locale: "id-ID",
+    timezone: "Asia/Jakarta",
+    ...overrides
+  }
+}
+
+/** Student row in the online exam monitor, still working and ungraded. */
+export function makeMonitorStudent(overrides: Partial<SessionMonitorStudent> = {}): SessionMonitorStudent {
+  return {
+    id: "ss-1" as SessionMonitorStudent["id"],
+    studentName: "Ani",
+    identifier: "01",
+    joinedAt: "2026-12-30T01:05:00.000Z",
+    submittedAt: null,
+    deadlineAt: "2026-12-30T01:50:00.000Z",
+    state: "in_progress",
+    answeredCount: 0,
+    score: null,
+    ...overrides
   }
 }

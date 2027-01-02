@@ -73,7 +73,7 @@ async function boot(file: string, env: Record<string, string> = {}) {
   for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value)
   vi.resetModules()
   vi.doMock("@teacher-exam/db", async () => ({ ...(await import("@teacher-exam/db/schema")), db: {} }))
-  const [{ DbClient }, SqliteDrizzle, { SqliteClient }, schema, authModule, authService, admin, harness] = await Promise
+  const [{ DbClient }, SqliteDrizzle, { SqliteClient }, schema, authModule, authService, harness] = await Promise
     .all([
       import("../../api/services/db"),
       import("@effect/sql-drizzle/Sqlite"),
@@ -81,7 +81,6 @@ async function boot(file: string, env: Record<string, string> = {}) {
       import("@teacher-exam/db/schema"),
       import("../auth"),
       import("../../api/services/auth-service"),
-      import("../../api/services/admin-service"),
       import("../../api/__test__/test-harness")
     ])
   const dbLayer = Layer.effect(
@@ -99,7 +98,7 @@ async function boot(file: string, env: Record<string, string> = {}) {
   const auth = authModule.initAuth(db)
   const api = harness.buildTestHandler({
     authLayer: authService.AuthServiceLive,
-    adminLayer: admin.AdminServiceLive.pipe(Layer.provide(dbLayer))
+    dbLayer: Layer.orDie(dbLayer)
   })
   disposers.push(async () => {
     await api.dispose()

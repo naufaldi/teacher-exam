@@ -1,19 +1,9 @@
 import type { AdminClass } from "@teacher-exam/shared"
-import {
-  Badge,
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  Input,
-  Label
-} from "@teacher-exam/ui"
-import { Either } from "effect"
+import { Badge, Button, Input, Label } from "@teacher-exam/ui"
 import { useId, useState } from "react"
+import { useAction } from "../../hooks/use-action"
 import { api } from "../../lib/api"
-import { clientErrorMessage } from "../../lib/api-errors"
+import { AdminDialog, AdminError } from "./admin-dialog"
 import { AdminFormDialog, textOrNull } from "./admin-form-dialog"
 import { ConfirmDeleteDialog } from "./confirm-delete-dialog"
 
@@ -33,81 +23,79 @@ export function RosterDialog(
 
   return (
     <>
-      <Dialog open={klass !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-        <DialogContent className="max-h-[90vh] max-w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle>Siswa {klass?.name ?? ""}</DialogTitle>
-            <DialogDescription>
-              Milik{" "}
-              {klass?.ownerEmail ?? ""}. Siswa yang sudah punya jawaban tidak bisa dihapus agar nilainya tetap utuh.
-            </DialogDescription>
-          </DialogHeader>
-          {klass === null || klass.students.length === 0 ?
-            <p className="py-4 text-body-sm text-text-tertiary">Belum ada siswa di kelas ini.</p> :
-            (
-              <ul className="mt-2 flex flex-col divide-y divide-border-default">
-                {klass.students.map((student) => (
-                  <li key={student.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2">
-                    <div className="min-w-0 flex-1 basis-48">
-                      <div className="break-words font-medium text-text-primary">{student.name}</div>
-                      <div className="text-body-sm text-text-tertiary">{student.identifier ?? "Tanpa NIS"}</div>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {student.hasSubmissions ? <Badge variant="secondary">Ada jawaban</Badge> : null}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-label={`Ubah ${student.name}`}
-                        onClick={() =>
-                          setEditing(student)}
-                      >
-                        Ubah
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="text-danger-fg"
-                        aria-label={`Hapus ${student.name}`}
-                        disabled={student.hasSubmissions}
-                        onClick={() =>
-                          setRemoving(student)}
-                      >
-                        Hapus
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          {klass === null ? null : <AddStudentForm classId={classId} version={version} onDone={onChanged} />}
-        </DialogContent>
-      </Dialog>
+      <AdminDialog
+        open={klass !== null}
+        onClose={onClose}
+        title={`Siswa ${klass?.name ?? ""}`}
+        description={`Milik ${
+          klass?.ownerEmail ?? ""
+        }. Siswa yang sudah punya jawaban tidak bisa dihapus agar nilainya tetap utuh.`}
+        className="max-h-[90vh] overflow-y-auto sm:max-w-xl"
+      >
+        {klass === null || klass.students.length === 0 ?
+          <p className="py-4 text-body-sm text-text-tertiary">Belum ada siswa di kelas ini.</p> :
+          (
+            <ul className="mt-2 flex flex-col divide-y divide-border-default">
+              {klass.students.map((student) => (
+                <li key={student.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2">
+                  <div className="min-w-0 flex-1 basis-48">
+                    <div className="break-words font-medium text-text-primary">{student.name}</div>
+                    <div className="text-body-sm text-text-tertiary">{student.identifier ?? "Tanpa NIS"}</div>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {student.hasSubmissions ? <Badge variant="secondary">Ada jawaban</Badge> : null}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Ubah ${student.name}`}
+                      onClick={() =>
+                        setEditing(student)}
+                    >
+                      Ubah
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-danger-fg"
+                      aria-label={`Hapus ${student.name}`}
+                      disabled={student.hasSubmissions}
+                      onClick={() =>
+                        setRemoving(student)}
+                    >
+                      Hapus
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        {klass === null ? null : <AddStudentForm classId={classId} version={version} onDone={onChanged} />}
+      </AdminDialog>
       <AdminFormDialog
-        open={editing !== null}
-        onOpenChange={(open) => (open ? undefined : setEditing(null))}
+        target={editing}
+        onClose={() => setEditing(null)}
         title="Ubah data siswa"
         fields={[
           { name: "name", label: "Nama siswa", required: true },
           { name: "identifier", label: "NIS (opsional)" }
         ]}
-        initial={{ name: editing?.name ?? "", identifier: editing?.identifier ?? "" }}
-        onSubmit={(values) =>
-          api.admin.updateStudent(classId, editing?.id ?? "", {
+        onSubmit={(student, values) =>
+          api.admin.updateStudent(classId, student.id, {
             expectedUpdatedAt: version,
-            name: (values["name"] ?? "").trim(),
-            identifier: textOrNull(values["identifier"])
+            name: values.name.trim(),
+            identifier: textOrNull(values.identifier)
           })}
         onDone={onChanged}
       />
       <ConfirmDeleteDialog
-        open={removing !== null}
-        onOpenChange={(open) => (open ? undefined : setRemoving(null))}
+        target={removing}
+        onClose={() => setRemoving(null)}
         title="Hapus siswa"
         consequence="Siswa dikeluarkan dari daftar kelas. Tindakan ini tercatat di audit."
-        expected={removing?.name ?? ""}
+        expected={(student) => student.name}
         expectedLabel="nama siswa"
-        onConfirm={(typed) =>
-          api.admin.removeStudent(classId, removing?.id ?? "", { expectedUpdatedAt: version, confirm: typed })}
+        onConfirm={(student, typed) =>
+          api.admin.removeStudent(classId, student.id, { expectedUpdatedAt: version, confirm: typed })}
         onDone={onChanged}
       />
     </>
@@ -120,26 +108,22 @@ function AddStudentForm(
   const baseId = useId()
   const [name, setName] = useState("")
   const [identifier, setIdentifier] = useState("")
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
+  const { error, pending: busy, run } = useAction()
 
-  const submit = async () => {
-    setBusy(true)
-    setError("")
-    const result = await api.admin.addStudent(classId, {
-      expectedUpdatedAt: version,
-      name: name.trim(),
-      identifier: textOrNull(identifier)
-    })
-    setBusy(false)
-    if (Either.isLeft(result)) {
-      setError(clientErrorMessage(result.left))
-      return
-    }
-    setName("")
-    setIdentifier("")
-    onDone()
-  }
+  const submit = () =>
+    run(
+      () =>
+        api.admin.addStudent(classId, {
+          expectedUpdatedAt: version,
+          name: name.trim(),
+          identifier: textOrNull(identifier)
+        }),
+      () => {
+        setName("")
+        setIdentifier("")
+        onDone()
+      }
+    )
 
   return (
     <form
@@ -169,7 +153,7 @@ function AddStudentForm(
           />
         </div>
       </div>
-      {error.length > 0 ? <p role="alert" className="text-body-sm text-danger-fg">{error}</p> : null}
+      <AdminError error={error} />
       <Button type="submit" variant="secondary" className="self-end" disabled={name.trim() === "" || busy}>
         {busy ? "Menambah…" : "Tambah siswa"}
       </Button>

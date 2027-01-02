@@ -13,9 +13,10 @@ import {
   TableHeader,
   TableRow
 } from "@teacher-exam/ui"
-import { Either, Match } from "effect"
+import { Match } from "effect"
 import { ArrowLeft, Printer, Users } from "lucide-react"
-import { memo, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
+import { memo, useCallback, useEffect, useMemo, useReducer, useRef } from "react"
+import { useApiData } from "../hooks/use-api-data.js"
 import { api, unwrapApiEither } from "../lib/api.js"
 import {
   type AnswerKeyEntry,
@@ -562,16 +563,10 @@ function CorrectionPage() {
     delete document.body.dataset["printMode"]
   }, [])
 
-  const [sessionResults, setSessionResults] = useState<SessionResultsResponse | null>(null)
-  useEffect(() => {
-    if (!DELIVERY_ENABLED) return
-    void (async () => {
-      const result = await api.results.listByExam(exam.id)
-      if (Either.isRight(result)) {
-        setSessionResults(result.right)
-      }
-    })()
-  }, [exam.id])
+  const { data: sessionResults } = useApiData(
+    DELIVERY_ENABLED ? () => api.results.listByExam(exam.id) : null,
+    { key: exam.id }
+  )
 
   const suggestedPlaceholder = `Murid ${state.studentNumber}`
 

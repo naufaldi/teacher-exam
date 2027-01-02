@@ -1,39 +1,13 @@
-import type {
-  AdminClass,
-  AdminExam,
-  AdminMaterial,
-  AdminSession,
-  AdminSubmission,
-  AdminTemplate,
-  AdminUser,
-  Question
-} from "@teacher-exam/shared"
-import {
-  Badge,
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  Input,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  useToast
-} from "@teacher-exam/ui"
-import { Either } from "effect"
+import type { AdminExam, AdminSession, AdminSubmission, Question } from "@teacher-exam/shared"
+import { Badge } from "@teacher-exam/ui"
 import { type ReactNode, useState } from "react"
 import { api } from "../../lib/api"
-import { clientErrorMessage } from "../../lib/api-errors"
+import { AdminDialog } from "./admin-dialog"
 import { AdminFormDialog, textOrNull } from "./admin-form-dialog"
-import { ConfirmDeleteDialog } from "./confirm-delete-dialog"
+import { AdminPanel, AdminTable, type Column, RowActionButton } from "./admin-table"
 import { QuestionEditDialog } from "./question-edit-dialog"
 import { RosterDialog } from "./roster-dialog"
-import { LoadMore, renderLoad, useAdminData, useAdminPages } from "./use-admin-data"
+import { renderLoad, useAdminData } from "./use-admin-data"
 
 const dateFormat = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short" })
 
@@ -54,64 +28,18 @@ function fromLocalInput(value: string | undefined): string {
   return Number.isNaN(date.getTime()) ? "" : date.toISOString()
 }
 
-function SearchBox({ onSearch, placeholder }: { onSearch: (q: string) => void; placeholder: string }) {
-  const [value, setValue] = useState("")
-  return (
-    <form
-      role="search"
-      className="mb-4 flex gap-2"
-      onSubmit={(event) => {
-        event.preventDefault()
-        onSearch(value)
-      }}
-    >
-      <Input
-        aria-label={placeholder}
-        placeholder={placeholder}
-        value={value}
-        className="max-w-sm text-base sm:text-sm"
-        onChange={(event) => setValue(event.target.value)}
-      />
-      <Button type="submit" variant="secondary">Cari</Button>
-    </form>
-  )
+const OWNER: Column<{ ownerEmail: string }> = {
+  head: "Pemilik",
+  className: "break-all text-body-sm",
+  cell: (row) => row.ownerEmail
 }
 
-function TableShell({ children, empty, isEmpty }: { children: ReactNode; empty: string; isEmpty: boolean }) {
-  if (isEmpty) return <p className="py-8 text-body-sm text-text-tertiary">{empty}</p>
+function Titled({ children, mono = false, title }: { title: string; children: ReactNode; mono?: boolean }) {
   return (
-    <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-      <Table className="min-w-[760px]">{children}</Table>
-    </div>
-  )
-}
-
-function ActionsHead() {
-  return (
-    <TableHead>
-      <span className="sr-only">Aksi</span>
-    </TableHead>
-  )
-}
-
-function RowActionButton(
-  { ariaLabel, children, danger = false, onClick }: {
-    readonly ariaLabel?: string | undefined
-    readonly children: ReactNode
-    readonly danger?: boolean
-    readonly onClick: () => void
-  }
-) {
-  return (
-    <Button
-      size="sm"
-      variant="ghost"
-      className={danger ? "text-danger-fg" : undefined}
-      aria-label={ariaLabel}
-      onClick={onClick}
-    >
-      {children}
-    </Button>
+    <>
+      <div className={`${mono ? "font-mono " : ""}font-medium text-text-primary`}>{title}</div>
+      <div className="text-body-sm text-text-tertiary">{children}</div>
+    </>
   )
 }
 
@@ -143,102 +71,61 @@ export function OverviewPanel() {
 }
 
 export function UsersPanel({ currentUserId }: { currentUserId: string }) {
-  const [q, setQ] = useState("")
-  const pages = useAdminPages((offset) => api.admin.users(q, offset), `users:${q}`)
-  const { reload, state } = pages
-  const [target, setTarget] = useState<AdminUser | null>(null)
-  const [editing, setEditing] = useState<AdminUser | null>(null)
   return (
-    <>
-      <SearchBox onSearch={setQ} placeholder="Cari nama atau email guru" />
-      {renderLoad(state, (rows) => (
-        <TableShell isEmpty={rows.length === 0} empty="Tidak ada akun yang cocok.">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Akun</TableHead>
-              <TableHead>Peran</TableHead>
-              <TableHead>Masuk lewat</TableHead>
-              <TableHead className="text-right">Lembar</TableHead>
-              <TableHead className="text-right">Kelas</TableHead>
-              <TableHead>Terakhir masuk</TableHead>
-              <ActionsHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row) => (
-              <TableRow key={row.id}>
-                <TableCell className="min-w-[200px]">
-                  <div className="font-medium text-text-primary">{row.name}</div>
-                  <div className="break-all text-body-sm text-text-tertiary">{row.email}</div>
-                </TableCell>
-                <TableCell>
-                  {row.role === "super_admin" ?
-                    <Badge variant="warning">Super admin</Badge> :
-                    <Badge variant="secondary">Guru</Badge>}
-                </TableCell>
-                <TableCell className="text-body-sm">{row.providers.join(", ") || "—"}</TableCell>
-                <TableCell className="text-right tabular-nums">{row.examCount}</TableCell>
-                <TableCell className="text-right tabular-nums">{row.classCount}</TableCell>
-                <TableCell className="text-body-sm">{formatDate(row.lastLoginAt)}</TableCell>
-                <TableCell className="text-right">
-                  {row.role === "teacher" && row.id !== currentUserId ?
-                    (
-                      <div className="flex justify-end gap-1">
-                        <RowActionButton ariaLabel={`Ubah ${row.email}`} onClick={() => setEditing(row)}>
-                          Ubah
-                        </RowActionButton>
-                        <RowActionButton danger ariaLabel={`Hapus ${row.email}`} onClick={() => setTarget(row)}>
-                          Hapus
-                        </RowActionButton>
-                      </div>
-                    ) :
-                    null}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </TableShell>
-      ))}
-      <LoadMore {...pages} />
-      <AdminFormDialog
-        open={editing !== null}
-        onOpenChange={(open) => (open ? undefined : setEditing(null))}
-        title="Ubah profil guru"
-        description={`Email ${editing?.email ?? ""}, peran, dan cara masuk tidak bisa diubah dari sini.`}
-        fields={[
+    <AdminPanel
+      load={api.admin.users}
+      search="Cari nama atau email guru"
+      empty="Tidak ada akun yang cocok."
+      columns={[
+        {
+          head: "Akun",
+          className: "min-w-[200px]",
+          cell: (row) => (
+            <>
+              <div className="font-medium text-text-primary">{row.name}</div>
+              <div className="break-all text-body-sm text-text-tertiary">{row.email}</div>
+            </>
+          )
+        },
+        {
+          head: "Peran",
+          cell: (row) =>
+            row.role === "super_admin" ?
+              <Badge variant="warning">Super admin</Badge> :
+              <Badge variant="secondary">Guru</Badge>
+        },
+        { head: "Masuk lewat", className: "text-body-sm", cell: (row) => row.providers.join(", ") || "—" },
+        { head: "Lembar", numeric: true, cell: (row) => row.examCount },
+        { head: "Kelas", numeric: true, cell: (row) => row.classCount },
+        { head: "Terakhir masuk", className: "text-body-sm", cell: (row) => formatDate(row.lastLoginAt) }
+      ]}
+      noun={(row) => row.email}
+      canManage={(row) => row.role === "teacher" && row.id !== currentUserId}
+      edit={{
+        title: "Ubah profil guru",
+        description: (row) => `Email ${row.email}, peran, dan cara masuk tidak bisa diubah dari sini.`,
+        fields: [
           { name: "name", label: "Nama", required: true },
           { name: "school", label: "Sekolah" },
           { name: "schoolAddress", label: "Alamat sekolah", kind: "textarea" }
-        ]}
-        initial={{
-          name: editing?.name ?? "",
-          school: editing?.school ?? "",
-          schoolAddress: editing?.schoolAddress ?? ""
-        }}
-        onSubmit={(values) =>
-          api.admin.updateUser(editing?.id ?? "", {
-            expectedUpdatedAt: editing?.updatedAt ?? "",
-            name: (values["name"] ?? "").trim(),
-            school: textOrNull(values["school"]),
-            schoolAddress: textOrNull(values["schoolAddress"])
-          })}
-        onDone={reload}
-      />
-      <ConfirmDeleteDialog
-        open={target !== null}
-        onOpenChange={(open) => {
-          if (!open) setTarget(null)
-        }}
-        title="Hapus akun guru"
-        consequence={`Akun ${
-          target?.name ?? ""
-        } beserta semua lembar, kelas, sesi, dan nilai miliknya akan dihapus. Tindakan ini tercatat di audit dan tidak bisa dibatalkan.`}
-        expected={target?.email ?? ""}
-        expectedLabel="email"
-        onConfirm={(typed) => api.admin.deleteUser(target?.id ?? "", typed)}
-        onDone={reload}
-      />
-    </>
+        ],
+        onSubmit: (row, values) =>
+          api.admin.updateUser(row.id, {
+            expectedUpdatedAt: row.updatedAt,
+            name: values.name.trim(),
+            school: textOrNull(values.school),
+            schoolAddress: textOrNull(values.schoolAddress)
+          })
+      }}
+      remove={{
+        title: "Hapus akun guru",
+        consequence: (row) =>
+          `Akun ${row.name} beserta semua lembar, kelas, sesi, dan nilai miliknya akan dihapus. Tindakan ini tercatat di audit dan tidak bisa dibatalkan.`,
+        expected: (row) => row.email,
+        expectedLabel: "email",
+        onConfirm: (row, typed) => api.admin.deleteUser(row.id, typed)
+      }}
+    />
   )
 }
 
@@ -247,65 +134,63 @@ const LOCK_NOTES = {
   attempts: "Sudah ada jawaban siswa untuk lembar ini, jadi soal dikunci agar nilai yang tercatat tetap sah."
 } as const
 
+const DETAIL_DIALOG = "max-h-[85vh] overflow-y-auto sm:max-w-2xl"
+
 function ExamQuestionsDialog(
   { exam, onChanged, onClose }: { exam: AdminExam | null; onClose: () => void; onChanged: () => void }
 ) {
-  const [version, setVersion] = useState(0)
-  const { state } = useAdminData(
-    () => (exam === null ? Promise.resolve(Either.right(null)) : api.admin.exam(exam.id)),
-    `exam:${exam?.id ?? ""}:${version}`
-  )
+  const { reload, state } = useAdminData(exam === null ? null : () => api.admin.exam(exam.id), exam?.id ?? "")
   const [editing, setEditing] = useState<{ question: Question; examVersion: string } | null>(null)
   return (
     <>
-      <Dialog open={exam !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-        <DialogContent className="max-h-[85vh] max-w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>{exam?.title ?? ""}</DialogTitle>
-            <DialogDescription>Milik {exam?.ownerEmail ?? ""}. Perubahan soal tercatat di audit.</DialogDescription>
-          </DialogHeader>
-          {renderLoad(state, (detail) =>
-            detail === null || detail.questions.length === 0 ?
-              <p className="text-body-sm text-text-tertiary">Lembar ini belum punya soal.</p> :
-              (
-                <>
-                  {detail.questionLock === "none" ?
-                    null :
-                    (
-                      <p className="mt-2 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-body-sm text-warning-fg">
-                        {LOCK_NOTES[detail.questionLock]}
-                      </p>
-                    )}
-                  <ol className="mt-2 flex flex-col gap-3">
-                    {detail.questions.map((q) => (
-                      <li key={q.id} className="flex items-start gap-2 text-body-sm text-text-primary">
-                        <span className="min-w-0 flex-1 break-words">
-                          <span className="mr-2 font-semibold tabular-nums">{q.number}.</span>
-                          {q.text}
-                        </span>
-                        {detail.questionLock === "none" ?
-                          (
-                            <RowActionButton
-                              ariaLabel={`Ubah soal ${q.number}`}
-                              onClick={() => setEditing({ question: q, examVersion: detail.exam.updatedAt })}
-                            >
-                              Ubah
-                            </RowActionButton>
-                          ) :
-                          null}
-                      </li>
-                    ))}
-                  </ol>
-                </>
-              ))}
-        </DialogContent>
-      </Dialog>
+      <AdminDialog
+        open={exam !== null}
+        onClose={onClose}
+        title={exam?.title ?? ""}
+        description={`Milik ${exam?.ownerEmail ?? ""}. Perubahan soal tercatat di audit.`}
+        className={DETAIL_DIALOG}
+      >
+        {renderLoad(state, (detail) =>
+          detail.questions.length === 0 ?
+            <p className="text-body-sm text-text-tertiary">Lembar ini belum punya soal.</p> :
+            (
+              <>
+                {detail.questionLock === "none" ?
+                  null :
+                  (
+                    <p className="mt-2 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-body-sm text-warning-fg">
+                      {LOCK_NOTES[detail.questionLock]}
+                    </p>
+                  )}
+                <ol className="mt-2 flex flex-col gap-3">
+                  {detail.questions.map((q) => (
+                    <li key={q.id} className="flex items-start gap-2 text-body-sm text-text-primary">
+                      <span className="min-w-0 flex-1 break-words">
+                        <span className="mr-2 font-semibold tabular-nums">{q.number}.</span>
+                        {q.text}
+                      </span>
+                      {detail.questionLock === "none" ?
+                        (
+                          <RowActionButton
+                            ariaLabel={`Ubah soal ${q.number}`}
+                            onClick={() => setEditing({ question: q, examVersion: detail.exam.updatedAt })}
+                          >
+                            Ubah
+                          </RowActionButton>
+                        ) :
+                        null}
+                    </li>
+                  ))}
+                </ol>
+              </>
+            ))}
+      </AdminDialog>
       <QuestionEditDialog
         question={editing?.question ?? null}
         examVersion={editing?.examVersion ?? ""}
         onClose={() => setEditing(null)}
         onDone={() => {
-          setVersion((v) => v + 1)
+          reload()
           onChanged()
         }}
       />
@@ -313,301 +198,218 @@ function ExamQuestionsDialog(
   )
 }
 
-const EXAM_FIELDS = [
-  { name: "title", label: "Judul lembar", required: true },
-  { name: "examType", label: "Jenis ujian", required: true },
-  { name: "schoolName", label: "Nama sekolah" },
-  { name: "academicYear", label: "Tahun ajaran" },
-  { name: "semester", label: "Semester" },
-  { name: "examDate", label: "Tanggal ujian" },
-  { name: "instructions", label: "Petunjuk", kind: "textarea" }
-] as const
-
 export function ExamsPanel() {
-  const { toast } = useToast()
-  const [q, setQ] = useState("")
-  const pages = useAdminPages((offset) => api.admin.exams(q, offset), `exams:${q}`)
-  const { reload, state } = pages
-  const [target, setTarget] = useState<AdminExam | null>(null)
   const [viewing, setViewing] = useState<AdminExam | null>(null)
-  const [editing, setEditing] = useState<AdminExam | null>(null)
-
-  const toggle = async (exam: AdminExam) => {
-    const result = await api.admin.setExamVisibility(exam.id, !exam.isPublic)
-    if (Either.isLeft(result)) {
-      toast({ variant: "error", title: clientErrorMessage(result.left) })
-      return
-    }
-    toast({
-      variant: "success",
-      title: exam.isPublic ? "Lembar disembunyikan dari bank publik" : "Lembar dipublikasikan"
-    })
-    reload()
-  }
-
   return (
-    <>
-      <SearchBox onSearch={setQ} placeholder="Cari judul lembar atau email guru" />
-      {renderLoad(state, (rows) => (
-        <TableShell isEmpty={rows.length === 0} empty="Tidak ada lembar yang cocok.">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Lembar</TableHead>
-              <TableHead>Pemilik</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="text-right">Soal</TableHead>
-              <ActionsHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row) => (
-              <TableRow key={row.id}>
-                <TableCell>
-                  <div className="font-medium text-text-primary">{row.title}</div>
-                  <div className="text-body-sm text-text-tertiary">Kelas {row.grade} · {formatDate(row.createdAt)}</div>
-                </TableCell>
-                <TableCell className="break-all text-body-sm">{row.ownerEmail}</TableCell>
-                <TableCell>
-                  <div className="flex flex-wrap gap-1">
-                    <Badge variant={row.status === "final" ? "success" : "secondary"}>
-                      {row.status === "final" ? "Final" : "Draft"}
-                    </Badge>
-                    {row.isPublic ? <Badge variant="info">Publik</Badge> : null}
-                  </div>
-                </TableCell>
-                <TableCell className="text-right tabular-nums">{row.questionCount}</TableCell>
-                <TableCell>
-                  <div className="flex justify-end gap-1">
-                    <RowActionButton onClick={() => setViewing(row)}>Soal</RowActionButton>
-                    <RowActionButton ariaLabel={`Ubah lembar ${row.title}`} onClick={() => setEditing(row)}>
-                      Ubah
-                    </RowActionButton>
-                    {row.inBank ?
-                      (
-                        <RowActionButton onClick={() => void toggle(row)}>
-                          {row.isPublic ? "Sembunyikan" : "Publikasikan"}
-                        </RowActionButton>
-                      ) :
-                      null}
-                    <RowActionButton danger ariaLabel={`Hapus lembar ${row.title}`} onClick={() => setTarget(row)}>
-                      Hapus
-                    </RowActionButton>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </TableShell>
-      ))}
-      <LoadMore {...pages} />
-      <ExamQuestionsDialog exam={viewing} onClose={() => setViewing(null)} onChanged={reload} />
-      <AdminFormDialog
-        open={editing !== null}
-        onOpenChange={(open) => (open ? undefined : setEditing(null))}
-        title="Ubah data lembar"
-        description={`Milik ${editing?.ownerEmail ?? ""}. Ditolak selama sesi ujian lembar ini aktif atau terjadwal.`}
-        fields={EXAM_FIELDS}
-        initial={{
-          title: editing?.title ?? "",
-          examType: editing?.examType ?? "",
-          schoolName: editing?.schoolName ?? "",
-          academicYear: editing?.academicYear ?? "",
-          semester: editing?.semester ?? "",
-          examDate: editing?.examDate ?? "",
-          instructions: editing?.instructions ?? ""
-        }}
-        onSubmit={(values) =>
-          api.admin.updateExam(editing?.id ?? "", {
-            expectedUpdatedAt: editing?.updatedAt ?? "",
-            title: (values["title"] ?? "").trim(),
-            examType: (values["examType"] ?? "").trim(),
-            schoolName: textOrNull(values["schoolName"]),
-            academicYear: textOrNull(values["academicYear"]),
-            semester: textOrNull(values["semester"]),
-            examDate: textOrNull(values["examDate"]),
-            instructions: textOrNull(values["instructions"])
-          })}
-        onDone={reload}
-      />
-      <ConfirmDeleteDialog
-        open={target !== null}
-        onOpenChange={(open) => {
-          if (!open) setTarget(null)
-        }}
-        title="Hapus lembar soal"
-        consequence="Lembar, semua soalnya, sesi ujian, dan nilai yang terkait akan dihapus. Tindakan ini tercatat di audit."
-        expected={target?.title ?? ""}
-        expectedLabel="judul lembar"
-        onConfirm={(typed) => api.admin.deleteExam(target?.id ?? "", typed)}
-        onDone={reload}
-      />
-    </>
+    <AdminPanel
+      load={api.admin.exams}
+      search="Cari judul lembar atau email guru"
+      empty="Tidak ada lembar yang cocok."
+      columns={[
+        {
+          head: "Lembar",
+          cell: (row) => <Titled title={row.title}>Kelas {row.grade} · {formatDate(row.createdAt)}</Titled>
+        },
+        OWNER,
+        {
+          head: "Status",
+          cell: (row) => (
+            <div className="flex flex-wrap gap-1">
+              <Badge variant={row.status === "final" ? "success" : "secondary"}>
+                {row.status === "final" ? "Final" : "Draft"}
+              </Badge>
+              {row.isPublic ? <Badge variant="info">Publik</Badge> : null}
+            </div>
+          )
+        },
+        { head: "Soal", numeric: true, cell: (row) => row.questionCount }
+      ]}
+      noun={(row) => `lembar ${row.title}`}
+      before={(row) => <RowActionButton onClick={() => setViewing(row)}>Soal</RowActionButton>}
+      after={(row, panel) =>
+        row.inBank ?
+          (
+            <RowActionButton
+              onClick={() =>
+                panel.act(
+                  () => api.admin.setExamVisibility(row.id, !row.isPublic),
+                  row.isPublic ? "Lembar disembunyikan dari bank publik" : "Lembar dipublikasikan"
+                )}
+            >
+              {row.isPublic ? "Sembunyikan" : "Publikasikan"}
+            </RowActionButton>
+          ) :
+          null}
+      edit={{
+        title: "Ubah data lembar",
+        description: (row) => `Milik ${row.ownerEmail}. Ditolak selama sesi ujian lembar ini aktif atau terjadwal.`,
+        fields: [
+          { name: "title", label: "Judul lembar", required: true },
+          { name: "examType", label: "Jenis ujian", required: true },
+          { name: "schoolName", label: "Nama sekolah" },
+          { name: "academicYear", label: "Tahun ajaran" },
+          { name: "semester", label: "Semester" },
+          { name: "examDate", label: "Tanggal ujian" },
+          { name: "instructions", label: "Petunjuk", kind: "textarea" }
+        ],
+        onSubmit: (row, values) =>
+          api.admin.updateExam(row.id, {
+            expectedUpdatedAt: row.updatedAt,
+            title: values.title.trim(),
+            examType: values.examType.trim(),
+            schoolName: textOrNull(values.schoolName),
+            academicYear: textOrNull(values.academicYear),
+            semester: textOrNull(values.semester),
+            examDate: textOrNull(values.examDate),
+            instructions: textOrNull(values.instructions)
+          })
+      }}
+      remove={{
+        title: "Hapus lembar soal",
+        consequence:
+          "Lembar, semua soalnya, sesi ujian, dan nilai yang terkait akan dihapus. Tindakan ini tercatat di audit.",
+        expected: (row) => row.title,
+        expectedLabel: "judul lembar",
+        onConfirm: (row, typed) => api.admin.deleteExam(row.id, typed)
+      }}
+    >
+      {({ reload }) => <ExamQuestionsDialog exam={viewing} onClose={() => setViewing(null)} onChanged={reload} />}
+    </AdminPanel>
   )
 }
 
 export function ClassesPanel() {
-  const [q, setQ] = useState("")
-  const pages = useAdminPages((offset) => api.admin.classes(q, offset), `classes:${q}`)
-  const { reload, state } = pages
-  const [target, setTarget] = useState<AdminClass | null>(null)
-  const [editing, setEditing] = useState<AdminClass | null>(null)
   const [rosterId, setRosterId] = useState<string | null>(null)
-  const roster = state._tag === "Ready" ? state.data.find((row) => row.id === rosterId) ?? null : null
   return (
-    <>
-      <SearchBox onSearch={setQ} placeholder="Cari nama kelas atau email guru" />
-      {renderLoad(state, (rows) => (
-        <TableShell isEmpty={rows.length === 0} empty="Tidak ada kelas yang cocok.">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Kelas</TableHead>
-              <TableHead>Pemilik</TableHead>
-              <TableHead>Siswa</TableHead>
-              <ActionsHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row) => (
-              <TableRow key={row.id}>
-                <TableCell className="font-medium text-text-primary">{row.name}</TableCell>
-                <TableCell className="break-all text-body-sm">{row.ownerEmail}</TableCell>
-                <TableCell className="text-body-sm">
-                  <span className="tabular-nums">{row.studentCount}</span>
-                  {row.students.length > 0 ?
-                    (
-                      <span className="text-text-tertiary">
-                        · {row.students.slice(0, 3).map((s) => s.name).join(", ")}
-                        {row.students.length > 3 ? "…" : ""}
-                      </span>
-                    ) :
-                    null}
-                </TableCell>
-                <TableCell className="text-right">
-                  <div className="flex justify-end gap-1">
-                    <RowActionButton ariaLabel={`Siswa kelas ${row.name}`} onClick={() => setRosterId(row.id)}>
-                      Siswa
-                    </RowActionButton>
-                    <RowActionButton ariaLabel={`Ubah kelas ${row.name}`} onClick={() => setEditing(row)}>
-                      Ubah
-                    </RowActionButton>
-                    <RowActionButton danger ariaLabel={`Hapus kelas ${row.name}`} onClick={() => setTarget(row)}>
-                      Hapus
-                    </RowActionButton>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </TableShell>
-      ))}
-      <LoadMore {...pages} />
-      <RosterDialog klass={roster} onClose={() => setRosterId(null)} onChanged={reload} />
-      <AdminFormDialog
-        open={editing !== null}
-        onOpenChange={(open) => (open ? undefined : setEditing(null))}
-        title="Ubah kelas"
-        description={`Milik ${editing?.ownerEmail ?? ""}.`}
-        fields={[
+    <AdminPanel
+      load={api.admin.classes}
+      search="Cari nama kelas atau email guru"
+      empty="Tidak ada kelas yang cocok."
+      columns={[
+        { head: "Kelas", className: "font-medium text-text-primary", cell: (row) => row.name },
+        OWNER,
+        {
+          head: "Siswa",
+          className: "text-body-sm",
+          cell: (row) => (
+            <>
+              <span className="tabular-nums">{row.studentCount}</span>
+              {row.students.length > 0 ?
+                (
+                  <span className="text-text-tertiary">
+                    · {row.students.slice(0, 3).map((s) => s.name).join(", ")}
+                    {row.students.length > 3 ? "…" : ""}
+                  </span>
+                ) :
+                null}
+            </>
+          )
+        }
+      ]}
+      noun={(row) => `kelas ${row.name}`}
+      before={(row) => (
+        <RowActionButton ariaLabel={`Siswa kelas ${row.name}`} onClick={() => setRosterId(row.id)}>
+          Siswa
+        </RowActionButton>
+      )}
+      edit={{
+        title: "Ubah kelas",
+        description: (row) => `Milik ${row.ownerEmail}.`,
+        fields: [
           { name: "name", label: "Nama kelas", required: true },
           { name: "grade", label: "Jenjang kelas (1–6)", kind: "number" }
-        ]}
-        initial={{ name: editing?.name ?? "", grade: editing?.grade === null ? "" : String(editing?.grade ?? "") }}
-        onSubmit={(values) => {
-          const grade = (values["grade"] ?? "").trim()
-          return api.admin.updateClass(editing?.id ?? "", {
-            expectedUpdatedAt: editing?.updatedAt ?? "",
-            name: (values["name"] ?? "").trim(),
+        ],
+        onSubmit: (row, values) => {
+          const grade = values.grade.trim()
+          return api.admin.updateClass(row.id, {
+            expectedUpdatedAt: row.updatedAt,
+            name: values.name.trim(),
             grade: grade === "" ? null : Number(grade)
           })
-        }}
-        onDone={reload}
-      />
-      <ConfirmDeleteDialog
-        open={target !== null}
-        onOpenChange={(open) => {
-          if (!open) setTarget(null)
-        }}
-        title="Hapus kelas"
-        consequence="Kelas, daftar siswa, dan sesi ujian kelas ini akan dihapus. Tindakan ini tercatat di audit."
-        expected={target?.name ?? ""}
-        expectedLabel="nama kelas"
-        onConfirm={(typed) => api.admin.deleteClass(target?.id ?? "", typed)}
-        onDone={reload}
-      />
-    </>
+        }
+      }}
+      remove={{
+        title: "Hapus kelas",
+        consequence: "Kelas, daftar siswa, dan sesi ujian kelas ini akan dihapus. Tindakan ini tercatat di audit.",
+        expected: (row) => row.name,
+        expectedLabel: "nama kelas",
+        onConfirm: (row, typed) => api.admin.deleteClass(row.id, typed)
+      }}
+    >
+      {({ reload, rows }) => (
+        <RosterDialog
+          klass={rows.find((row) => row.id === rosterId) ?? null}
+          onClose={() => setRosterId(null)}
+          onChanged={reload}
+        />
+      )}
+    </AdminPanel>
   )
 }
 
 function SubmissionsDialog({ onClose, session }: { session: AdminSession | null; onClose: () => void }) {
   const { reload, state } = useAdminData(
-    () => (session === null ? Promise.resolve(Either.right([])) : api.admin.submissions(session.id)),
-    `submissions:${session?.id ?? ""}`
+    session === null ? null : () => api.admin.submissions(session.id),
+    session?.id ?? ""
   )
   const [correcting, setCorrecting] = useState<AdminSubmission | null>(null)
   return (
     <>
-      <Dialog open={session !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-        <DialogContent className="max-h-[85vh] max-w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>Jawaban sesi {session?.sessionCode ?? ""}</DialogTitle>
-            <DialogDescription>
-              {session?.examTitle ?? ""} · {session?.className ?? ""}. Koreksi nilai tidak mengubah jawaban asli siswa.
-            </DialogDescription>
-          </DialogHeader>
-          {renderLoad(state, (rows) => (
-            <TableShell isEmpty={rows.length === 0} empty="Belum ada siswa yang bergabung.">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Siswa</TableHead>
-                  <TableHead>Dikumpulkan</TableHead>
-                  <TableHead className="text-right">Nilai</TableHead>
-                  <ActionsHead />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((row) => (
-                  <TableRow key={row.id}>
-                    <TableCell>{row.studentName}</TableCell>
-                    <TableCell className="text-body-sm">{formatDate(row.submittedAt)}</TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {row.score === null ? "—" : `${row.score} (${row.correctCount}/${row.totalCount})`}
-                      {row.gradedStatus === "manual"
-                        ? <span className="ml-1 text-text-tertiary">· dikoreksi</span>
-                        : null}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {row.resultId === null ? null : (
-                        <RowActionButton
-                          ariaLabel={`Koreksi nilai ${row.studentName}`}
-                          onClick={() => setCorrecting(row)}
-                        >
-                          Koreksi
-                        </RowActionButton>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </TableShell>
-          ))}
-        </DialogContent>
-      </Dialog>
+      <AdminDialog
+        open={session !== null}
+        onClose={onClose}
+        title={`Jawaban sesi ${session?.sessionCode ?? ""}`}
+        description={`${session?.examTitle ?? ""} · ${
+          session?.className ?? ""
+        }. Koreksi nilai tidak mengubah jawaban asli siswa.`}
+        className={DETAIL_DIALOG}
+      >
+        {renderLoad(state, (rows) => (
+          <AdminTable
+            rows={rows}
+            empty="Belum ada siswa yang bergabung."
+            columns={[
+              { head: "Siswa", cell: (row) => row.studentName },
+              { head: "Dikumpulkan", className: "text-body-sm", cell: (row) => formatDate(row.submittedAt) },
+              {
+                head: "Nilai",
+                numeric: true,
+                cell: (row) => (
+                  <>
+                    {row.score === null ? "—" : `${row.score} (${row.correctCount}/${row.totalCount})`}
+                    {row.gradedStatus === "manual" ?
+                      <span className="ml-1 text-text-tertiary">· dikoreksi</span> :
+                      null}
+                  </>
+                )
+              }
+            ]}
+            actions={(row) =>
+              row.resultId === null ?
+                null :
+                (
+                  <RowActionButton ariaLabel={`Koreksi nilai ${row.studentName}`} onClick={() => setCorrecting(row)}>
+                    Koreksi
+                  </RowActionButton>
+                )}
+          />
+        ))}
+      </AdminDialog>
       <AdminFormDialog
-        open={correcting !== null}
-        onOpenChange={(open) => (open ? undefined : setCorrecting(null))}
-        title={`Koreksi nilai ${correctingName(correcting)}`}
+        target={correcting}
+        onClose={() => setCorrecting(null)}
+        title={(row) => `Koreksi nilai ${row.studentName}`}
         description="Jawaban asli siswa tidak berubah. Nilai lama, alasan, dan siapa yang mengoreksi tercatat di audit."
         fields={[
           { name: "score", label: "Nilai baru", kind: "number", required: true, hint: "0 sampai 100" },
           { name: "reason", label: "Alasan koreksi", kind: "textarea", required: true, hint: "Minimal 5 karakter" }
         ]}
-        initial={{ score: correcting?.score === null ? "" : String(correcting?.score ?? ""), reason: "" }}
         submitLabel="Simpan koreksi"
-        onSubmit={(values) =>
-          api.admin.correctGrade(correcting?.resultId ?? "", {
-            expectedUpdatedAt: correcting?.resultUpdatedAt ?? "",
-            score: Number(values["score"] ?? ""),
-            reason: (values["reason"] ?? "").trim()
+        onSubmit={(row, values) =>
+          api.admin.correctGrade(row.resultId ?? "", {
+            expectedUpdatedAt: row.resultUpdatedAt ?? "",
+            score: Number(values.score),
+            reason: values.reason.trim()
           })}
         onDone={reload}
       />
@@ -615,235 +417,138 @@ function SubmissionsDialog({ onClose, session }: { session: AdminSession | null;
   )
 }
 
-function correctingName(row: AdminSubmission | null): string {
-  return row?.studentName ?? ""
-}
-
 export function SessionsPanel() {
-  const { toast } = useToast()
-  const [q, setQ] = useState("")
-  const pages = useAdminPages((offset) => api.admin.sessions(q, offset), `sessions:${q}`)
-  const { reload, state } = pages
   const [viewing, setViewing] = useState<AdminSession | null>(null)
-  const [rescheduling, setRescheduling] = useState<AdminSession | null>(null)
-
-  const close = async (session: AdminSession) => {
-    const result = await api.admin.closeSession(session.id)
-    if (Either.isLeft(result)) {
-      toast({ variant: "error", title: clientErrorMessage(result.left) })
-      return
-    }
-    toast({ variant: "success", title: `Sesi ${session.sessionCode} ditutup` })
-    reload()
-  }
-
   return (
-    <>
-      <SearchBox onSearch={setQ} placeholder="Cari kode sesi, lembar, atau email guru" />
-      {renderLoad(state, (rows) => (
-        <TableShell isEmpty={rows.length === 0} empty="Belum ada sesi ujian.">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Sesi</TableHead>
-              <TableHead>Pemilik</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead className="text-right">Terkumpul</TableHead>
-              <ActionsHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row) => (
-              <TableRow key={row.id}>
-                <TableCell>
-                  <div className="font-mono font-medium text-text-primary">{row.sessionCode}</div>
-                  <div className="text-body-sm text-text-tertiary">{row.examTitle} · {row.className}</div>
-                </TableCell>
-                <TableCell className="break-all text-body-sm">{row.ownerEmail}</TableCell>
-                <TableCell>
-                  <Badge variant={row.status === "closed" ? "secondary" : "success"}>
-                    {row.status === "closed" ? "Ditutup" : row.status === "open" ? "Dibuka" : "Terjadwal"}
-                  </Badge>
-                </TableCell>
-                <TableCell className="text-right tabular-nums">{row.submittedCount}/{row.participantCount}</TableCell>
-                <TableCell>
-                  <div className="flex justify-end gap-1">
-                    <RowActionButton onClick={() => setViewing(row)}>Nilai</RowActionButton>
-                    {row.status === "scheduled" && new Date(row.opensAt).getTime() > Date.now() ?
-                      (
-                        <RowActionButton
-                          ariaLabel={`Jadwal ulang ${row.sessionCode}`}
-                          onClick={() => setRescheduling(row)}
-                        >
-                          Jadwal ulang
-                        </RowActionButton>
-                      ) :
-                      null}
-                    {row.status === "closed" ?
-                      null :
-                      <RowActionButton onClick={() => void close(row)}>Tutup</RowActionButton>}
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </TableShell>
-      ))}
-      <LoadMore {...pages} />
-      <SubmissionsDialog session={viewing} onClose={() => setViewing(null)} />
-      <AdminFormDialog
-        open={rescheduling !== null}
-        onOpenChange={(open) => (open ? undefined : setRescheduling(null))}
-        title={`Jadwal ulang sesi ${rescheduling?.sessionCode ?? ""}`}
-        description="Hanya untuk sesi yang belum dibuka. Waktu tutup harus setelah waktu buka."
-        fields={[
+    <AdminPanel
+      load={api.admin.sessions}
+      search="Cari kode sesi, lembar, atau email guru"
+      empty="Belum ada sesi ujian."
+      columns={[
+        {
+          head: "Sesi",
+          cell: (row) => <Titled mono title={row.sessionCode}>{row.examTitle} · {row.className}</Titled>
+        },
+        OWNER,
+        {
+          head: "Status",
+          cell: (row) => (
+            <Badge variant={row.status === "closed" ? "secondary" : "success"}>
+              {row.status === "closed" ? "Ditutup" : row.status === "open" ? "Dibuka" : "Terjadwal"}
+            </Badge>
+          )
+        },
+        { head: "Terkumpul", numeric: true, cell: (row) => `${row.submittedCount}/${row.participantCount}` }
+      ]}
+      before={(row, panel) => (
+        <>
+          <RowActionButton onClick={() => setViewing(row)}>Nilai</RowActionButton>
+          {row.status === "scheduled" && new Date(row.opensAt).getTime() > Date.now() ?
+            (
+              <RowActionButton ariaLabel={`Jadwal ulang ${row.sessionCode}`} onClick={() => panel.edit(row)}>
+                Jadwal ulang
+              </RowActionButton>
+            ) :
+            null}
+          {row.status === "closed" ?
+            null :
+            (
+              <RowActionButton
+                onClick={() => panel.act(() => api.admin.closeSession(row.id), `Sesi ${row.sessionCode} ditutup`)}
+              >
+                Tutup
+              </RowActionButton>
+            )}
+        </>
+      )}
+      edit={{
+        custom: true,
+        title: (row) => `Jadwal ulang sesi ${row.sessionCode}`,
+        description: "Hanya untuk sesi yang belum dibuka. Waktu tutup harus setelah waktu buka.",
+        fields: [
           { name: "opensAt", label: "Dibuka", kind: "datetime-local", required: true },
           { name: "closesAt", label: "Ditutup", kind: "datetime-local", required: true }
-        ]}
-        initial={{
-          opensAt: rescheduling === null ? "" : toLocalInput(rescheduling.opensAt),
-          closesAt: rescheduling === null ? "" : toLocalInput(rescheduling.closesAt)
-        }}
-        onSubmit={(values) =>
-          api.admin.rescheduleSession(rescheduling?.id ?? "", {
-            expectedUpdatedAt: rescheduling?.updatedAt ?? "",
-            opensAt: fromLocalInput(values["opensAt"]),
-            closesAt: fromLocalInput(values["closesAt"])
-          })}
-        onDone={reload}
-      />
-    </>
+        ],
+        initial: (row) => ({ opensAt: toLocalInput(row.opensAt), closesAt: toLocalInput(row.closesAt) }),
+        onSubmit: (row, values) =>
+          api.admin.rescheduleSession(row.id, {
+            expectedUpdatedAt: row.updatedAt,
+            opensAt: fromLocalInput(values.opensAt),
+            closesAt: fromLocalInput(values.closesAt)
+          })
+      }}
+    >
+      {() => <SubmissionsDialog session={viewing} onClose={() => setViewing(null)} />}
+    </AdminPanel>
   )
 }
 
 export function MaterialsPanel() {
-  const [q, setQ] = useState("")
-  const pages = useAdminPages((offset) => api.admin.materials(q, offset), `materials:${q}`)
-  const { reload, state } = pages
-  const [target, setTarget] = useState<AdminMaterial | null>(null)
   return (
-    <>
-      <SearchBox onSearch={setQ} placeholder="Cari nama file atau email guru" />
-      {renderLoad(state, (rows) => (
-        <TableShell isEmpty={rows.length === 0} empty="Belum ada materi PDF yang diunggah.">
-          <TableHeader>
-            <TableRow>
-              <TableHead>File</TableHead>
-              <TableHead>Pemilik</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Diunggah</TableHead>
-              <ActionsHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row) => (
-              <TableRow key={row.id}>
-                <TableCell className="break-all font-medium text-text-primary">{row.fileName}</TableCell>
-                <TableCell className="break-all text-body-sm">{row.ownerEmail}</TableCell>
-                <TableCell className="text-body-sm">{row.deleted ? "Dihapus" : row.status}</TableCell>
-                <TableCell className="text-body-sm">{formatDate(row.uploadedAt)}</TableCell>
-                <TableCell className="text-right">
-                  {row.deleted ?
-                    null :
-                    (
-                      <RowActionButton danger ariaLabel={`Hapus materi ${row.fileName}`} onClick={() => setTarget(row)}>
-                        Hapus
-                      </RowActionButton>
-                    )}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </TableShell>
-      ))}
-      <LoadMore {...pages} />
-      <ConfirmDeleteDialog
-        open={target !== null}
-        onOpenChange={(open) => (open ? undefined : setTarget(null))}
-        title="Hapus materi PDF"
-        consequence="File PDF dihapus dari penyimpanan. Catatannya tetap ada sehingga lembar yang memakai materi ini tidak rusak. Tindakan ini tercatat di audit."
-        expected={target?.fileName ?? ""}
-        expectedLabel="nama file"
-        onConfirm={(typed) => api.admin.deleteMaterial(target?.id ?? "", typed)}
-        onDone={reload}
-      />
-    </>
+    <AdminPanel
+      load={api.admin.materials}
+      search="Cari nama file atau email guru"
+      empty="Belum ada materi PDF yang diunggah."
+      columns={[
+        { head: "File", className: "break-all font-medium text-text-primary", cell: (row) => row.fileName },
+        OWNER,
+        { head: "Status", className: "text-body-sm", cell: (row) => (row.deleted ? "Dihapus" : row.status) },
+        { head: "Diunggah", className: "text-body-sm", cell: (row) => formatDate(row.uploadedAt) }
+      ]}
+      noun={(row) => `materi ${row.fileName}`}
+      canManage={(row) => !row.deleted}
+      remove={{
+        title: "Hapus materi PDF",
+        consequence:
+          "File PDF dihapus dari penyimpanan. Catatannya tetap ada sehingga lembar yang memakai materi ini tidak rusak. Tindakan ini tercatat di audit.",
+        expected: (row) => row.fileName,
+        expectedLabel: "nama file",
+        onConfirm: (row, typed) => api.admin.deleteMaterial(row.id, typed)
+      }}
+    />
   )
 }
 
 export function TemplatesPanel() {
-  const [q, setQ] = useState("")
-  const pages = useAdminPages((offset) => api.admin.templates(q, offset), `templates:${q}`)
-  const { reload, state } = pages
-  const [editing, setEditing] = useState<AdminTemplate | null>(null)
-  const [target, setTarget] = useState<AdminTemplate | null>(null)
   return (
-    <>
-      <SearchBox onSearch={setQ} placeholder="Cari nama template atau email guru" />
-      {renderLoad(state, (rows) => (
-        <TableShell isEmpty={rows.length === 0} empty="Belum ada template.">
-          <TableHeader>
-            <TableRow>
-              <TableHead>Template</TableHead>
-              <TableHead>Pemilik</TableHead>
-              <TableHead className="text-right">Dipakai</TableHead>
-              <ActionsHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((row) => (
-              <TableRow key={row.id}>
-                <TableCell className="min-w-[200px]">
-                  <div className="font-medium text-text-primary">{row.name}</div>
-                  <div className="text-body-sm text-text-tertiary">{row.description ?? "Tanpa deskripsi"}</div>
-                </TableCell>
-                <TableCell className="break-all text-body-sm">{row.ownerEmail}</TableCell>
-                <TableCell className="text-right tabular-nums">{row.usageCount}×</TableCell>
-                <TableCell>
-                  <div className="flex justify-end gap-1">
-                    <RowActionButton ariaLabel={`Ubah template ${row.name}`} onClick={() => setEditing(row)}>
-                      Ubah
-                    </RowActionButton>
-                    <RowActionButton danger ariaLabel={`Hapus template ${row.name}`} onClick={() => setTarget(row)}>
-                      Hapus
-                    </RowActionButton>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </TableShell>
-      ))}
-      <LoadMore {...pages} />
-      <AdminFormDialog
-        open={editing !== null}
-        onOpenChange={(open) => (open ? undefined : setEditing(null))}
-        title="Ubah template"
-        description={`Milik ${editing?.ownerEmail ?? ""}. Pengaturan soal tetap dikelola guru.`}
-        fields={[
+    <AdminPanel
+      load={api.admin.templates}
+      search="Cari nama template atau email guru"
+      empty="Belum ada template."
+      columns={[
+        {
+          head: "Template",
+          className: "min-w-[200px]",
+          cell: (row) => <Titled title={row.name}>{row.description ?? "Tanpa deskripsi"}</Titled>
+        },
+        OWNER,
+        { head: "Dipakai", numeric: true, cell: (row) => `${row.usageCount}×` }
+      ]}
+      noun={(row) => `template ${row.name}`}
+      edit={{
+        title: "Ubah template",
+        description: (row) => `Milik ${row.ownerEmail}. Pengaturan soal tetap dikelola guru.`,
+        fields: [
           { name: "name", label: "Nama template", required: true },
           { name: "description", label: "Deskripsi", kind: "textarea" }
-        ]}
-        initial={{ name: editing?.name ?? "", description: editing?.description ?? "" }}
-        onSubmit={(values) =>
-          api.admin.updateTemplate(editing?.id ?? "", {
-            expectedUpdatedAt: editing?.updatedAt ?? "",
-            name: (values["name"] ?? "").trim(),
-            description: textOrNull(values["description"])
-          })}
-        onDone={reload}
-      />
-      <ConfirmDeleteDialog
-        open={target !== null}
-        onOpenChange={(open) => (open ? undefined : setTarget(null))}
-        title="Hapus template"
-        consequence="Template dihapus. Lembar yang pernah dibuat dari template ini tidak berubah. Tindakan ini tercatat di audit."
-        expected={target?.name ?? ""}
-        expectedLabel="nama template"
-        onConfirm={(typed) =>
-          api.admin.deleteTemplate(target?.id ?? "", { expectedUpdatedAt: target?.updatedAt ?? "", confirm: typed })}
-        onDone={reload}
-      />
-    </>
+        ],
+        onSubmit: (row, values) =>
+          api.admin.updateTemplate(row.id, {
+            expectedUpdatedAt: row.updatedAt,
+            name: values.name.trim(),
+            description: textOrNull(values.description)
+          })
+      }}
+      remove={{
+        title: "Hapus template",
+        consequence:
+          "Template dihapus. Lembar yang pernah dibuat dari template ini tidak berubah. Tindakan ini tercatat di audit.",
+        expected: (row) => row.name,
+        expectedLabel: "nama template",
+        onConfirm: (row, typed) =>
+          api.admin.deleteTemplate(row.id, { expectedUpdatedAt: row.updatedAt, confirm: typed })
+      }}
+    />
   )
 }
 
@@ -881,40 +586,27 @@ function auditNote(detail: Record<string, unknown> | null): string | null {
 }
 
 export function AuditPanel() {
-  const pages = useAdminPages((offset) => api.admin.audit(offset), "audit")
   return (
-    <>
-      {renderLoad(
-        pages.state,
-        (rows) => (
-          <TableShell isEmpty={rows.length === 0} empty="Belum ada tindakan admin yang tercatat.">
-            <TableHeader>
-              <TableRow>
-                <TableHead>Waktu</TableHead>
-                <TableHead>Tindakan</TableHead>
-                <TableHead>Target</TableHead>
-                <TableHead>Oleh</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {rows.map((row) => (
-                <TableRow key={row.id}>
-                  <TableCell className="whitespace-nowrap text-body-sm">{formatDate(row.createdAt)}</TableCell>
-                  <TableCell>
-                    <div>{ACTION_LABELS[row.action] ?? row.action}</div>
-                    {auditNote(row.detail) === null ?
-                      null :
-                      <div className="text-body-sm text-text-tertiary">{auditNote(row.detail)}</div>}
-                  </TableCell>
-                  <TableCell className="break-all text-body-sm">{row.targetLabel}</TableCell>
-                  <TableCell className="break-all text-body-sm">{row.actorEmail ?? "Akun dihapus"}</TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </TableShell>
-        )
-      )}
-      <LoadMore {...pages} />
-    </>
+    <AdminPanel
+      load={(_, offset) => api.admin.audit(offset)}
+      empty="Belum ada tindakan admin yang tercatat."
+      columns={[
+        { head: "Waktu", className: "whitespace-nowrap text-body-sm", cell: (row) => formatDate(row.createdAt) },
+        {
+          head: "Tindakan",
+          cell: (row) => {
+            const note = auditNote(row.detail)
+            return (
+              <>
+                <div>{ACTION_LABELS[row.action] ?? row.action}</div>
+                {note === null ? null : <div className="text-body-sm text-text-tertiary">{note}</div>}
+              </>
+            )
+          }
+        },
+        { head: "Target", className: "break-all text-body-sm", cell: (row) => row.targetLabel },
+        { head: "Oleh", className: "break-all text-body-sm", cell: (row) => row.actorEmail ?? "Akun dihapus" }
+      ]}
+    />
   )
 }

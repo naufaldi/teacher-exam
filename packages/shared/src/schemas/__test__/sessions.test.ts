@@ -5,218 +5,80 @@ import {
   ExamSessionSchema,
   SessionAttemptSchema,
   SessionDetailResponseSchema,
-  SessionSchema,
-  SessionStudentSchema,
   StartSessionInputSchema,
   SubmitSessionInputSchema
-} from "../../schemas/sessions.js"
+} from "../sessions.js"
 
-const NOW = "2024-01-01T00:00:00.000Z"
 const OPEN = "2024-01-01T08:00:00.000Z"
 const CLOSE = "2024-01-01T10:00:00.000Z"
+const window = { opensAt: OPEN, closesAt: CLOSE, durationMinutes: 60 }
+const session = {
+  ...window,
+  id: "ses-1",
+  examId: "exam-1",
+  classId: "cls-1",
+  sessionCode: "ABC123",
+  status: "open",
+  createdAt: OPEN,
+  updatedAt: OPEN
+}
+const answers = {
+  "q-1": { _tag: "mcq_single", answer: "a" },
+  "q-2": { _tag: "mcq_multi", answers: ["a", "c"] },
+  "q-3": { _tag: "true_false", answers: [null, false, true] }
+}
+const attempt = {
+  id: "ss-1",
+  sessionId: "ses-1",
+  studentId: null,
+  studentName: "Budi",
+  identifier: null,
+  token: "tok-abc",
+  joinedAt: OPEN,
+  submittedAt: null,
+  deadlineAt: CLOSE,
+  serverNow: OPEN,
+  answers
+}
+const create = { ...window, classId: "cls-1" }
+const submit = (answer: unknown) => ({ token: "tok-abc", answers: { "q-1": answer } })
 
 describe("sessions schemas", () => {
-  it("decodes ExamSessionSchema with status and window", () => {
-    const decoded = Schema.decodeUnknownEither(ExamSessionSchema)({
-      id: "ses-1",
-      examId: "exam-1",
-      classId: "cls-1",
-      sessionCode: "ABC123",
-      opensAt: OPEN,
-      closesAt: CLOSE,
-      durationMinutes: 90,
-      status: "scheduled",
-      createdAt: NOW,
-      updatedAt: NOW
-    })
-    expect(Either.isRight(decoded)).toBe(true)
+  it.each<[string, Schema.Schema.AnyNoContext, unknown]>([
+    ["a session", ExamSessionSchema, session],
+    ["a new session", CreateSessionInputSchema, create],
+    ["a join by name", StartSessionInputSchema, { studentName: "Budi", identifier: "NIS-001" }],
+    ["a join by token", StartSessionInputSchema, { token: "tok-existing" }],
+    ["partly answered true/false", SubmitSessionInputSchema, { token: "tok-abc", answers }],
+    ["a resumed attempt", SessionAttemptSchema, attempt]
+  ])("keeps every field of %s", (_label, schema, input) => {
+    expect(Schema.decodeUnknownSync(schema)(input)).toEqual(input)
   })
 
-  it("rejects ExamSessionSchema with invalid status", () => {
-    const decoded = Schema.decodeUnknownEither(ExamSessionSchema)({
-      id: "ses-1",
-      examId: "exam-1",
-      classId: "cls-1",
-      sessionCode: "ABC123",
-      opensAt: OPEN,
-      closesAt: CLOSE,
-      durationMinutes: 90,
-      status: "paused",
-      createdAt: NOW,
-      updatedAt: NOW
-    })
-    expect(Either.isLeft(decoded)).toBe(true)
+  it.each<[string, Schema.Schema.AnyNoContext, unknown]>([
+    ["an unknown status", ExamSessionSchema, { ...session, status: "paused" }],
+    ["a negative duration", CreateSessionInputSchema, { ...create, durationMinutes: -5 }],
+    ["a join without token or name", StartSessionInputSchema, { identifier: "NIS-001" }],
+    ["an empty multi answer", SubmitSessionInputSchema, submit({ _tag: "mcq_multi", answers: [] })],
+    ["an empty true/false answer", SubmitSessionInputSchema, submit({ _tag: "true_false", answers: [] })]
+  ])("rejects %s", (_label, schema, input) => {
+    expect(Either.isLeft(Schema.decodeUnknownEither(schema)(input))).toBe(true)
   })
 
-  it("decodes SessionSchema (alias of ExamSession)", () => {
-    const decoded = Schema.decodeUnknownEither(SessionSchema)({
-      id: "ses-1",
-      examId: "exam-1",
-      classId: "cls-1",
-      sessionCode: "ABC123",
-      opensAt: OPEN,
-      closesAt: CLOSE,
-      durationMinutes: 90,
-      status: "open",
-      createdAt: NOW,
-      updatedAt: NOW
-    })
-    expect(Either.isRight(decoded)).toBe(true)
-  })
-
-  it("decodes SessionStudentSchema with token and joinedAt", () => {
-    const decoded = Schema.decodeUnknownEither(SessionStudentSchema)({
-      id: "ss-1",
-      sessionId: "ses-1",
-      studentId: "std-1",
-      studentName: "Budi",
-      identifier: null,
-      token: "tok-abc",
-      joinedAt: NOW,
-      submittedAt: null
-    })
-    expect(Either.isRight(decoded)).toBe(true)
-  })
-
-  it("decodes CreateSessionInputSchema with classId and window", () => {
-    const decoded = Schema.decodeUnknownEither(CreateSessionInputSchema)({
-      classId: "cls-1",
-      opensAt: OPEN,
-      closesAt: CLOSE,
-      durationMinutes: 60
-    })
-    expect(Either.isRight(decoded)).toBe(true)
-  })
-
-  it("rejects CreateSessionInputSchema with negative duration", () => {
-    const decoded = Schema.decodeUnknownEither(CreateSessionInputSchema)({
-      classId: "cls-1",
-      opensAt: OPEN,
-      closesAt: CLOSE,
-      durationMinutes: -5
-    })
-    expect(Either.isLeft(decoded)).toBe(true)
-  })
-
-  it("decodes StartSessionInputSchema with name and optional identifier", () => {
-    const decoded = Schema.decodeUnknownEither(StartSessionInputSchema)({
-      studentName: "Budi",
-      identifier: "NIS-001"
-    })
-    expect(Either.isRight(decoded)).toBe(true)
-  })
-
-  it("decodes StartSessionInputSchema with token-only (existing student)", () => {
-    const decoded = Schema.decodeUnknownEither(StartSessionInputSchema)({
-      token: "tok-existing"
-    })
-    expect(Either.isRight(decoded)).toBe(true)
-  })
-
-  it("decodes SubmitSessionInputSchema with answers keyed by questionId", () => {
-    const decoded = Schema.decodeUnknownEither(SubmitSessionInputSchema)({
-      token: "tok-abc",
-      answers: {
-        "q-1": { _tag: "mcq_single", answer: "a" },
-        "q-2": { _tag: "true_false", answers: [true, false, true] }
-      }
-    })
-    expect(Either.isRight(decoded)).toBe(true)
-  })
-
-  it("decodes a partially answered true_false answer with null for unanswered statements", () => {
-    const decoded = Schema.decodeUnknownEither(SubmitSessionInputSchema)({
-      token: "tok-abc",
-      answers: {
-        "q-1": { _tag: "mcq_single", answer: "a" },
-        "q-2": { _tag: "mcq_multi", answers: ["a", "c"] },
-        "q-3": { _tag: "true_false", answers: [null, false, null] }
-      }
-    })
-    expect(Either.isRight(decoded)).toBe(true)
-  })
-
-  it("decodes SessionAttemptSchema with saved nullable true_false answers on resume", () => {
-    const decoded = Schema.decodeUnknownEither(SessionAttemptSchema)({
-      id: "ss-1",
-      sessionId: "ses-1",
-      studentId: null,
-      studentName: "Budi",
-      identifier: null,
-      token: "tok-abc",
-      joinedAt: OPEN,
-      submittedAt: null,
-      deadlineAt: CLOSE,
-      serverNow: OPEN,
-      answers: {
-        "q-3": { _tag: "true_false", answers: [null, false, null] }
-      }
-    })
-    expect(Either.isRight(decoded)).toBe(true)
-  })
-
-  it("decodes SessionDetailResponseSchema without leaking correct answers", () => {
-    const decoded = Schema.decodeUnknownEither(SessionDetailResponseSchema)({
-      sessionCode: "ABC123",
-      title: "Latihan IPAS",
-      subject: "ipas",
-      grade: 5,
-      durationMinutes: 60,
-      opensAt: OPEN,
-      closesAt: CLOSE,
-      status: "open",
+  it("strips answer keys from the public session detail", () => {
+    const options = { a: "3", b: "4", c: "5", d: "6" }
+    const single = { id: "q-1", number: 1, _tag: "mcq_single", text: "2 + 2?", options }
+    const multi = { id: "q-2", number: 2, _tag: "mcq_multi", text: "Genap?", options }
+    const trueFalse = { id: "q-3", number: 3, _tag: "true_false", text: "Benar?", statements: [{ text: "Air basah" }] }
+    const detail = { ...window, sessionCode: "ABC123", title: "Latihan", subject: "ipas", grade: 5, status: "open" }
+    const decoded = Schema.decodeUnknownSync(SessionDetailResponseSchema)({
+      ...detail,
       questions: [
-        {
-          id: "q-1",
-          number: 1,
-          _tag: "mcq_single",
-          text: "Berapa 2 + 2?",
-          options: { a: "3", b: "4", c: "5", d: "6" }
-        },
-        {
-          id: "q-2",
-          number: 2,
-          _tag: "true_false",
-          text: "Pernyataan berikut benar?",
-          statements: [
-            { text: "Air membeku di 0C", answer: true },
-            { text: "Air mendidih di 50C", answer: false }
-          ]
-        }
+        { ...single, correct: "b" },
+        { ...multi, correct: ["b", "d"] },
+        { ...trueFalse, statements: [{ text: "Air basah", answer: true }] }
       ]
     })
-    expect(Either.isRight(decoded)).toBe(true)
-    if (Either.isRight(decoded)) {
-      const json = JSON.stringify(decoded.right)
-      expect(json).not.toContain("\"correct\"")
-    }
-  })
-
-  it("strips any correct field from decoded session questions", () => {
-    const decoded = Schema.decodeUnknownEither(SessionDetailResponseSchema)({
-      sessionCode: "ABC123",
-      title: "Latihan",
-      subject: "ipas",
-      grade: 5,
-      durationMinutes: 60,
-      opensAt: OPEN,
-      closesAt: CLOSE,
-      status: "open",
-      questions: [
-        {
-          id: "q-1",
-          number: 1,
-          _tag: "mcq_single",
-          text: "?",
-          options: { a: "1", b: "2", c: "3", d: "4" },
-          correct: "b"
-        }
-      ]
-    })
-    expect(Either.isRight(decoded)).toBe(true)
-    if (Either.isRight(decoded)) {
-      const json = JSON.stringify(decoded.right)
-      expect(json).not.toContain("\"correct\"")
-    }
+    expect(decoded).toEqual({ ...detail, questions: [single, multi, trueFalse] })
   })
 })

@@ -44,8 +44,6 @@ Validator: [`apps/api/src/lib/phase1-qa-validator.ts`](../../apps/api/src/lib/ph
 ## Smoke (dev)
 
 ```bash
-cd apps/api && node --env-file-if-exists=../../.env --import tsx/esm scripts/qa-phase1-smoke.ts
-# or
 pnpm --filter @teacher-exam/api qa:phase1 -- --count 5
 ```
 

@@ -50,7 +50,6 @@ export const Route = createFileRoute('/dashboard')({ component: Dashboard })
 `src/lib/api.ts` — typed `apiFetch` wrapper, always `credentials: 'include'`:
 
 ```ts
-api.health.get()
 api.exams.list()
 api.exams.get(id)
 api.exams.patch(id, body)
@@ -134,9 +133,9 @@ Components use CVA variants: `<Button variant="primary" size="md">`.
 
 Follow the root **Testing & TDD** rule: write the failing test first, watch it fail, then implement.
 
-- **Location**: `src/<area>/__test__/<file>.test.tsx` (e.g. `src/routes/__test__/_auth.dashboard.test.tsx`, `src/lib/__test__/api.test.ts`). For large route flows, prefer `src/routes/__test__/<feature>/*.test.tsx` plus a local `setup.tsx` harness; keep each `*.test.tsx` under ~500 lines (`node scripts/check-test-file-length.mjs` from repo root).
+- **Location**: `src/<area>/__test__/<file>.test.tsx` (e.g. `src/routes/__test__/_auth.dashboard.test.tsx`, `src/lib/__test__/api.test.ts`). Keep one main suite per page; split only very large flows into `src/routes/__test__/<feature>/*.test.tsx` with a local `setup.tsx`.
 - **Stack**: Vitest + `@testing-library/react` + `@testing-library/user-event` + `jsdom`.
-- **What to test**: route components (render + user interaction), hooks (behavior, not implementation), `apiFetch` calls (validate the response with `Schema.decodeUnknownEither`), and any `Match`-based UI state machine.
+- **What to test**: route components (render + user interaction), hooks with real logic, `apiFetch` error handling in `core.ts`, and any `Match`-based UI state machine. Thin wrappers and presentational components are covered by the page suite.
 - **Do not test**: generated files (`routeTree.gen.ts`), third-party UI internals.
 
 ### TDD Checklist
@@ -151,28 +150,17 @@ Follow the root **Testing & TDD** rule: write the failing test first, watch it f
 ### Pattern: Route Component Test
 
 ```tsx
-import { render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
-import { Route } from '../_auth.dashboard'
+import { screen } from '@testing-library/react'
+import { renderRoute } from '../../__test__/render-route'
+import { Route } from '../_auth.kelas'
 
-test('shows empty state when no exams', async () => {
-  render(<Route.options.component />)
-  expect(await screen.findByText(/no exams yet/i)).toBeInTheDocument()
+test('lists classes', async () => {
+  await renderRoute(Route, '/kelas', { 'GET /api/classes': [] })
+  expect(await screen.findByRole('heading', { name: 'Kelas' })).toBeInTheDocument()
 })
 ```
 
-### Pattern: API Client Test (Schema-validated)
-
-```ts
-import { Schema, Either } from 'effect'
-import { ExamSchema } from '@teacher-exam/shared'
-
-test('exams.list decodes server response', () => {
-  const raw = [{ id: 'exam_1', title: 'Math' }]
-  const decoded = Schema.decodeUnknownEither(Schema.Array(ExamSchema))(raw)
-  expect(Either.isRight(decoded)).toBe(true)
-})
-```
+See `docs/qa/testing-strategy.md` for the fake API helpers.
 
 ## Effect on the Client (Rules)
 

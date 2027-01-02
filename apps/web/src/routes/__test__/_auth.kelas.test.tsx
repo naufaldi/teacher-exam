@@ -1,290 +1,101 @@
-import type * as TanStackRouter from "@tanstack/react-router"
-import type { ClassEntity } from "@teacher-exam/shared"
-import { ToastProvider } from "@teacher-exam/ui"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it, vi } from "vitest"
-import { mockApiResolvedValueOnce } from "../../lib/api-test-utils.js"
-import type * as ApiModule from "../../lib/api.js"
-
+import { fireEvent, screen } from "@testing-library/react"
+import { describe, expect, it } from "vitest"
+import { apiError, choose, click, type FakeApi, fill, renderRoute, sequence } from "../../__test__/render-route.js"
+import { makeClass } from "../../test/fixtures/exam.js"
 import { Route } from "../_auth.kelas.js"
 
-const { apiMocks } = vi.hoisted(() => ({
-  apiMocks: {
-    classesList: vi.fn(),
-    classesCreate: vi.fn(),
-    classesUpdate: vi.fn(),
-    classesRemove: vi.fn(),
-    studentsList: vi.fn(),
-    studentsBulkCreate: vi.fn(),
-    studentsRemove: vi.fn()
-  }
-}))
+const LIST = "GET /api/classes"
+const CREATE = "POST /api/classes"
+const UPDATE = "PATCH /api/classes/cls-1"
+const REMOVE = "DELETE /api/classes/cls-1"
 
-vi.mock("@tanstack/react-router", async (importOriginal) => {
-  const orig = await importOriginal<typeof TanStackRouter>()
-  return {
-    ...orig,
-    createFileRoute: () => (opts: Record<string, unknown>) => ({
-      options: opts
-    }),
-    Link: ({
-      children,
-      to
-    }: {
-      children: React.ReactNode
-      to: string
-    }) => <a href={to}>{children}</a>,
-    useNavigate: () => vi.fn()
-  }
-})
-
-vi.mock("../../lib/api.js", async (importOriginal) => {
-  const orig = await importOriginal<typeof ApiModule>()
-  return {
-    ...orig,
-    api: {
-      ...orig.api,
-      classes: {
-        list: apiMocks.classesList,
-        create: apiMocks.classesCreate,
-        update: apiMocks.classesUpdate,
-        remove: apiMocks.classesRemove,
-        students: {
-          list: apiMocks.studentsList,
-          bulkCreate: apiMocks.studentsBulkCreate,
-          remove: apiMocks.studentsRemove
-        }
-      }
-    }
-  }
-})
-
-const baseClass: ClassEntity = {
-  id: "cls-1" as ClassEntity["id"],
-  userId: "user-1" as ClassEntity["userId"],
+const payload = {
   name: "Kelas 5A",
-  grade: 5 as ClassEntity["grade"],
-  subject: "matematika",
   schoolName: "SDN Jakarta",
   academicYear: "2025/2026",
   semester: "ganjil",
   defaultExamType: "formatif",
   defaultExamDate: "2026-05-14",
   defaultDurationMinutes: 60,
-  defaultInstructions: "Kerjakan dengan teliti.",
-  createdAt: "2026-01-01T00:00:00.000Z",
-  updatedAt: "2026-01-01T00:00:00.000Z"
+  defaultInstructions: "Kerjakan dengan teliti."
 }
 
-function renderRoute() {
-  const Component = (Route as unknown as { options: { component: React.ComponentType } }).options.component
-  return render(
-    <ToastProvider>
-      <Component />
-    </ToastProvider>
-  )
+async function open(classes: Array<unknown>, api: FakeApi = {}) {
+  const view = await renderRoute(Route, "/kelas", { [LIST]: classes, ...api })
+  await screen.findByRole("heading", { level: 1, name: "Kelas" })
+  return view
 }
-
-beforeEach(() => {
-  vi.clearAllMocks()
-  Element.prototype.scrollIntoView = vi.fn()
-})
 
 describe("Kelas route", () => {
-  it("shows the class and school fields on the Kelas page", async () => {
-    mockApiResolvedValueOnce(apiMocks.classesList, [])
-
-    renderRoute()
-
-    expect(await screen.findByRole("heading", { level: 1, name: "Kelas" })).toBeInTheDocument()
-    expect(screen.getByLabelText(/nama kelas/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/nama sekolah/i)).toBeInTheDocument()
-  })
-
-  it("shows full sheet default fields for the class template", async () => {
-    mockApiResolvedValueOnce(apiMocks.classesList, [])
-
-    renderRoute()
-
-    expect(await screen.findByLabelText(/nama kelas/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/nama sekolah/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/tahun pelajaran/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/semester/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/jenis ujian/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/durasi default/i)).toBeInTheDocument()
-    expect(screen.getByLabelText(/petunjuk default/i)).toBeInTheDocument()
-  })
-
-  it("creates a class with full sheet default fields", async () => {
-    const user = userEvent.setup()
-    mockApiResolvedValueOnce(apiMocks.classesList, [])
-    mockApiResolvedValueOnce(apiMocks.classesCreate, baseClass)
-
-    renderRoute()
-
-    await user.type(await screen.findByLabelText(/nama kelas/i), "Kelas 5A")
-    await user.type(screen.getByLabelText(/nama sekolah/i), "SDN Jakarta")
-    await user.type(screen.getByLabelText(/tahun pelajaran/i), "2025/2026")
-    fireEvent.click(screen.getByRole("combobox", { name: /^semester$/i }))
-    fireEvent.click(screen.getByRole("option", { name: /^ganjil$/i }))
-    await user.type(screen.getByLabelText(/durasi default/i), "60")
-    await user.type(screen.getByLabelText(/petunjuk default/i), "Kerjakan dengan teliti.")
-    await user.click(screen.getByRole("button", { name: /tambah kelas/i }))
-
-    await waitFor(() => {
-      expect(apiMocks.classesCreate).toHaveBeenCalledWith({
-        name: "Kelas 5A",
-        schoolName: "SDN Jakarta",
-        academicYear: "2025/2026",
-        semester: "ganjil",
-        defaultExamType: "formatif",
-        defaultDurationMinutes: 60,
-        defaultInstructions: "Kerjakan dengan teliti."
-      })
-    })
-    expect(await screen.findByText(/kelas ditambahkan/i)).toBeInTheDocument()
-  })
-
-  it("shows inline errors and toast when create is submitted empty", async () => {
-    const user = userEvent.setup()
-    mockApiResolvedValueOnce(apiMocks.classesList, [])
-
-    renderRoute()
-
-    await user.click(await screen.findByRole("button", { name: /tambah kelas/i }))
-
-    expect(apiMocks.classesCreate).not.toHaveBeenCalled()
-    expect(await screen.findByText(/lengkapi template kelas/i)).toBeInTheDocument()
+  it("validates and creates a class template", async () => {
+    const { sent } = await open([], { [CREATE]: sequence(apiError(500, "Server sibuk"), makeClass()) })
+    await click(/tambah kelas/i)
+    await screen.findByText(/lengkapi template kelas/i)
     expect(screen.getAllByText(/wajib diisi/i).length).toBeGreaterThan(0)
+
+    fill(/nama kelas/i, payload.name)
+    fill(/nama sekolah/i, payload.schoolName)
+    fill(/tahun pelajaran/i, "2025/2027")
+    await click(/tambah kelas/i)
+    await screen.findByText(/tahun pelajaran harus berurutan/i)
+    expect(sent(CREATE)).toEqual([])
+
+    fill(/tahun pelajaran/i, payload.academicYear)
+    await choose(/^semester$/i, "Ganjil")
+    expect(screen.getByLabelText(/jenis ujian/i)).toHaveTextContent("Ulangan Harian")
+    fill(/durasi default/i, "60")
+    fill(/tanggal ujian/i, payload.defaultExamDate)
+    fill(/petunjuk default/i, payload.defaultInstructions)
+    await click(/tambah kelas/i)
+    await screen.findByText("Server sibuk")
+    await click(/tambah kelas/i)
+    await screen.findByText(/kelas ditambahkan/i)
+    expect(sent(CREATE)).toEqual([payload, payload])
+    expect(screen.getByText("Kelas 5A")).toBeInTheDocument()
+    expect(screen.getByLabelText(/nama kelas/i)).toHaveValue("")
   })
 
-  it("shows tahun pelajaran format error on create", async () => {
-    const user = userEvent.setup()
-    mockApiResolvedValueOnce(apiMocks.classesList, [])
-
-    renderRoute()
-
-    await user.type(await screen.findByLabelText(/nama kelas/i), "Kelas 5A")
-    await user.type(screen.getByLabelText(/nama sekolah/i), "SDN Jakarta")
-    await user.type(screen.getByLabelText(/tahun pelajaran/i), "2025/2027")
-    await user.click(screen.getByRole("button", { name: /tambah kelas/i }))
-
-    expect(apiMocks.classesCreate).not.toHaveBeenCalled()
-    expect(await screen.findByText(/tahun pelajaran harus berurutan/i)).toBeInTheDocument()
-  })
-
-  it("shows incomplete banner for legacy class missing school or year", async () => {
-    const user = userEvent.setup()
-    mockApiResolvedValueOnce(apiMocks.classesList, [{
-      ...baseClass,
-      schoolName: null,
-      academicYear: null
-    }])
-
-    renderRoute()
-
-    await user.click(await screen.findByText("Kelas 5A"))
-    expect(
-      await screen.findByText(/lengkapi template sebelum dipakai di review/i)
-    ).toBeInTheDocument()
-  })
-
-  it("does not show incomplete banner for complete class", async () => {
-    const user = userEvent.setup()
-    mockApiResolvedValueOnce(apiMocks.classesList, [baseClass])
-
-    renderRoute()
-
-    await user.click(await screen.findByText("Kelas 5A"))
-    expect(await screen.findByLabelText(/nama sekolah template/i)).toBeInTheDocument()
-    expect(
-      screen.queryByText(/lengkapi template sebelum dipakai di review/i)
-    ).not.toBeInTheDocument()
-  })
-
-  it("blocks save template when edit form is incomplete", async () => {
-    const user = userEvent.setup()
-    mockApiResolvedValueOnce(apiMocks.classesList, [{
-      ...baseClass,
-      schoolName: null,
-      academicYear: null
-    }])
-
-    renderRoute()
-
-    await user.click(await screen.findByText("Kelas 5A"))
-    await user.click(await screen.findByRole("button", { name: /simpan template/i }))
-
-    expect(apiMocks.classesUpdate).not.toHaveBeenCalled()
-    expect(await screen.findByText(/lengkapi template kelas/i)).toBeInTheDocument()
-  })
-
-  it("shows semester in the class list", async () => {
-    mockApiResolvedValueOnce(apiMocks.classesList, [baseClass])
-
-    renderRoute()
-
-    expect(await screen.findByText("Kelas 5A")).toBeInTheDocument()
-    expect(
-      screen.getByText((content, element) =>
-        element?.tagName === "P" &&
-        /SDN Jakarta/i.test(content) &&
-        /Ganjil/i.test(element.textContent ?? "")
-      )
-    ).toBeInTheDocument()
-  })
-
-  it("updates full sheet default fields on selected class detail", async () => {
-    const user = userEvent.setup()
-    mockApiResolvedValueOnce(apiMocks.classesList, [baseClass])
-    mockApiResolvedValueOnce(apiMocks.classesUpdate, {
-      ...baseClass,
-      schoolName: "SDN Baru",
-      semester: "genap"
-    })
-
-    renderRoute()
-
-    await user.click(await screen.findByText("Kelas 5A"))
-    const schoolInput = await screen.findByLabelText(/nama sekolah template/i)
-    await user.clear(schoolInput)
-    await user.type(schoolInput, "SDN Baru")
+  it("edits and deletes the selected class", async () => {
+    const next = { ...payload, schoolName: "SDN Baru", semester: "genap", defaultExamType: "tka" }
+    const { calls, sent } = await open([makeClass()], { [UPDATE]: { ...makeClass(), ...next }, [REMOVE]: undefined })
+    expect(screen.getByText(/SDN Jakarta · Ganjil/)).toBeInTheDocument()
+    fireEvent.click(screen.getByText("Kelas 5A"))
     expect(screen.getByLabelText(/durasi default template/i)).toHaveValue(60)
-    expect(screen.getByLabelText(/petunjuk default template/i)).toHaveValue(
-      "Kerjakan dengan teliti."
-    )
-    fireEvent.click(screen.getByRole("combobox", { name: /semester template/i }))
-    fireEvent.click(screen.getByRole("option", { name: /^genap$/i }))
-    await user.click(screen.getByRole("button", { name: /simpan template/i }))
+    expect(screen.getByLabelText(/petunjuk default template/i)).toHaveValue(payload.defaultInstructions)
+    expect(screen.queryByText(/lengkapi template sebelum dipakai di review/i)).toBeNull()
+    expect(screen.getByRole("heading", { level: 3, name: /segera hadir/i })).toBeInTheDocument()
+    expect(screen.queryByLabelText(/impor siswa/i)).toBeNull()
+    expect(calls).toHaveLength(1)
 
-    await waitFor(() => {
-      expect(apiMocks.classesUpdate).toHaveBeenCalledWith(
-        "cls-1",
-        {
-          name: "Kelas 5A",
-          schoolName: "SDN Baru",
-          academicYear: "2025/2026",
-          semester: "genap",
-          defaultExamType: "formatif",
-          defaultExamDate: "2026-05-14",
-          defaultDurationMinutes: 60,
-          defaultInstructions: "Kerjakan dengan teliti."
-        }
-      )
-    })
-    expect(await screen.findByText(/template kelas disimpan/i)).toBeInTheDocument()
+    fill(/nama sekolah template/i, "SDN Baru")
+    await choose(/semester template/i, "Genap")
+    await choose(/jenis ujian template/i, "TKA")
+    await click(/simpan template/i)
+    await screen.findByText(/template kelas disimpan/i)
+    expect(sent(UPDATE)).toEqual([next])
+    expect(screen.getByText(/SDN Baru · Genap/)).toBeInTheDocument()
+
+    await click(/hapus kelas/i)
+    await click(/ya, hapus/i)
+    await screen.findByText(/kelas dihapus/i)
+    expect(sent(REMOVE)).toHaveLength(1)
+    expect(screen.getByText("Belum ada kelas")).toBeInTheDocument()
+    expect(screen.getByText("Pilih kelas")).toBeInTheDocument()
   })
 
-  it("shows siswa coming soon and does not fetch students on select", async () => {
-    const user = userEvent.setup()
-    mockApiResolvedValueOnce(apiMocks.classesList, [baseClass])
+  it("flags an incomplete legacy class and blocks saving it", async () => {
+    const { sent } = await open([makeClass({ schoolName: null, academicYear: null })])
+    fireEvent.click(screen.getByText("Kelas 5A"))
+    expect(screen.getByText(/lengkapi template sebelum dipakai di review/i)).toBeInTheDocument()
+    await click(/simpan template/i)
+    await screen.findByText(/lengkapi template kelas/i)
+    expect(sent(UPDATE)).toEqual([])
+  })
 
-    renderRoute()
-
-    await user.click(await screen.findByText("Kelas 5A"))
-    expect(await screen.findByRole("heading", { level: 3, name: /segera hadir/i })).toBeInTheDocument()
-    expect(screen.queryByLabelText(/impor siswa/i)).not.toBeInTheDocument()
-    expect(apiMocks.studentsList).not.toHaveBeenCalled()
+  it("retries after the class list fails to load", async () => {
+    await renderRoute(Route, "/kelas", { [LIST]: sequence(apiError(500, "Server sibuk"), [makeClass()]) })
+    await screen.findByText("Server sibuk")
+    await click("Coba lagi")
+    await screen.findByText("Kelas 5A")
   })
 })

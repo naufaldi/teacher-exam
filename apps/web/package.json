@@ -9,7 +9,7 @@
     "build:bundle": "NODE_ENV=production vite build && node scripts/prerender-landing.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit && tsc --noEmit -p e2e"
   },
   "dependencies": {
     "@sentry/react": "^11.28.0",

@@ -1,6 +1,7 @@
 import { Either, Schema } from "effect"
-import { describe, expect, test } from "vitest"
+import { describe, expect, it } from "vitest"
 import {
+  AcademicYearSchema,
   AnswerLetterSchema,
   CurriculumAvailabilitySchema,
   ExamSubjectSchema,
@@ -8,146 +9,47 @@ import {
   MultiAnswerSchema,
   PhaseSchema,
   QuestionTypeSchema,
+  SemesterSchema,
   SUBJECT_LABEL
 } from "../primitives.js"
 
-describe("ExamSubjectSchema", () => {
-  test.each([
-    ["bahasa_indonesia", "Bahasa Indonesia"],
-    ["pendidikan_pancasila", "Pendidikan Pancasila"],
-    ["ipas", "IPAS"],
-    ["bahasa_inggris", "Bahasa Inggris"],
-    ["matematika", "Matematika"]
-  ])("accepts '%s' and exposes its label", (subject, label) => {
-    const result = Schema.decodeUnknownEither(ExamSubjectSchema)(subject)
-    expect(Either.isRight(result)).toBe(true)
-    expect(SUBJECT_LABEL[subject as keyof typeof SUBJECT_LABEL]).toBe(label)
-  })
-})
+const accepts = (schema: Schema.Schema.AnyNoContext, input: unknown) =>
+  Either.isRight(Schema.decodeUnknownEither(schema)(input))
 
-describe("GradeSchema", () => {
-  test.each([1, 2, 3, 4, 5, 6])("accepts Kelas %s", (grade) => {
-    const result = Schema.decodeUnknownEither(GradeSchema)(grade)
-    expect(Either.isRight(result)).toBe(true)
+describe("primitive schemas", () => {
+  it("labels every supported subject", () => {
+    expect(ExamSubjectSchema.literals).toEqual(Object.keys(SUBJECT_LABEL))
+    expect(SUBJECT_LABEL).toEqual({
+      bahasa_indonesia: "Bahasa Indonesia",
+      pendidikan_pancasila: "Pendidikan Pancasila",
+      ipas: "IPAS",
+      bahasa_inggris: "Bahasa Inggris",
+      matematika: "Matematika"
+    })
   })
 
-  test.each([0, 7, "1"])("rejects invalid grade %s", (grade) => {
-    const result = Schema.decodeUnknownEither(GradeSchema)(grade)
-    expect(Either.isLeft(result)).toBe(true)
-  })
-})
-
-describe("PhaseSchema", () => {
-  test.each(["A", "B", "C"])("accepts Fase %s", (phase) => {
-    const result = Schema.decodeUnknownEither(PhaseSchema)(phase)
-    expect(Either.isRight(result)).toBe(true)
-  })
-
-  test.each(["D", "a"])("rejects invalid phase %s", (phase) => {
-    const result = Schema.decodeUnknownEither(PhaseSchema)(phase)
-    expect(Either.isLeft(result)).toBe(true)
-  })
-})
-
-describe("CurriculumAvailabilitySchema", () => {
-  test("rejects unknown availability", () => {
-    const result = Schema.decodeUnknownEither(CurriculumAvailabilitySchema)("archived")
-    expect(Either.isLeft(result)).toBe(true)
-  })
-})
-
-describe("AnswerLetterSchema", () => {
-  test("accepts 'a'", () => {
-    const result = Schema.decodeUnknownEither(AnswerLetterSchema)("a")
-    expect(Either.isRight(result)).toBe(true)
-  })
-
-  test("accepts 'b'", () => {
-    const result = Schema.decodeUnknownEither(AnswerLetterSchema)("b")
-    expect(Either.isRight(result)).toBe(true)
-  })
-
-  test("accepts 'c'", () => {
-    const result = Schema.decodeUnknownEither(AnswerLetterSchema)("c")
-    expect(Either.isRight(result)).toBe(true)
-  })
-
-  test("accepts 'd'", () => {
-    const result = Schema.decodeUnknownEither(AnswerLetterSchema)("d")
-    expect(Either.isRight(result)).toBe(true)
-  })
-
-  test("rejects 'e' (out of range)", () => {
-    const result = Schema.decodeUnknownEither(AnswerLetterSchema)("e")
-    expect(Either.isLeft(result)).toBe(true)
-  })
-
-  test("rejects 'A' (case-sensitive)", () => {
-    const result = Schema.decodeUnknownEither(AnswerLetterSchema)("A")
-    expect(Either.isLeft(result)).toBe(true)
-  })
-})
-
-describe("MultiAnswerSchema", () => {
-  test("accepts ['a','b'] (min 2)", () => {
-    const result = Schema.decodeUnknownEither(MultiAnswerSchema)(["a", "b"])
-    expect(Either.isRight(result)).toBe(true)
-  })
-
-  test("accepts ['a','b','c'] (max 3)", () => {
-    const result = Schema.decodeUnknownEither(MultiAnswerSchema)(["a", "b", "c"])
-    expect(Either.isRight(result)).toBe(true)
-  })
-
-  test("rejects [] (below min 2)", () => {
-    const result = Schema.decodeUnknownEither(MultiAnswerSchema)([])
-    expect(Either.isLeft(result)).toBe(true)
-  })
-
-  test("rejects ['a'] (below min 2)", () => {
-    const result = Schema.decodeUnknownEither(MultiAnswerSchema)(["a"])
-    expect(Either.isLeft(result)).toBe(true)
-  })
-
-  test("rejects ['a','a'] (duplicate letters)", () => {
-    const result = Schema.decodeUnknownEither(MultiAnswerSchema)(["a", "a"])
-    expect(Either.isLeft(result)).toBe(true)
-  })
-
-  test("rejects ['a','e'] (invalid letter in array)", () => {
-    const result = Schema.decodeUnknownEither(MultiAnswerSchema)(["a", "e"])
-    expect(Either.isLeft(result)).toBe(true)
-  })
-
-  test("rejects ['a','b','c','d'] (above max 3)", () => {
-    const result = Schema.decodeUnknownEither(MultiAnswerSchema)(["a", "b", "c", "d"])
-    expect(Either.isLeft(result)).toBe(true)
-  })
-})
-
-describe("QuestionTypeSchema", () => {
-  test("accepts 'mcq_single'", () => {
-    const result = Schema.decodeUnknownEither(QuestionTypeSchema)("mcq_single")
-    expect(Either.isRight(result)).toBe(true)
-  })
-
-  test("accepts 'mcq_multi'", () => {
-    const result = Schema.decodeUnknownEither(QuestionTypeSchema)("mcq_multi")
-    expect(Either.isRight(result)).toBe(true)
-  })
-
-  test("accepts 'true_false'", () => {
-    const result = Schema.decodeUnknownEither(QuestionTypeSchema)("true_false")
-    expect(Either.isRight(result)).toBe(true)
-  })
-
-  test("rejects 'essay'", () => {
-    const result = Schema.decodeUnknownEither(QuestionTypeSchema)("essay")
-    expect(Either.isLeft(result)).toBe(true)
-  })
-
-  test("rejects 'mcq_Single' (case-sensitive)", () => {
-    const result = Schema.decodeUnknownEither(QuestionTypeSchema)("mcq_Single")
-    expect(Either.isLeft(result)).toBe(true)
+  it.each<[string, Schema.Schema.AnyNoContext, Array<unknown>, Array<unknown>]>([
+    ["grade", GradeSchema, [1, 2, 3, 4, 5, 6], [0, 7, "1"]],
+    ["phase", PhaseSchema, ["A", "B", "C"], ["D", "a"]],
+    ["semester", SemesterSchema, ["ganjil", "genap"], ["tengah"]],
+    ["curriculum availability", CurriculumAvailabilitySchema, ["ready"], ["archived"]],
+    ["answer letter", AnswerLetterSchema, ["a", "b", "c", "d"], ["e", "A"]],
+    ["question type", QuestionTypeSchema, ["mcq_single", "mcq_multi", "true_false"], ["essay", "mcq_Single"]],
+    [
+      "multi answer",
+      MultiAnswerSchema,
+      [["a", "b"], ["a", "b", "c"]],
+      [[], ["a"], ["a", "a"], ["a", "e"], ["a", "b", "c", "d"]]
+    ],
+    ["academic year", AcademicYearSchema, ["2025/2026", " 2025/2026 "], [
+      "2025/2027",
+      "2025-2026",
+      "2025/26",
+      "abcd/efgh",
+      " "
+    ]]
+  ])("%s accepts only its allowed values", (_name, schema, valid, invalid) => {
+    expect(valid.filter((value) => !accepts(schema, value))).toEqual([])
+    expect(invalid.filter((value) => accepts(schema, value))).toEqual([])
   })
 })

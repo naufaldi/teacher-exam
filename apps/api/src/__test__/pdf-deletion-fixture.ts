@@ -3,8 +3,7 @@ import Database from "better-sqlite3"
 import { Effect, Either, Layer, Logger, ManagedRuntime } from "effect"
 import { readdirSync, readFileSync } from "node:fs"
 import { vi } from "vitest"
-import { AdminManageService, AdminManageServiceLive } from "../api/services/admin-manage-service"
-import { AdminService, AdminServiceLive } from "../api/services/admin-service"
+import { deleteMaterial, deleteUser } from "../api/lib/admin-kit"
 import { CurriculumService } from "../api/services/curriculum-service"
 import { D1DbLayer } from "../api/services/d1-db"
 import { type DbClient, DbLayer } from "../api/services/db"
@@ -178,18 +177,8 @@ export function deletionFixture(adapter: "Node SQLite" | "D1", filename: string)
     teacherReadsPdf: (userId: string, id: string) => outcome(getPdfUploadDetail(userId, id)),
     teacherUploads: (userId: string) =>
       outcome(createPdfUpload(userId, { name: "baru.pdf", type: "application/pdf", content: samplePdf })),
-    adminDeletesPdf: (id: string) =>
-      outcome(
-        Effect.flatMap(AdminManageService, (admin) => admin.deleteMaterial("owner", id, `materi-${id}.pdf`)).pipe(
-          Effect.provide(AdminManageServiceLive)
-        )
-      ),
-    adminDeletesUser: (id: string) =>
-      outcome(
-        Effect.flatMap(AdminService, (admin) => admin.deleteUser("owner", id, `${id.slice(-1)}@example.invalid`)).pipe(
-          Effect.provide(AdminServiceLive)
-        )
-      ),
+    adminDeletesPdf: (id: string) => outcome(deleteMaterial("owner", id, `materi-${id}.pdf`)),
+    adminDeletesUser: (id: string) => outcome(deleteUser("owner", id, `${id.slice(-1)}@example.invalid`)),
     async teacherDeletesAccount(userId: string) {
       const app = buildHttpApiTestApp({ userId, dbLayer })
       try {

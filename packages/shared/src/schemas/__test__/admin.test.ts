@@ -2,44 +2,29 @@ import { Either, Schema } from "effect"
 import { describe, expect, it } from "vitest"
 import { AdminCorrectGradeInputSchema, AdminListQuerySchema, AdminUpdateTeacherInputSchema } from "../admin.js"
 
-const VERSION = "2026-12-01T00:00:00.000Z"
+const expectedUpdatedAt = "2026-12-01T00:00:00.000Z"
+const profile = { expectedUpdatedAt, name: "Rina Wulandari", school: "SD Negeri 1", schoolAddress: null }
+const correction = { expectedUpdatedAt, score: 67, reason: "Kunci jawaban nomor 2 salah" }
+
+type Case = [string, Schema.Schema.AnyNoContext, unknown]
 
 describe("admin management inputs", () => {
-  it("accepts a profile edit limited to name, school and address", () => {
-    const decoded = Schema.decodeUnknownEither(AdminUpdateTeacherInputSchema)({
-      expectedUpdatedAt: VERSION,
-      name: "  Rina Wulandari ",
-      school: "SD Negeri 1",
-      schoolAddress: null
-    })
-    expect(decoded).toEqual(
-      Either.right({ expectedUpdatedAt: VERSION, name: "Rina Wulandari", school: "SD Negeri 1", schoolAddress: null })
-    )
+  it.each<[string, Schema.Schema.AnyNoContext, unknown, unknown]>([
+    ["trims a profile edit", AdminUpdateTeacherInputSchema, { ...profile, name: "  Rina Wulandari " }, profile],
+    ["accepts a reasoned grade correction", AdminCorrectGradeInputSchema, correction, correction],
+    ["reads the page offset from the query", AdminListQuerySchema, { offset: "200" }, { offset: 200 }]
+  ])("%s", (_label, schema, input, output) => {
+    expect(Schema.decodeUnknownSync(schema)(input)).toEqual(output)
   })
 
-  it.each(["email", "role", "password", "username"])("rejects a profile edit that carries %s", (field) => {
-    const decoded = Schema.decodeUnknownEither(AdminUpdateTeacherInputSchema)({
-      expectedUpdatedAt: VERSION,
-      name: "Rina",
-      school: null,
-      schoolAddress: null,
-      [field]: "x"
-    })
-    expect(Either.isLeft(decoded)).toBe(true)
-  })
-
-  it("requires a reason and a 0-100 score for a grade correction", () => {
-    const decode = Schema.decodeUnknownEither(AdminCorrectGradeInputSchema)
-    expect(Either.isLeft(decode({ expectedUpdatedAt: VERSION, score: 80, reason: "  " }))).toBe(true)
-    expect(Either.isLeft(decode({ expectedUpdatedAt: VERSION, score: 101, reason: "Kunci jawaban salah" }))).toBe(true)
-    expect(decode({ expectedUpdatedAt: VERSION, score: 67, reason: "Kunci jawaban nomor 2 salah" })).toEqual(
-      Either.right({ expectedUpdatedAt: VERSION, score: 67, reason: "Kunci jawaban nomor 2 salah" })
-    )
-  })
-
-  it("reads the page offset from the query string", () => {
-    const decode = Schema.decodeUnknownEither(AdminListQuerySchema)
-    expect(decode({ offset: "200" })).toEqual(Either.right({ offset: 200 }))
-    expect(Either.isLeft(decode({ offset: "-1" }))).toBe(true)
+  it.each<Case>([
+    ...["email", "role", "password", "username"].map((
+      field
+    ): Case => [`a profile edit carrying ${field}`, AdminUpdateTeacherInputSchema, { ...profile, [field]: "x" }]),
+    ["a correction without a reason", AdminCorrectGradeInputSchema, { ...correction, reason: "  " }],
+    ["a correction above 100", AdminCorrectGradeInputSchema, { ...correction, score: 101 }],
+    ["a negative offset", AdminListQuerySchema, { offset: "-1" }]
+  ])("rejects %s", (_label, schema, input) => {
+    expect(Either.isLeft(Schema.decodeUnknownEither(schema)(input))).toBe(true)
   })
 })

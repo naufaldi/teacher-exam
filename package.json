@@ -13,8 +13,10 @@
     "lint": "eslint . --no-cache --max-warnings 0 && pnpm effect:check",
     "lint:fix": "eslint . --fix --no-cache --max-warnings 0 && pnpm effect:check",
     "effect:check": "node scripts/check-effect-style.mjs",
+    "check:unused": "node scripts/check-unused-exports.mjs",
     "ci": "pnpm lint && pnpm type-check && turbo run test",
     "ci:web": "pnpm --filter @teacher-exam/web build && pnpm --filter @teacher-exam/web test",
+    "e2e": "node --import ./apps/api/node_modules/tsx/dist/esm/index.mjs apps/web/e2e/run.ts",
     "prepare": "effect-language-service patch"
   },
   "devDependencies": {

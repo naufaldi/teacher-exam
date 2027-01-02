@@ -1,20 +1,10 @@
 import type { Question } from "@teacher-exam/shared"
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  Input,
-  Label,
-  Textarea
-} from "@teacher-exam/ui"
-import { Either, Match } from "effect"
+import { Button, Input, Label, Textarea } from "@teacher-exam/ui"
+import { Match } from "effect"
 import { useId, useState } from "react"
+import { useAction } from "../../hooks/use-action"
 import { api } from "../../lib/api"
-import { clientErrorMessage } from "../../lib/api-errors"
+import { AdminDialog, AdminFormFooter } from "./admin-dialog"
 
 const LETTERS = ["a", "b", "c", "d"] as const
 type Letter = (typeof LETTERS)[number]
@@ -75,27 +65,25 @@ export function QuestionEditDialog(
   }
 ) {
   return (
-    <Dialog open={question !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="max-h-[90vh] max-w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>Ubah soal {question?.number ?? ""}</DialogTitle>
-          <DialogDescription>
-            Aturan sama dengan editor guru. Perubahan tercatat di audit dan ditolak bila lembar sudah dikerjakan siswa.
-          </DialogDescription>
-        </DialogHeader>
-        {question === null ?
-          null :
-          (
-            <QuestionForm
-              key={question.id}
-              question={question}
-              examVersion={examVersion}
-              onClose={onClose}
-              onDone={onDone}
-            />
-          )}
-      </DialogContent>
-    </Dialog>
+    <AdminDialog
+      open={question !== null}
+      onClose={onClose}
+      title={`Ubah soal ${question?.number ?? ""}`}
+      description="Aturan sama dengan editor guru. Perubahan tercatat di audit dan ditolak bila lembar sudah dikerjakan siswa."
+      className="max-h-[90vh] overflow-y-auto sm:max-w-xl"
+    >
+      {question === null ?
+        null :
+        (
+          <QuestionForm
+            key={question.id}
+            question={question}
+            examVersion={examVersion}
+            onClose={onClose}
+            onDone={onDone}
+          />
+        )}
+    </AdminDialog>
   )
 }
 
@@ -109,8 +97,7 @@ function QuestionForm(
 ) {
   const baseId = useId()
   const [draft, setDraft] = useState<Draft>(() => draftOf(question))
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
+  const { error, pending: busy, run } = useAction()
   const isMcq = question._tag !== "true_false"
   const isSingle = question._tag === "mcq_single"
   const incomplete = draft.text.trim() === "" ||
@@ -124,21 +111,15 @@ function QuestionForm(
       return { ...prev, correct: has ? prev.correct.filter((l) => l !== letter) : [...prev.correct, letter] }
     })
 
-  const submit = async () => {
-    setBusy(true)
-    setError("")
-    const result = await api.admin.updateQuestion(question.id, {
-      expectedUpdatedAt: examVersion,
-      changes: changesOf(question, draft)
-    })
-    setBusy(false)
-    if (Either.isLeft(result)) {
-      setError(clientErrorMessage(result.left))
-      return
-    }
-    onClose()
-    onDone()
-  }
+  const submit = () =>
+    run(
+      () =>
+        api.admin.updateQuestion(question.id, { expectedUpdatedAt: examVersion, changes: changesOf(question, draft) }),
+      () => {
+        onClose()
+        onDone()
+      }
+    )
 
   return (
     <form
@@ -217,11 +198,7 @@ function QuestionForm(
             ))}
           </fieldset>
         )}
-      {error.length > 0 ? <p role="alert" className="text-body-sm text-danger-fg">{error}</p> : null}
-      <DialogFooter className="gap-2">
-        <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Batal</Button>
-        <Button type="submit" disabled={incomplete || busy}>{busy ? "Menyimpan…" : "Simpan soal"}</Button>
-      </DialogFooter>
+      <AdminFormFooter busy={busy} disabled={incomplete} error={error} label="Simpan soal" onCancel={onClose} />
     </form>
   )
 }

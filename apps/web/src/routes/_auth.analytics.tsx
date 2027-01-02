@@ -11,10 +11,10 @@ import {
   TableHeader,
   TableRow
 } from "@teacher-exam/ui"
-import { Either, Schema } from "effect"
+import { Schema } from "effect"
 import { ArrowLeft, BarChart3 } from "lucide-react"
-import { useEffect, useState } from "react"
 import { ComingSoonPage } from "../components/coming-soon-page.js"
+import { useApiData } from "../hooks/use-api-data.js"
 import { api } from "../lib/api.js"
 import { DELIVERY_ENABLED } from "../lib/feature-flags.js"
 
@@ -50,29 +50,10 @@ function AnalyticsPageImpl() {
   const examId = Route.useSearch({
     select: (s) => s["examId"] as string | undefined
   })
-  const [analytics, setAnalytics] = useState<ExamAnalyticsResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!examId) {
-      setLoading(false)
-      return
-    }
-    void loadAnalytics(examId)
-  }, [examId])
-
-  async function loadAnalytics(id: string) {
-    setLoading(true)
-    setError(null)
-    const result = await api.analytics.getByExam(id)
-    if (Either.isRight(result)) {
-      setAnalytics(result.right)
-    } else {
-      setError("Gagal memuat analitik")
-    }
-    setLoading(false)
-  }
+  const { data: analytics, error, loading } = useApiData(
+    examId ? () => api.analytics.getByExam(examId) : null,
+    { key: examId ?? "" }
+  )
 
   if (!examId) {
     return (
@@ -91,7 +72,7 @@ function AnalyticsPageImpl() {
   if (error || !analytics) {
     return (
       <EmptyState
-        title={error ?? "Analitik tidak tersedia"}
+        title={error === null ? "Analitik tidak tersedia" : "Gagal memuat analitik"}
         description="Coba muat ulang halaman atau pilih ujian lain."
         className="py-16"
       />

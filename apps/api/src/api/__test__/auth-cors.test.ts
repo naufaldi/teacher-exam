@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest"
-import { applyAuthCors, authPreflightResponse } from "../auth-cors"
+import { applyCors, corsPreflightResponse } from "../auth-cors"
 
 const prodEnv = {
   APP_URL: "https://ujian-sekolah.naufaldi.com",
   BETTER_AUTH_URL: "https://api-ujian-sekolah.naufaldi.com"
 }
 
-describe("authPreflightResponse", () => {
+describe("corsPreflightResponse", () => {
   it("returns 204 with CORS headers for allowed production origin", () => {
     const request = new Request("https://api-ujian-sekolah.naufaldi.com/api/auth/sign-in/social", {
       method: "OPTIONS",
@@ -17,7 +17,7 @@ describe("authPreflightResponse", () => {
       }
     })
 
-    const response = authPreflightResponse(request, prodEnv)
+    const response = corsPreflightResponse(request, prodEnv)
 
     expect(response.status).toBe(204)
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe("https://ujian-sekolah.naufaldi.com")
@@ -36,13 +36,13 @@ describe("authPreflightResponse", () => {
       }
     })
 
-    const response = authPreflightResponse(request, prodEnv)
+    const response = corsPreflightResponse(request, prodEnv)
 
     expect(response.headers.get("Access-Control-Allow-Origin")).toBeNull()
   })
 })
 
-describe("applyAuthCors", () => {
+describe("applyCors", () => {
   it("adds CORS headers to auth responses for allowed origin", () => {
     const request = new Request("https://api-ujian-sekolah.naufaldi.com/api/auth/sign-in/social", {
       method: "POST",
@@ -53,7 +53,7 @@ describe("applyAuthCors", () => {
       headers: { "Content-Type": "application/json" }
     })
 
-    const response = applyAuthCors(request, upstream, prodEnv)
+    const response = applyCors(request, upstream, prodEnv)
 
     expect(response.status).toBe(200)
     expect(response.headers.get("Access-Control-Allow-Origin")).toBe("https://ujian-sekolah.naufaldi.com")
@@ -68,7 +68,7 @@ describe("applyAuthCors", () => {
     })
     const upstream = new Response(null, { status: 200 })
 
-    const response = applyAuthCors(request, upstream, prodEnv)
+    const response = applyCors(request, upstream, prodEnv)
 
     expect(response.headers.get("Access-Control-Allow-Origin")).toBeNull()
   })

@@ -144,13 +144,6 @@ export default [
     }
   },
   {
-    files: [".pnpmfile.cjs"],
-    languageOptions: {
-      sourceType: "commonjs",
-      globals: { module: "readonly" }
-    }
-  },
-  {
     files: ["{apps/web,packages/ui}/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
     plugins: { "react-hooks": reactHooks },
     rules: {

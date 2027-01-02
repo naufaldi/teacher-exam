@@ -140,6 +140,15 @@ Updated by `scripts/sync-github-progress.mjs` on merged PRs; edit rows here when
 | Extra | — | #385 | Trace AI calls with Langfuse over OpenTelemetry | open | apps/api/src/api/__test__/ai-tracing.test.ts | — |
 | Extra | — | #386 | Eval suite for generated question quality | open | apps/api/evals/ | — |
 | Extra | — | #390 | Question quality signals from teacher edits | open | packages/db/src/schema/question-quality-events.ts | — |
+| Extra | #377 | #378 | SQLite behavior tests for the API | open | apps/api/src/__test__/sqlite-test-app.ts | — |
+| Extra | #377 | #379 | Remove unused code and stale config | open | scripts/check-unused-exports.mjs | — |
+| Extra | #377 | #380 | Prune low-value tests | open | docs/qa/testing-strategy.md | — |
+| Extra | #377 | #381 | Shared test fixtures and browser e2e suite | open | apps/web/e2e/teacher-journey.spec.ts | — |
+| Extra | #377 | #382 | Simplify duplicated backend logic | open | packages/shared/src/exam-sheet-rules.ts | — |
+| Extra | #377 | #383 | Simplify state in large web routes | open | apps/web/src/hooks/use-generate-job.ts | — |
+| Extra | #377 | #384 | Decide which optional subsystems to keep | open | docs/ops/simplification-decisions.md | — |
+| Extra | #377 | #392 | Collapse single-consumer API services into handlers | open | apps/api/src/api/lib/route-kit.ts | — |
+| Extra | #377 | #393 | One lean behavior suite per feature | open | docs/qa/behavior-suite.md | — |
 | M7 | #204 | — | M7 PRD v8 + RFC generate PDF enhancement docs | open | docs/PRD-v8-generate-pdf-enhancement.md | PR #203 |
 | M7 | #204 | #216 | M7.F0 corpus v2 richer text | open | apps/api/src/curriculum/md/ | — |
 | M7 | #204 | #207 | M7.F1 R2 upload + 3-mode schema + basic generate | open | apps/api/src/lib/pdf-upload-service.ts | PR #203 scaffold |
