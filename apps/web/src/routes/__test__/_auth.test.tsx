@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event"
 import type { ReactElement, ReactNode } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { clearSessionCache } from "../../lib/api/cache"
 import { Route } from "../_auth"
 
 const {
@@ -76,6 +77,8 @@ const locationReplaceSpy = vi.fn<(url: string) => void>()
 
 beforeEach(() => {
   vi.clearAllMocks()
+  clearSessionCache()
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("[]")))
   mockSignOut.mockResolvedValue(undefined)
   mockNavigate.mockResolvedValue(undefined)
   mockUser.profileCompleted = true

@@ -4,20 +4,14 @@ import type { ExportFormat, ExportVariant } from "@teacher-exam/shared"
 import { Badge, Button, EmptyState, PageHeader } from "@teacher-exam/ui"
 import { Either, Match } from "effect"
 import { useEffect, useState } from "react"
-import {
-  ExamSheetPrintButtons,
-  type ExamSheetTab,
-  ExamSheetTabs
-} from "../components/exam-sheet/exam-sheet-controls.js"
+import { type ExamSheetTab, ExamSheetTabs } from "../components/exam-sheet/exam-sheet-controls.js"
 import {
   acceptedQuestions,
   ExamSheetContent,
   ExamSheetPrintStyles,
-  toExamSheetMetadata,
-  triggerPrint
+  toExamSheetMetadata
 } from "../components/exam-sheet/index.js"
-import { ExportActionButton } from "../components/export-action-button.js"
-import { ExportMenu } from "../components/export-menu.js"
+import { ExportSectionMenu } from "../components/export-section-menu.js"
 import { api, unwrapApiEither } from "../lib/api.js"
 import { applyDocumentPreview, sharePreviewFromExam } from "../lib/share-preview.js"
 
@@ -140,18 +134,12 @@ function PublicSharePage() {
             <ExamSheetTabs tab={tab} onTabChange={setTab} showPembahasan={hasPembahasan} />
 
             <div className="flex flex-wrap items-center gap-2">
-              <ExamSheetPrintButtons showPembahasan={hasPembahasan} />
-              <ExportMenu
-                onExport={(format) => handleExport(format, "soal")}
-                onPrint={() => triggerPrint("all")}
-                triggerLabel="Unduh Soal"
+              <ExportSectionMenu
+                activeTab={tab}
+                hasPembahasan={hasPembahasan}
+                onExport={handleExport}
+                sheet={{ grade: exam.grade, questions, subjectLabel }}
               />
-              <ExportActionButton label="Kisi-kisi" onExport={() => handleExport("docx", "kisi_kisi")} />
-              <ExportActionButton label="Kartu soal" onExport={() => handleExport("docx", "kartu_soal")} />
-              <ExportActionButton label="PDF Kunci" onExport={() => handleExport("pdf", "kunci")} />
-              {hasPembahasan ?
-                <ExportActionButton label="PDF Pembahasan" onExport={() => handleExport("pdf", "pembahasan")} /> :
-                null}
             </div>
           </div>
         </div>

@@ -11,7 +11,7 @@ import { rowToQuestion } from "./question-mapper"
 
 type ExamRow = InferSelectModel<typeof exams>
 
-export function toExam(row: ExamRow): Exam {
+export function toExam(row: ExamRow): Exam & Pick<ExamWithQuestions, "discussionMd"> {
   return {
     id: Schema.decodeSync(ExamIdSchema)(row.id),
     userId: Schema.decodeSync(UserIdSchema)(row.userId),

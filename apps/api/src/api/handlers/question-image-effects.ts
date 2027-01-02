@@ -10,7 +10,7 @@ import {
 } from "@teacher-exam/shared"
 import { and, eq } from "drizzle-orm"
 import { Effect, Schema } from "effect"
-import { stimulusSvgPrompt } from "../../lib/gpt-image"
+import { detectGptImageMediaType, stimulusSvgPrompt } from "../../lib/gpt-image"
 import { questionToRow, rowToQuestion } from "../../lib/question-mapper"
 import { ApiAiError, ApiDatabaseError, ApiNotFound, ApiValidationError422 } from "../errors/http"
 import { runDb } from "../lib/db-effect"
@@ -92,10 +92,12 @@ export function setQuestionImageEffect(id: string, payload: unknown) {
 function drawSvgImage(questionText: string) {
   return Effect.gen(function*() {
     const ai = yield* AiClient
-    const raw = yield* ai.generateRaw({
+    const failed = new ApiAiError({ error: "SVG image failed", code: "AI_ERROR" })
+    if (ai.generatePlainText === undefined) return yield* Effect.fail(failed)
+    const raw = yield* ai.generatePlainText({
       system: "You draw exam stimulus pictures as SVG.",
       user: stimulusSvgPrompt(questionText)
-    }).pipe(Effect.mapError(() => new ApiAiError({ error: "SVG image failed", code: "AI_ERROR" })))
+    }).pipe(Effect.mapError(() => failed))
     const svg = sanitizeStimulusSvg(raw)
     if (svg === null) {
       return yield* Effect.fail(new ApiAiError({ error: "SVG image failed", code: "AI_ERROR" }))
@@ -109,13 +111,14 @@ function drawModelImage(questionText: string) {
   return Effect.gen(function*() {
     const model = yield* SoalImageModel
     const stem = questionText.replace(/\s+/g, " ").trim().slice(0, 500)
-    const png = yield* model.generatePng(
+    const { dataBase64 } = yield* model.generateImage(
       `Simple grayscale illustration for an Indonesian primary-school exam. No text. Scene: ${stem}`
     )
-    if (!rasterBytesLookValid("image/png", png.dataBase64)) {
+    const mediaType = detectGptImageMediaType(dataBase64)
+    if (mediaType === null) {
       return yield* Effect.fail(new ApiAiError({ error: "Image model returned no image", code: "AI_ERROR" }))
     }
-    const image: SoalImage = { source: "generated", mediaType: "image/png", dataBase64: png.dataBase64 }
+    const image: SoalImage = { source: "generated", mediaType, dataBase64 }
     return image
   })
 }

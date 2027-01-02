@@ -167,6 +167,7 @@ describe("PreviewPage print flow", () => {
     const printSpy = vi.spyOn(window, "print").mockImplementation(() => {})
 
     renderPreviewPage()
+    fireEvent.click(screen.getByRole("button", { name: "Unduh / Cetak" }))
     fireEvent.click(screen.getByRole("button", { name: /cetak soal/i }))
 
     expect(document.body.dataset["printScope"]).toBe("soal")
@@ -219,6 +220,10 @@ describe("PreviewPage print flow", () => {
     expect(styleText).toContain("body[data-print-scope=\"soal\"] [data-print-section=\"lj\"]")
     expect(styleText).toContain("body[data-print-scope=\"lj\"] [data-print-section=\"kunci\"]")
     expect(styleText).toContain("body[data-print-scope=\"kunci\"] [data-print-section=\"soal\"]")
+    expect(styleText).toContain("body[data-print-scope=\"siswa\"] [data-print-section=\"kunci\"]")
+    expect(styleText).toContain("body[data-print-scope=\"siswa\"] [data-print-section=\"pembahasan\"]")
+    expect(styleText).not.toContain("body[data-print-scope=\"siswa\"] [data-print-section=\"soal\"]")
+    expect(styleText).not.toContain("body[data-print-scope=\"siswa\"] [data-print-section=\"lj\"]")
   })
 })
 

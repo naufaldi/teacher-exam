@@ -3,6 +3,8 @@ import * as HttpApiGroup from "@effect/platform/HttpApiGroup"
 import * as HttpApiSchema from "@effect/platform/HttpApiSchema"
 import {
   ExamDetailUrlParamsSchema,
+  ExamListItemSchema,
+  ExamPatchUrlParamsSchema,
   ExamSchema,
   ExamShareResponseSchema,
   ExamWithQuestionsSchema,
@@ -25,7 +27,7 @@ const idParam = HttpApiSchema.param("id", Schema.String)
 
 export const ExamsGroup = HttpApiGroup.make("exams")
   .add(
-    HttpApiEndpoint.get("listExams", "/exams").addSuccess(Schema.Array(ExamSchema))
+    HttpApiEndpoint.get("listExams", "/exams").addSuccess(Schema.Array(ExamListItemSchema))
   )
   .add(
     HttpApiEndpoint.get("getExam")`/exams/${idParam}`
@@ -35,8 +37,9 @@ export const ExamsGroup = HttpApiGroup.make("exams")
   )
   .add(
     HttpApiEndpoint.patch("patchExam")`/exams/${idParam}`
+      .setUrlParams(ExamPatchUrlParamsSchema)
       .setPayload(Schema.Unknown)
-      .addSuccess(ExamWithQuestionsSchema)
+      .addSuccess(Schema.Union(ExamWithQuestionsSchema, ExamSchema))
       .addError(ApiInvalidJsonBodyWithCode, { status: 400 })
       .addError(ApiValidationError422, { status: 422 })
       .addError(ApiNotFound, { status: 404 })

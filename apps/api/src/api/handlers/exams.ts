@@ -131,7 +131,7 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
         }
         return result
       }))
-    .handle("patchExam", ({ path, payload }) =>
+    .handle("patchExam", ({ path, payload, urlParams }) =>
       Effect.gen(function*() {
         const { userId } = yield* CurrentUser
         const { id } = path
@@ -161,6 +161,8 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
             new ApiNotFound({ error: "Exam not found", code: "NOT_FOUND" })
           )
         }
+
+        if (urlParams.excludeQuestions === "true") return toExam(updatedRow)
 
         const questionRows = yield* runDb(
           db.select().from(questions).where(eq(questions.examId, id)).orderBy(questions.number)

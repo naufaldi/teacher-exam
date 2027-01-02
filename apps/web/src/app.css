@@ -92,15 +92,11 @@
       page-break-after: auto;
       break-after: auto;
     }
-    /* Section break-before: only active when printing all sections together,
+    /* Section break-before: only active when printing soal and lembar jawaban together,
        so single-section print (Soal/LJ/Kunci) never produces a leading empty page. */
-    body[data-print-scope="all"] .print-break-before {
+    body[data-print-scope="siswa"] .print-break-before {
       page-break-before: always;
       break-before: page;
-    }
-    body[data-print-scope="all"] .print-break-before:first-child {
-      page-break-before: auto;
-      break-before: auto;
     }
   }
 }

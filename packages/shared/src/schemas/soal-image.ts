@@ -5,6 +5,14 @@ export const GPT_IMAGE_MODEL_ID = "gpt-image-2.5-sunburst"
 const SvgMarkup = Schema.String.pipe(Schema.minLength(1), Schema.maxLength(20_000))
 const RasterBytes = Schema.String.pipe(Schema.minLength(1), Schema.maxLength(4_000_000))
 
+/** Byte budget (about 200 KB) for a newly uploaded image. Stored images may be larger. */
+export const SOAL_IMAGE_UPLOAD_MAX_BYTES = 204_000
+
+const UploadRasterBytes = Schema.String.pipe(
+  Schema.minLength(1),
+  Schema.maxLength(Math.ceil(SOAL_IMAGE_UPLOAD_MAX_BYTES / 3) * 4)
+)
+
 export const SoalImageMediaTypeSchema = Schema.Literal("image/png", "image/jpeg", "image/webp")
 export type SoalImageMediaType = typeof SoalImageMediaTypeSchema.Type
 
@@ -31,7 +39,7 @@ export type SetSoalImageInput = typeof SetSoalImageInputSchema.Type
 
 export const UploadSoalImageInputSchema = Schema.Struct({
   mediaType: SoalImageMediaTypeSchema,
-  dataBase64: RasterBytes
+  dataBase64: UploadRasterBytes
 })
 export type UploadSoalImageInput = typeof UploadSoalImageInputSchema.Type
 
@@ -259,28 +267,35 @@ export function sanitizeStimulusSvg(raw: string): string | null {
 
 const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
-function decodeBase64(alphabet: string): Uint8Array | null {
-  const cleaned = alphabet.replace(/\s/g, "")
-  if (cleaned.length < 16 || cleaned.length > 4_000_000 || cleaned.length % 4 === 1) return null
-  const bytes: Array<number> = []
-  for (let index = 0; index < cleaned.length; index += 4) {
-    const c0 = BASE64_ALPHABET.indexOf(cleaned[index] ?? "")
-    const c1 = BASE64_ALPHABET.indexOf(cleaned[index + 1] ?? "")
-    const c2Char = cleaned[index + 2] ?? "="
-    const c3Char = cleaned[index + 3] ?? "="
-    const c2 = c2Char === "=" ? 0 : BASE64_ALPHABET.indexOf(c2Char)
-    const c3 = c3Char === "=" ? 0 : BASE64_ALPHABET.indexOf(c3Char)
-    if (c0 < 0 || c1 < 0 || (c2Char !== "=" && c2 < 0) || (c3Char !== "=" && c3 < 0)) return null
-    bytes.push((c0 << 2) | (c1 >> 4))
-    if (c2Char !== "=") bytes.push(((c1 & 15) << 4) | (c2 >> 2))
-    if (c3Char !== "=") bytes.push(((c2 & 3) << 6) | c3)
+const NON_BASE64 = /[^A-Za-z0-9+/=]/
+
+/** Checks the whole base64 string and its decoded size, then decodes only the first 12 bytes. */
+function decodeBase64Header(alphabet: string): Uint8Array | null {
+  let cleaned = alphabet
+  if (NON_BASE64.test(alphabet)) {
+    cleaned = alphabet.replace(/\s/g, "")
+    if (NON_BASE64.test(cleaned)) return null
   }
-  if (bytes.length < 12 || bytes.length > 3_000_000) return null
-  return Uint8Array.from(bytes)
+  if (cleaned.length < 16 || cleaned.length > 4_000_000 || cleaned.length % 4 === 1) return null
+  const padding = cleaned.endsWith("==") ? 2 : cleaned.endsWith("=") ? 1 : 0
+  if (padding > 0 && cleaned.length % 4 !== 0) return null
+  if (cleaned.slice(0, cleaned.length - padding).includes("=")) return null
+  const byteLength = Math.floor((cleaned.length * 3) / 4) - padding
+  if (byteLength < 12 || byteLength > 3_000_000) return null
+  const bytes = new Uint8Array(12)
+  for (let index = 0; index < 16; index += 4) {
+    const value = (offset: number) => BASE64_ALPHABET.indexOf(cleaned[index + offset] ?? "")
+    const group = (value(0) << 18) | (value(1) << 12) | (value(2) << 6) | value(3)
+    const start = (index / 4) * 3
+    bytes[start] = group >> 16
+    bytes[start + 1] = (group >> 8) & 0xff
+    bytes[start + 2] = group & 0xff
+  }
+  return bytes
 }
 
 export function rasterBytesLookValid(mediaType: SoalImageMediaType, dataBase64: string): boolean {
-  const bytes = decodeBase64(dataBase64)
+  const bytes = decodeBase64Header(dataBase64)
   if (bytes === null) return false
   const byte = (index: number) => bytes[index] ?? -1
   if (mediaType === "image/png") {

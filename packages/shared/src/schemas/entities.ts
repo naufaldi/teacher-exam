@@ -183,6 +183,7 @@ export const ExamSchema = Schema.Struct({
   id: ExamIdSchema,
   userId: Schema.optional(UserIdSchema),
   ...ExamContentFields,
+  discussionMd: Schema.optional(ExamContentFields.discussionMd),
   createdAt: Schema.String,
   updatedAt: Schema.String,
   bankedAt: Schema.optional(Schema.NullOr(Schema.String)),
@@ -191,9 +192,13 @@ export const ExamSchema = Schema.Struct({
 })
 export type Exam = typeof ExamSchema.Type
 
+export const ExamListItemSchema = ExamSchema.pipe(Schema.omit("discussionMd"))
+export type ExamListItem = typeof ExamListItemSchema.Type
+
 // ── Exam with questions (detail view) ─────────────────────
 export const ExamWithQuestionsSchema = Schema.Struct({
   ...ExamSchema.fields,
+  discussionMd: ExamContentFields.discussionMd,
   questions: Schema.Array(QuestionSchema),
   /** Questions whose stored key is malformed; excluded from auto-grading and flagged. */
   invalidQuestions: Schema.optional(Schema.Array(InvalidQuestionSchema)),
@@ -207,6 +212,11 @@ export const ExamDetailUrlParamsSchema = Schema.Struct({
   includeInvalid: Schema.optional(Schema.Literal("true"))
 })
 export type ExamDetailUrlParams = typeof ExamDetailUrlParamsSchema.Type
+
+export const ExamPatchUrlParamsSchema = Schema.Struct({
+  excludeQuestions: Schema.optional(Schema.Literal("true"))
+})
+export type ExamPatchUrlParams = typeof ExamPatchUrlParamsSchema.Type
 
 export const PublicExamSchema = Schema.Struct({
   id: ExamIdSchema,

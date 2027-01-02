@@ -1,6 +1,6 @@
 # Cloudflare Workers + D1 release guide
 
-Teacher Exam can run as one Cloudflare Worker: it serves the web build as static assets and the API under `/api/*`, stores data in D1, uploaded PDFs in R2, renders PDF exports with Browser Run, and runs queued jobs from a one-minute cron.
+Teacher Exam can run as one Cloudflare Worker: it serves the web build as static assets and the API under `/api/*`, stores data in D1, uploaded PDFs in R2, renders PDF exports with Browser Run, ingests uploaded PDFs during the upload request, and runs queued jobs from a one-minute cron.
 
 Nothing in this repository provisions Cloudflare resources, deploys, changes DNS, or moves live data. Production still runs the VPS build (Postgres, commit `ed5bf63`). Every step under **Live actions** needs Naufaldi's explicit go-ahead and runs by hand.
 
@@ -118,6 +118,7 @@ Never set on the Worker: `DEV_AUTH_*` (fails closed), `SENTRY_DSN` (Node SDK onl
 - Sentry and the OpenTelemetry Node SDK stay on the VPS path. The Worker relies on Cloudflare observability (enabled in `wrangler.jsonc`).
 - KaTeX CSS for PDF exports falls back to a CDN `@import` on the Worker, because the Worker has no `node_modules` on disk. Math-heavy PDFs were not checked.
 - The cron runs every minute and processes up to 20 file removals, three ingest and two generation jobs per run.
+- A PDF upload runs its ingest job before responding, so a readable PDF comes back `ready`. A failed ingest (for example a scanned PDF) responds `processing` and the form reads the error from the upload's detail. Each isolate ingests one upload at a time; overlapping uploads stay queued for the cron. The cron also reclaims an ingest left `running` for more than two minutes, for example after a client disconnects. The atomic job claim keeps a job from running twice at once.
 
 ## Not verified (needs a real account or a person)
 

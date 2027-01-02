@@ -170,6 +170,26 @@ describe("GET /api/exams/:id/export", () => {
     expect(res.headers.get("content-disposition")).toMatch(/kartu-soal\.docx/i)
   })
 
+  it.each([
+    ["lembar_jawaban", "lembar-jawaban"],
+    ["soal_lembar_jawaban", "soal-lembar-jawaban"],
+    ["kunci", "kunci"],
+    ["pembahasan", "pembahasan"]
+  ])("names a %s download after its content", async (variant, token) => {
+    const examRow = makeExamRow({ status: "final", title: "Ulangan Narasi" })
+    const questionRow = makeQuestionRow({ status: "accepted" })
+    let selectCount = 0
+    ;(db.select as Mock).mockImplementation(() => {
+      selectCount++
+      if (selectCount === 1) return makeChain([examRow])
+      return makeChain([questionRow])
+    })
+
+    const res = await buildTestApp().request(`/api/exams/exam-1/export?format=docx&variant=${variant}`)
+    expect(res.status).toBe(200)
+    expect(res.headers.get("content-disposition")).toContain(`Ulangan_Narasi-${token}.docx`)
+  })
+
   it("returns 200 with the docx content-type for a final exam (docx format)", async () => {
     const examRow = makeExamRow({ status: "final" })
     const questionRow = makeQuestionRow({ status: "accepted" })

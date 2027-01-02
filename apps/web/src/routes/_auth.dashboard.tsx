@@ -43,8 +43,9 @@ import { DELIVERY_ENABLED, KOREKSI_DISABLED_TITLE, KOREKSI_ENABLED } from "../li
 
 export const Route = createFileRoute("/_auth/dashboard")({
   loader: async () => {
-    const exams = unwrapApiEither(await api.exams.list())
-    const catalog = unwrapApiEither(await api.curriculum.catalog())
+    const [examsResult, catalogResult] = await Promise.all([api.exams.list(), api.curriculum.catalog()])
+    const exams = unwrapApiEither(examsResult)
+    const catalog = unwrapApiEither(catalogResult)
     const lastExam = getRecentSheets(exams, 1)[0] ?? null
     const tipsContext = resolveTipsContext(
       catalog,
@@ -433,7 +434,9 @@ function DashboardPage() {
                   </div>
 
                   <p className="text-body-sm text-text-secondary m-0 mt-3 leading-snug">
-                    Semua soal siap. Lembar jawaban dan kunci jawaban tergabung dalam satu file cetak.
+                    {lastExam.status === "final"
+                      ? "Semua soal siap. Unduh atau cetak soal dan lembar jawaban dalam satu file untuk siswa. Kunci jawaban diunduh atau dicetak terpisah."
+                      : "Lembar ini masih draft. Selesaikan review sebelum mengunduh atau mencetaknya."}
                   </p>
 
                   <div className="flex gap-2 flex-wrap mt-4">

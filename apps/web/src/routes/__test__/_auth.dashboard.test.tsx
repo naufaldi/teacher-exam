@@ -274,6 +274,21 @@ describe("DashboardPage", () => {
     expect(screen.queryByText(/Empat elemen Bahasa Indonesia/i)).not.toBeInTheDocument()
   })
 
+  it("describes separate student and key exports for the latest final exam", () => {
+    mockLoaderData.exams = [makeExam({ id: "final-latest", status: "final" })]
+    renderDashboard()
+
+    expect(screen.getByText(/Kunci jawaban diunduh atau dicetak terpisah/)).toBeInTheDocument()
+    expect(screen.queryByText(/tergabung dalam satu file cetak/)).not.toBeInTheDocument()
+  })
+
+  it("asks to finish the review before exporting the latest draft exam", () => {
+    mockLoaderData.exams = [makeExam({ id: "draft-latest", status: "draft" })]
+    renderDashboard()
+
+    expect(screen.getByText(/Selesaikan review/)).toBeInTheDocument()
+  })
+
   it("shows latest final exam Koreksi as enabled and routes to correction", () => {
     mockLoaderData.exams = [
       makeExam({ id: "final-latest", status: "final", title: "Final Latest Exam" })

@@ -64,7 +64,7 @@ async function bootWorker(env: WorkerBindingsWithDb): Promise<WorkerRuntime> {
 
   return {
     db,
-    pdfUploads: makePdfUploadHandlers((effect) => managed.runPromise(effect), ParseSpeeds.Fastest),
+    pdfUploads: makePdfUploadHandlers((effect) => managed.runPromise(effect), ParseSpeeds.Fastest, true),
     handle: async (request) => {
       const url = new URL(request.url)
       const response = await managed.runPromise(

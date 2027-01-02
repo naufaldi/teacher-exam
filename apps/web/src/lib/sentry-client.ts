@@ -13,7 +13,7 @@ function readDsn(value: string | undefined): string | undefined {
 
 const funnel = createSentryFunnel(
   () => readDsn(import.meta.env["VITE_SENTRY_DSN"]),
-  () => import("@sentry/react") as Promise<SentryClient>
+  () => import("./sentry-sdk") as Promise<SentryClient>
 )
 
 export function initWebSentry(): Promise<void> {

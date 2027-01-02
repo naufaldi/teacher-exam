@@ -1,6 +1,5 @@
-import { Button, Tabs, TabsList, TabsTrigger } from "@teacher-exam/ui"
-import { BookOpen, ClipboardList, FileText, Key, Layers, Printer } from "lucide-react"
-import { triggerPrint } from "./print-scope.js"
+import { Tabs, TabsList, TabsTrigger } from "@teacher-exam/ui"
+import { BookOpen, ClipboardList, FileText, Key, Layers } from "lucide-react"
 
 export type ExamSheetTab = "semua" | "soal" | "lj" | "kunci" | "pembahasan"
 
@@ -39,28 +38,5 @@ export function ExamSheetTabs({ onTabChange, showPembahasan = true, tab }: ExamS
           null}
       </TabsList>
     </Tabs>
-  )
-}
-
-export function ExamSheetPrintButtons({ showPembahasan = true }: { showPembahasan?: boolean }) {
-  return (
-    <>
-      <Button variant="ghost" size="sm" onClick={() => triggerPrint("soal")}>
-        <Printer className="h-3.5 w-3.5 mr-1.5" /> Cetak Soal
-      </Button>
-      <Button variant="ghost" size="sm" onClick={() => triggerPrint("lj")}>
-        <Printer className="h-3.5 w-3.5 mr-1.5" /> Cetak LJ
-      </Button>
-      <Button variant="ghost" size="sm" onClick={() => triggerPrint("kunci")}>
-        <Printer className="h-3.5 w-3.5 mr-1.5" /> Cetak Kunci
-      </Button>
-      {showPembahasan ?
-        (
-          <Button variant="ghost" size="sm" onClick={() => triggerPrint("pembahasan")}>
-            <Printer className="h-3.5 w-3.5 mr-1.5" /> Cetak Pembahasan
-          </Button>
-        ) :
-        null}
-    </>
   )
 }

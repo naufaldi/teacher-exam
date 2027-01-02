@@ -12,11 +12,12 @@ import {
 } from "@teacher-exam/shared"
 import type { Either } from "effect"
 import type { ApiClientFailure } from "../api-errors.js"
+import { cachedApiRequest } from "./cache.js"
 import { fetchDecoded } from "./core.js"
 
 export const curriculumApi = {
   catalog: (): Promise<Either.Either<CurriculumCatalogResponse, ApiClientFailure>> =>
-    fetchDecoded("/curriculum/catalog", CurriculumCatalogResponseSchema),
+    cachedApiRequest("/curriculum/catalog", () => fetchDecoded("/curriculum/catalog", CurriculumCatalogResponseSchema)),
   babTopics: (
     subject: ExamSubject,
     grade: Grade
@@ -32,6 +33,7 @@ export const curriculumApi = {
       subject: input.subject,
       grade: String(input.grade)
     })
-    return fetchDecoded(`/curriculum/tips?${params.toString()}`, CurriculumTipsResponseSchema)
+    const path = `/curriculum/tips?${params.toString()}`
+    return cachedApiRequest(path, () => fetchDecoded(path, CurriculumTipsResponseSchema))
   }
 }

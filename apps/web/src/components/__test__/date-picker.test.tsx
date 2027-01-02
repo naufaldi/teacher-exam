@@ -34,12 +34,17 @@ describe("DatePicker", () => {
   })
 
   it("shows the calendar month in Indonesian", async () => {
-    render(<DatePicker value="2026-12-14" onChange={vi.fn()} />)
-    await user.click(screen.getByRole("button"))
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 14) })
+    try {
+      render(<DatePicker value="2026-12-14" onChange={vi.fn()} />)
+      await user.click(screen.getByRole("button"))
 
-    expect(await screen.findByText("Desember 2026")).toBeInTheDocument()
-    expect(screen.getByRole("grid", { name: "Desember 2026" })).toBeInTheDocument()
-    expect(screen.queryByText("December 2026")).not.toBeInTheDocument()
+      expect(await screen.findByText("Desember 2026")).toBeInTheDocument()
+      expect(screen.getByRole("grid", { name: "Desember 2026" })).toBeInTheDocument()
+      expect(screen.queryByText("December 2026")).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("fires onChange with ISO date string when a day is selected", async () => {

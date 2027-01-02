@@ -82,7 +82,7 @@ export const Route = createFileRoute("/_auth/generate")({
   }
 })
 
-const PDF_POLL_DELAYS_MS = [2_000, 2_000, 2_000, 4_000, 6_000, 9_000, 10_000, 10_000, 15_000]
+const PDF_POLL_DELAYS_MS = [2_000, 2_000, 2_000, 2_000, 2_000, 12_000, 12_000, 13_000, 13_000]
 const PDF_READY_POLL_TIMEOUT_MS = 60_000
 const SERVER_CONNECTION_ERROR_MESSAGE = "Tidak dapat menghubungi server. Periksa koneksi Anda lalu coba lagi."
 const PDF_PROCESSING_TIMEOUT_MESSAGE = "PDF masih diproses setelah 60 detik. Coba lagi tanpa mengunggah ulang."
@@ -329,8 +329,7 @@ function GeneratePage() {
     mapel,
     topicsSatisfied ? "ok" : "",
     kesulitan,
-    examType,
-    ...(showPdfControls && pdfSatisfied ? ["pdf"] : [])
+    examType
   ].filter(Boolean).length
 
   const handleSourceModeChange = useCallback((next: SourceMode) => {

@@ -9,14 +9,15 @@ describe("gpt image request", () => {
     expect(resolveGptImageModelId({ OPENAI_IMAGE_MODEL: "gpt-image-2.5-flare" })).toBe("gpt-image-2.5-flare")
   })
 
-  test("asks the images API for one low-quality png", () => {
+  test("asks the images API for one compressed low-quality jpeg", () => {
     expect(gptImageGenerationBody("sebuah pohon", "gpt-image-2.5-sunburst")).toEqual({
       model: "gpt-image-2.5-sunburst",
       prompt: "sebuah pohon",
       n: 1,
       size: "1024x1024",
       quality: "low",
-      output_format: "png"
+      output_format: "jpeg",
+      output_compression: 80
     })
   })
 

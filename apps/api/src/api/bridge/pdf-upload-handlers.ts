@@ -150,10 +150,12 @@ function readUploadedFileWithinLimit(request: Request): Promise<UploadedFile> {
 /**
  * `pageCountSpeed` is `Fastest` on Workers, where an isolate has 128 MB and overlapping parses add up. The
  * Node server keeps the yielding default, so a PDF with many objects does not stall its other requests.
+ * `ingestNow` processes uploads inside the request on Workers, where the queue only runs once a minute.
  */
 export function makePdfUploadHandlers(
   run: PdfUploadRunner,
-  pageCountSpeed: ParseSpeeds = ParseSpeeds.Slow
+  pageCountSpeed: ParseSpeeds = ParseSpeeds.Slow,
+  ingestNow = false
 ): PdfUploadHandlers {
   async function getList(request: Request): Promise<Response> {
     const userId = await getUserIdFromRequest(run, request)
@@ -238,7 +240,7 @@ export function makePdfUploadHandlers(
     }
 
     const result = await run(
-      createPdfUpload(userId, uploaded.file, pageCountSpeed).pipe(Effect.either)
+      createPdfUpload(userId, uploaded.file, pageCountSpeed, ingestNow).pipe(Effect.either)
     )
 
     if (result._tag === "Left") {

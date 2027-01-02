@@ -341,7 +341,7 @@ describe("renderExamHtml", () => {
     expect(html.match(/\.options \{[^}]+\}/)?.[0]).toBe(".options { margin: 4px 0 0; }")
     expect(html).not.toContain("<ol class=\"options\"")
     expect(html).toContain(
-      "<table class=\"tf\"><thead><tr><th>Pernyataan</th><th>B</th><th>S</th></tr></thead><tbody><tr><td>1</td><td class=\"bs\">○</td><td class=\"bs\">○</td></tr><tr><td>2</td><td class=\"bs\">○</td><td class=\"bs\">○</td></tr><tr><td>3</td><td class=\"bs\">○</td><td class=\"bs\">○</td></tr></tbody></table>"
+      "<table class=\"tf\"><thead><tr><th>Pernyataan</th><th>B</th><th>S</th></tr></thead><tbody><tr><td>pohon tinggi</td><td class=\"bs\">○</td><td class=\"bs\">○</td></tr><tr><td>sungai mengalir</td><td class=\"bs\">○</td><td class=\"bs\">○</td></tr><tr><td>gunung tinggi</td><td class=\"bs\">○</td><td class=\"bs\">○</td></tr></tbody></table>"
     )
     expect(html).not.toContain("opt-letter\">1.")
     expect(html).not.toContain("<th>B</th><th>B</th>")

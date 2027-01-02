@@ -138,7 +138,7 @@ describe("Pembahasan tab", () => {
     expect(await screen.findByText(/Koneksi terputus/i)).toBeInTheDocument()
   })
 
-  it("Cetak Pembahasan button calls triggerPrint with pembahasan scope", () => {
+  it("Cetak Pembahasan action calls triggerPrint with pembahasan scope", () => {
     vi.useFakeTimers()
     const printSpy = vi.spyOn(window, "print").mockImplementation(() => {})
     previewTestCtx.mockLoaderData = {
@@ -147,6 +147,8 @@ describe("Pembahasan tab", () => {
     }
     renderPreviewPage()
 
+    fireEvent.click(screen.getByRole("button", { name: "Unduh / Cetak" }))
+    fireEvent.click(screen.getByRole("radio", { name: "Pembahasan" }))
     fireEvent.click(screen.getByRole("button", { name: /cetak pembahasan/i }))
 
     expect(document.body.dataset["printScope"]).toBe("pembahasan")

@@ -88,8 +88,11 @@ async function readPageTexts(pdf: PDFDocumentProxy): Promise<ReadonlyArray<strin
   return texts
 }
 
-export async function extractPdfText(bytes: Buffer): Promise<PdfExtractResult> {
-  const pageCount = await readPdfPageCount(bytes)
+export async function extractPdfText(
+  bytes: Buffer,
+  parseSpeed: ParseSpeeds = ParseSpeeds.Slow
+): Promise<PdfExtractResult> {
+  const pageCount = await readPdfPageCount(bytes, parseSpeed)
   if (pageCount > PDF_PAGE_CAP) {
     return { _tag: "too_many_pages", pageCount }
   }

@@ -1,8 +1,31 @@
-import { readdirSync, readFileSync, statSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
+import { gzipSync } from "node:zlib"
 import { describe, expect, it } from "vitest"
 
 const webRoot = process.cwd()
+const assetsDir = join(webRoot, "dist/assets")
+
+const jsChunks = () => readdirSync(assetsDir).filter((name) => name.endsWith(".js"))
+const readChunk = (name: string) => readFileSync(join(assetsDir, name), "utf8")
+
+function entryChunk(): string {
+  const indexHtml = readFileSync(join(webRoot, "dist/index.html"), "utf8")
+  return indexHtml.match(/src="\/assets\/([^"]+\.js)"/)?.[1] ?? ""
+}
+
+function staticClosure(roots: ReadonlyArray<string>): Set<string> {
+  const seen = new Set<string>()
+  const queue = [...roots]
+  for (let name = queue.pop(); name !== undefined; name = queue.pop()) {
+    if (seen.has(name)) continue
+    seen.add(name)
+    for (const match of readChunk(name).matchAll(/(?:from|import)\s*["']\.\/([^"']+\.js)["']/g)) {
+      queue.push(match[1] ?? "")
+    }
+  }
+  return seen
+}
 
 describe("phone landing bundle", () => {
   it("turns on route code splitting in the Vite config", () => {
@@ -17,17 +40,33 @@ describe("phone landing bundle", () => {
     expect(caddy).toMatch(/max-age=60/)
   })
 
-  it("builds more than one JS file and keeps the largest under the old single bundle", () => {
-    const assets = readdirSync(join(webRoot, "dist/assets")).filter((name) => name.endsWith(".js"))
+  it("builds more than one JS file and keeps the entry at or below 200 kB gzip", () => {
+    const assets = jsChunks()
     expect(assets.length).toBeGreaterThan(1)
-    const largest = Math.max(...assets.map((name) => statSync(join(webRoot, "dist/assets", name)).size))
-    expect(largest).toBeLessThan(1_372_642)
-    const indexHtml = readFileSync(join(webRoot, "dist/index.html"), "utf8")
-    const entry = indexHtml.match(/src="(\/assets\/[^"]+\.js)"/)?.[1]
+    const entry = entryChunk()
     expect(entry).toBeTruthy()
-    const entrySource = readFileSync(join(webRoot, "dist", entry ?? ""), "utf8")
+    const entryGzip = [...staticClosure([entry])].reduce((total, name) => total + gzipSync(readChunk(name)).length, 0)
+    expect(entryGzip).toBeLessThanOrEqual(200_000)
+    const entrySource = readChunk(entry)
     expect(entrySource.includes("import(") || assets.length > 2).toBe(true)
     expect(entrySource).not.toContain("Download the React DevTools")
+  })
+
+  it.each(["_auth.dashboard", "_auth.history"])("keeps KaTeX out of the initial %s chunks", (route) => {
+    const roots = jsChunks().filter((name) => name.startsWith(`${route}-`))
+    expect(roots.length).toBeGreaterThan(0)
+    const katex = jsChunks().filter((name) => readChunk(name).includes("KaTeX parse error"))
+    expect(katex.length).toBeGreaterThan(0)
+    expect([...staticClosure(roots)].filter((name) => katex.includes(name))).toEqual([])
+  })
+
+  it("ships Sentry without replay and feedback", () => {
+    const sentry = jsChunks().map((name) => readChunk(name)).filter((source) => source.includes("__SENTRY__"))
+    expect(sentry.length).toBeGreaterThan(0)
+    for (const source of sentry) {
+      expect(source.includes("sentryReplaySession")).toBe(false)
+      expect(source.includes("sentry-feedback")).toBe(false)
+    }
   })
 
   it("prerenders the landing sample into the HTML shell", () => {

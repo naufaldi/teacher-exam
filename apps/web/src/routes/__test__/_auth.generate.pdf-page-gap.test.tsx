@@ -129,6 +129,12 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+it("caps the configuration progress at 5/5 once a PDF is chosen", async () => {
+  mockApiResolvedValue(mockApi.pdfUploads.get, detail("baru", 2))
+  await uploadAndGenerate("ready")
+  expect(screen.getByTestId("generate-sidebar-summary")).toHaveTextContent("5/5")
+})
+
 describe("pending PDFs sharing the upload quota", () => {
   it.each([5, 25, 55])("generates once when ready after %i seconds within nine reads", async (seconds) => {
     const start = Date.now()
@@ -143,6 +149,18 @@ describe("pending PDFs sharing the upload quota", () => {
     expect(mockApi.pdfUploads.create).toHaveBeenCalledOnce()
     expect(mockApi.ai.generate).toHaveBeenCalledOnce()
     expect(mockApi.ai.generate).toHaveBeenCalledWith(expect.objectContaining({ pdfUploadId: "baru" }))
+  })
+
+  it("notices a PDF ready after 6.5 seconds within two seconds", async () => {
+    const start = Date.now()
+    mockApi.pdfUploads.get.mockImplementation(async () =>
+      Either.right(
+        Date.now() - start >= 6_500 ? detail("baru", 2) : { status: "processing" }
+      )
+    )
+    await uploadAndGenerate()
+    await flush(6_500)
+    expect(mockApi.ai.generate).toHaveBeenCalledOnce()
   })
 
   it("ignores an in-flight ready response after leaving the form", async () => {
