@@ -24,7 +24,7 @@
 
 ### Library polling note
 
-With `DEV_INGEST_SYNC=1`, uploads transition to `ready` synchronously (no long-lived `processing` state in this run). The 2s library poll interval is implemented in `_auth.generate.tsx` and activates when any item has `processing` or `uploaded` status. This pass verified library list fetch and ready-state display after upload.
+With `DEV_INGEST_SYNC=1`, uploads transition to `ready` synchronously (no long-lived `processing` state in this run). The 2s library poll interval is implemented in `hooks/use-pdf-library.ts` and activates when any item has `processing` or `uploaded` status. This pass verified library list fetch and ready-state display after upload.
 
 ## Screenshots
 

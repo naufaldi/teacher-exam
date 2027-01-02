@@ -58,10 +58,12 @@ describe("Bank Soal", () => {
 
   it("reports failed actions and loads and recovers on retry", async () => {
     await openBank({
-      [MINE]: sequence(apiError(500, "Server sibuk"), bankPage()),
+      [MINE]: sequence(() => new Response("<html>"), apiError(500, "Server sibuk"), bankPage()),
       [UPDATE]: apiError(500, "Gagal ubah"),
       [USE]: apiError(500, "Gagal pakai")
     })
+    await screen.findByText("Gagal memuat bank soal")
+    await click("Coba lagi")
     await screen.findByText("Server sibuk")
     expect(screen.getByText("Gagal memuat bank soal")).toBeInTheDocument()
     await click("Coba lagi")

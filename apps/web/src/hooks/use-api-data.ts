@@ -38,13 +38,16 @@ export function useApiData<A>(
     const id = generation.current
     const isCurrent = () => generation.current === id
     if (reset) setState({ ...PENDING, key: started })
-    const result = await fetchData(isCurrent)
+    const result: Either.Either<A, string> = await fetchData(isCurrent).then(
+      (reply) => Either.mapLeft(reply, (err) => clientErrorMessage(err)),
+      (err: unknown) => Either.left(err instanceof Error ? err.message : "Gagal memuat data")
+    )
     if (!isCurrent()) return
     if (Either.isRight(result)) {
       setState({ key: started, data: result.right, error: null })
       latest.current.onLoad?.(result.right)
     } else {
-      const error = clientErrorMessage(result.left)
+      const error = result.left
       setState((prev) => ({ key: started, data: prev.key === started ? prev.data : null, error }))
       latest.current.onError?.(error)
     }
