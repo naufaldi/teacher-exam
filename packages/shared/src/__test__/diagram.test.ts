@@ -47,16 +47,25 @@ const labelAt = (svg: string, x: number | string) => labelsOf(svg).find((label) 
 const count = (svg: string, pattern: RegExp) => svg.match(pattern)?.length ?? 0
 
 describe("FigureSpecSchema diagrams", () => {
-  test("decodes a stored circle that has no measure", () => {
-    expect(Schema.decodeUnknownSync(FigureSpecSchema)(legacyCircle)).toEqual(legacyCircle)
+  test.each([
+    legacyCircle,
+    { type: "square", side: 8, label: "s = 8 cm" },
+    { type: "rectangle", width: 12, height: 5, label: "12 cm x 5 cm" },
+    { type: "triangle", base: 10, height: 6, label: "a = 10 cm, t = 6 cm" },
+    { type: "trapezoid", topBase: 6, bottomBase: 12, height: 4, label: "t = 4 cm" },
+    { type: "coordinate_plane", xMin: -2, xMax: 4, yMin: -1, yMax: 5, points: [{ x: 1, y: 2, label: "A" }] }
+  ])("decodes a stored $type", (figure) => {
+    expect(Schema.decodeUnknownSync(FigureSpecSchema)(figure)).toEqual(figure)
   })
 
-  test.each([["overshaded fraction", fraction(5)], ["reversed number line", numberLine(4, { min: 10, max: 0 })]])(
-    "rejects a %s",
-    (_label, figure) => {
-      expect(Either.isLeft(Schema.decodeUnknownEither(FigureSpecSchema)(figure))).toBe(true)
-    }
-  )
+  test.each([
+    ["overshaded fraction", fraction(5)],
+    ["reversed number line", numberLine(4, { min: 10, max: 0 })],
+    ["unsupported shape", { type: "pentagon", side: 5 }],
+    ["rectangle without height", { type: "rectangle", width: 12 }]
+  ])("rejects a %s", (_label, figure) => {
+    expect(Either.isLeft(Schema.decodeUnknownEither(FigureSpecSchema)(figure))).toBe(true)
+  })
 })
 
 describe("renderFigureSvg", () => {
@@ -195,26 +204,13 @@ function mulberry32(seed: number): () => number {
   }
 }
 
-function int(next: () => number, min: number, max: number): number {
-  return min + Math.floor(next() * (max - min + 1))
-}
-
-function gcd(left: number, right: number): number {
-  let a = Math.abs(left)
-  let b = Math.abs(right)
-  while (b !== 0) {
-    const rest = a % b
-    a = b
-    b = rest
-  }
-  return a
-}
+const int = (next: () => number, min: number, max: number) => min + Math.floor(next() * (max - min + 1))
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b))
 
 function fractionText(numerator: number, denominator: number): string {
   const divisor = gcd(numerator, denominator)
-  const num = numerator / divisor
   const den = denominator / divisor
-  return den === 1 ? String(num) : `${num}/${den}`
+  return den === 1 ? String(numerator / divisor) : `${numerator / divisor}/${den}`
 }
 
 function otherAnswer(answer: string): string {
@@ -231,9 +227,7 @@ function expectAnswerAgrees(figure: FigureSpec, answer: string): void {
   expect(checkFigureAnswer(mcq(figure, "b", choices))._tag).toBe("Mismatch")
 }
 
-function scaleX(value: number, min: number, max: number): number {
-  return Math.round(36 + ((value - min) / (max - min)) * 180)
-}
+const scaleX = (value: number, min: number, max: number) => Math.round(36 + ((value - min) / (max - min)) * 180)
 
 describe("diagram property checks", () => {
   test("random number lines label the marked value under the dot", () => {
