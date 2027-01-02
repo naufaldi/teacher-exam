@@ -87,7 +87,7 @@ export const ExportsLive = HttpApiBuilder.group(
         if (exam.status !== "final") return yield* badRequest("Exam must be finalized before exporting")
         const [owner] = yield* runDb(db.select().from(user).where(eq(user.id, userId)).limit(1))
         const examWithKop = { ...exam, kop: kopFromUserRow(owner, exam) }
-      return yield* download(examWithKop, displayExamTitle(exam.title), urlParams)
+        return yield* download(examWithKop, displayExamTitle(exam.title), urlParams)
       }))
 )
 

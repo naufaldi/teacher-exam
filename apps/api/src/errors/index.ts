@@ -1,1 +1,1 @@
-export { AiGenerationError, type AiFailureKind } from "./AiGenerationError.js"
+export { type AiFailureKind, AiGenerationError } from "./AiGenerationError.js"
