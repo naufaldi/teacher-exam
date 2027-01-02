@@ -93,7 +93,8 @@ function matchTopic(topic: string | null, topics: ReadonlyArray<string>): string
     })
 }
 
-const TYPE_LABELS: Record<string, string> = {
+/** Lowercase question-type names used in prompts and findings. */
+export const TYPE_LABELS: Record<string, string> = {
   mcq_single: "pilihan ganda",
   mcq_multi: "pilihan ganda kompleks",
   true_false: "benar/salah"

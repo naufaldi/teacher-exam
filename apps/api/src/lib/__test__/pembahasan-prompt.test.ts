@@ -1,21 +1,10 @@
 import { expect, it } from "vitest"
 import { buildPembahasanPrompt, type PembahasanQuestion } from "../pembahasan-prompt"
 
-const legacy = {
-  number: 1,
-  text: "Bacalah teks berikut!",
-  optionA: "A",
-  optionB: "B",
-  optionC: "C",
-  optionD: "D",
-  correctAnswer: "b",
-  topic: "Bacaan",
-  difficulty: "sedang"
-}
 const typed = { number: 2, text: "Apa ide pokok?", topic: null, difficulty: "sedang" }
 const options = { a: "Data", b: "Cerita", c: "Contoh", d: "Judul" }
 const mixed: Array<PembahasanQuestion> = [
-  legacy,
+  { ...typed, _tag: "mcq_single", number: 1, text: "Bacalah teks berikut!", options, correct: "b" },
   { ...typed, _tag: "mcq_single", options, correct: "b", figure: { type: "circle", radius: 7 } },
   { ...typed, _tag: "mcq_multi", number: 3, options, correct: ["a", "c"] },
   {
@@ -25,7 +14,7 @@ const mixed: Array<PembahasanQuestion> = [
     statements: [{ text: "satu", answer: true }, { text: "dua", answer: false }, { text: "tiga", answer: true }]
   }
 ]
-const build = (subject = "Bahasa Indonesia", grade = 6, questions: Array<PembahasanQuestion> = [legacy]) =>
+const build = (subject = "Bahasa Indonesia", grade = 6, questions: Array<PembahasanQuestion> = mixed.slice(0, 1)) =>
   buildPembahasanPrompt({ exam: { subject, grade, examType: "tka" }, questions })
 
 it("asks for a printable student sheet and keeps question data out of the system message", () => {
@@ -57,7 +46,7 @@ it("asks for a printable student sheet and keeps question data out of the system
 it("serializes every question shape", () => {
   const sent = JSON.parse(build("Bahasa Indonesia", 6, mixed).user)
   expect(sent).toEqual([
-    legacy,
+    { ...typed, number: 1, type: "mcq_single", text: "Bacalah teks berikut!", topic: "", options, correct: "b" },
     { ...typed, type: "mcq_single", topic: "", figure: { type: "circle", radius: 7 }, options, correct: "b" },
     { ...typed, type: "mcq_multi", number: 3, topic: "", options, correct: ["a", "c"] },
     {

@@ -16,12 +16,6 @@ export type ParseGeneratedQuestionsResult = {
   missingNumbers: ReadonlyArray<number>
 }
 
-function formatDecodeError(error: unknown): string {
-  return typeof error === "object" && error !== null && "message" in error
-    ? String((error as { message: unknown }).message)
-    : String(error)
-}
-
 /**
  * Decode each array element independently so one bad soal does not reject the batch.
  */
@@ -64,7 +58,7 @@ function parseQuestions(
     const normalized = normalizeGeneratedQuestionItem(item)
     const decoded = Schema.decodeUnknownEither(GeneratedQuestionSchema)(normalized)
     if (Either.isLeft(decoded)) {
-      failed.push({ index, error: formatDecodeError(decoded.left) })
+      failed.push({ index, error: String(decoded.left.message) })
       return
     }
     const question = decoded.right

@@ -228,10 +228,17 @@ it("repairs only the missing question and keeps the valid ones", async () => {
 })
 
 it.each([
-  ["unreadable replies", 3, () => Effect.succeed("not json")],
-  ["a failed call", 2, () => fail()]
-])("leaves a placeholder of the intended type after %s", async (_, calls, later) => {
-  const app = generationApp(then(without(10), later))
+  ["unreadable replies", 3, without(10), () => Effect.succeed("not json"), "Soal tidak ada dalam output AI."],
+  ["a failed call", 2, without(10), () => fail(), "Soal tidak ada dalam output AI."],
+  [
+    "an invalid item",
+    2,
+    edited((list) => [...list.slice(0, 9), { ...list[9], number: 99 }]),
+    () => fail(),
+    "number 99 out of range 1..10"
+  ]
+])("leaves a placeholder of the intended type after %s", async (_, calls, first, later, reason) => {
+  const app = generationApp(then(first, later))
   const { body } = await app.generate({ composition: { mcqSingle: 8, mcqMulti: 0, trueFalse: 2 } })
   expect(app.calls).toHaveLength(calls)
   expect(body).toMatchObject({ generationIncomplete: true, failedQuestionNumbers: [10] })
@@ -241,7 +248,7 @@ it.each([
     status: "pending",
     topic: "Energi",
     validationStatus: "needs_review",
-    validationReason: "Soal tidak ada dalam output AI."
+    validationReason: reason
   })
 })
 

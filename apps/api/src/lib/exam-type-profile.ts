@@ -6,10 +6,13 @@ import {
   EXAM_TYPE_KOP_LABELS,
   type ExamDifficulty,
   type ExamType,
+  type QuestionDifficulty,
   rescaleComposition
 } from "@teacher-exam/shared"
 
 export type { Composition }
+
+type DifficultyDist = Record<QuestionDifficulty, number>
 
 /**
  * Per-exam-type steering profile injected into the AI prompt so generated
@@ -17,7 +20,7 @@ export type { Composition }
  *
  * Tuning: changes here affect every generation. The `difficultyDist` values
  * are a baseline distribution that sums to each type's `defaultTotalSoal`.
- * Use `rescaleDifficultyDist()` to scale to any other total.
+ * Use `resolveDifficultyDist()` to scale to any other total.
  */
 
 /** Sheet defaults shared with the Generate page. */
@@ -28,8 +31,8 @@ const sheetDefaults = (type: ExamType) => ({
 })
 
 export interface ExamTypeProfile {
-  /** Baseline distribution across difficulty buckets; sums to defaultTotalSoal. Use rescaleDifficultyDist() to scale to other totals. */
-  difficultyDist: { mudah: number; sedang: number; sulit: number }
+  /** Baseline distribution across difficulty buckets; sums to defaultTotalSoal. Use resolveDifficultyDist() to scale to other totals. */
+  difficultyDist: DifficultyDist
   /** Default total number of questions for this exam type. */
   defaultTotalSoal: number
   /** Bloom levels the model is allowed to emit for this jenis. */
@@ -116,9 +119,9 @@ export function resolveExamGuidance(
 }
 
 function scaleDifficultyDist(
-  base: { mudah: number; sedang: number; sulit: number },
+  base: DifficultyDist,
   totalSoal: number
-): { mudah: number; sedang: number; sulit: number } {
+): DifficultyDist {
   const baseTotal = base.mudah + base.sedang + base.sulit
   const mudah = Math.round((base.mudah / baseTotal) * totalSoal)
   const sedang = Math.round((base.sedang / baseTotal) * totalSoal)
@@ -126,40 +129,26 @@ function scaleDifficultyDist(
   return { mudah, sedang, sulit }
 }
 
+const BIASED_DIST: Record<QuestionDifficulty, DifficultyDist> = {
+  mudah: { mudah: 16, sedang: 3, sulit: 1 },
+  sedang: { mudah: 3, sedang: 14, sulit: 3 },
+  sulit: { mudah: 1, sedang: 3, sulit: 16 }
+}
+
 /**
- * Resolve the effective difficulty distribution. If the teacher explicitly
- * picks a single bucket (mudah/sedang/sulit), bias the full sheet to that
- * bucket — overriding the profile default. `'campuran'` (default) yields the
- * profile's natural distribution, scaled to the requested total.
+ * Resolve the effective difficulty distribution, scaled to `totalSoal` with `sulit` absorbing the rounding
+ * remainder. A single chosen bucket biases the sheet toward it but keeps small variation (16/3/1 instead
+ * of 20/0/0); `'campuran'` (default) yields the profile's natural distribution.
  */
 export function resolveDifficultyDist(
   examType: ExamType,
   difficulty: ExamDifficulty,
   totalSoal: number
-): { mudah: number; sedang: number; sulit: number } {
-  if (difficulty === "campuran") return rescaleDifficultyDist(examType, totalSoal)
-  // Heavy bias to the chosen bucket but keep small variation so the sheet
-  // doesn't feel monotone (16/3/1 instead of 20/0/0).
-  switch (difficulty) {
-    case "mudah":
-      return scaleDifficultyDist({ mudah: 16, sedang: 3, sulit: 1 }, totalSoal)
-    case "sedang":
-      return scaleDifficultyDist({ mudah: 3, sedang: 14, sulit: 3 }, totalSoal)
-    case "sulit":
-      return scaleDifficultyDist({ mudah: 1, sedang: 3, sulit: 16 }, totalSoal)
-  }
-}
-
-/**
- * Proportionally scale the baseline difficulty distribution of an exam type
- * to any total number of questions. The last bucket (sulit) absorbs rounding
- * remainder so the sum is always exactly `totalSoal`.
- */
-export function rescaleDifficultyDist(
-  examType: ExamType,
-  totalSoal: number
-): { mudah: number; sedang: number; sulit: number } {
-  return scaleDifficultyDist(EXAM_TYPE_PROFILE[examType].difficultyDist, totalSoal)
+): DifficultyDist {
+  return scaleDifficultyDist(
+    difficulty === "campuran" ? EXAM_TYPE_PROFILE[examType].difficultyDist : BIASED_DIST[difficulty],
+    totalSoal
+  )
 }
 
 /**
@@ -170,7 +159,7 @@ export function rescaleDifficultyDist(
  * returned as-is, giving callers full control over the split.
  *
  * Without an override the profile's default composition is scaled
- * proportionally using the same rounding strategy as `rescaleDifficultyDist`:
+ * proportionally using the same rounding strategy as `resolveDifficultyDist`:
  * `mcqSingle` and `mcqMulti` are rounded independently; `trueFalse` absorbs
  * the remainder so the sum is always exactly `totalSoal`.
  */
