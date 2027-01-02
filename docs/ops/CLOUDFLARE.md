@@ -2,7 +2,9 @@
 
 Teacher Exam can run as one Cloudflare Worker: it serves the web build as static assets and the API under `/api/*`, stores data in D1, uploaded PDFs in R2, renders PDF exports with Browser Run, ingests uploaded PDFs during the upload request, and runs queued jobs from a one-minute cron.
 
-Nothing in this repository provisions Cloudflare resources, deploys, changes DNS, or moves live data. Production still runs the VPS build (Postgres, commit `ed5bf63`). Every step under **Live actions** needs Naufaldi's explicit go-ahead and runs by hand.
+Nothing in this repository provisions Cloudflare resources, deploys, changes DNS, or moves live data on its own. Every step under **Production release** and **Live actions** needs Naufaldi's explicit go-ahead and runs by hand.
+
+**Production** runs on the Worker `teacher-exam-production` at `https://ujian-sekolah.naufaldi.com`, first deployed on 29 Dec 2026 with a fresh D1 database. The old VPS data was not imported. Follow [Production release](#production-release). The steps under **Live actions** describe the legacy cutover from the VPS.
 
 ## What is verified, and how
 
@@ -53,18 +55,20 @@ Each env has its own resources. Bindings are not inherited between Wrangler envs
 | `DB` (D1) | `teacher-exam` | `teacher-exam-staging` | `teacher-exam-production` |
 | `FILES` (R2) | `teacher-exam-files` | `teacher-exam-staging-files` | `teacher-exam-production-files` |
 | `BROWSER` (Browser Run) | yes | yes | yes |
-| vars | — | `NODE_ENV=production`, `AI_PROVIDER=openai` | same |
+| vars | — | `NODE_ENV=production`, `AI_PROVIDER=openai` | same, plus `APP_URL=https://ujian-sekolah.naufaldi.com` |
+| Route | — | — | `ujian-sekolah.naufaldi.com/*` |
+| `workers.dev` | default | default | on, preview URLs off |
 
-`database_id` is all zeros in every env until the databases exist. A deploy with that placeholder fails, which is intended. The real IDs are not secrets and go into `wrangler.jsonc` in the change that prepares the deploy.
+`database_id` is all zeros in the default and `staging` envs until those databases exist. A deploy with that placeholder fails, which is intended. The real IDs are not secrets and go into `wrangler.jsonc` in the change that prepares the deploy.
 
 Secrets, set per env with `pnpm exec wrangler secret put <NAME> --env <env>` (never in `wrangler.jsonc` or git):
 
 | Name | Required | Notes |
 |---|---|---|
-| `SESSION_SECRET` | yes | ≥ 32 characters; reuse the VPS value so existing sessions stay valid |
+| `SESSION_SECRET` | yes | ≥ 32 characters. Legacy cutover only: reuse the VPS value so existing sessions stay valid |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | yes | add `https://<host>/api/auth/callback/google` to the OAuth client |
 | `OPENAI_API_KEY` | yes with `AI_PROVIDER=openai` | `ANTHROPIC_API_KEY` / `MINIMAX_*` for the other providers |
-| `APP_URL` | yes | public origin, for example `https://ujian-sekolah.naufaldi.com`; a plain var is fine |
+| `APP_URL` | yes | public origin; production sets it as a plain var in `wrangler.jsonc`, staging still needs one |
 | `OPENAI_BASE_URL`, `AI_MODEL`, `AI_DISCUSSION_MODEL`, `BETTER_AUTH_URL`, `AUTH_TRUSTED_ORIGINS` | optional | same meaning as on the VPS |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | optional | metadata-only AI traces; see [AI-TRACING.md](AI-TRACING.md) |
 
@@ -72,9 +76,21 @@ Never set on the Worker: `DEV_AUTH_*` (fails closed), `SENTRY_DSN` (Node SDK onl
 
 ### Plan and limits (live prerequisites)
 
-- **Workers Paid is required.** The production bundle is about 2,999 KiB gzipped, at the Free plan's 3 MB limit, and PDF rendering, AI parsing and grading need more CPU time than the Free plan's per-request budget. Not measured on a real account.
+- **Workers Paid is required.** Workers Free allows 10 ms of CPU per request and five cron triggers per account. PDF rendering, AI parsing and grading are expected to need more CPU, and without its one-minute cron the app never runs queued jobs or removes deleted files.
 - Browser Run must be enabled for the account. Locally Wrangler simulates it.
 - D1: one statement is capped at 100,000 bytes (the loader checks every row before writing), and the database size limit depends on the plan. Check the production export size first.
+
+## Production release
+
+Run from an up-to-date `main`. Production calls `api.openai.com` directly; `OPENAI_BASE_URL` is unset.
+
+1. **Record the rollback target:** `pnpm exec wrangler deployments status --env production`.
+2. **Schema:** `pnpm exec wrangler d1 migrations apply teacher-exam-production --env production --remote`.
+3. **Build:** `VITE_API_URL=/api pnpm --filter @teacher-exam/web build`.
+4. **Deploy:** `pnpm exec wrangler deploy --env production`. Stored secrets are kept.
+5. **Check:** `/api/health`, the landing page, the Google sign-in redirect and `pnpm exec wrangler tail --env production`.
+
+**Rollback:** `pnpm exec wrangler rollback <version-id> --env production`. D1 data and applied migrations stay as they are.
 
 ## Live actions (operator, in order, each after approval)
 
@@ -93,7 +109,7 @@ Never set on the Worker: `DEV_AUTH_*` (fails closed), `SENTRY_DSN` (Node SDK onl
    Then bind the super admin: the bootstrap SQL from `docs/ops/SUPER-ADMIN.md` runs after this load with `wrangler d1 execute teacher-exam-<env> --env <env> --remote --file …`.
 9. **Files:** copy every `documents/<user>/<doc>/original.pdf` object the VPS holds into `teacher-exam-production-files` (or bind `FILES` to the bucket the VPS already uses when `OBJECT_STORAGE_BACKEND=r2`). Not rehearsed with real objects.
 10. **Deploy:** `pnpm exec wrangler deploy --env production` after `VITE_API_URL=/api pnpm --filter @teacher-exam/web build`.
-11. **Domain:** attach `ujian-sekolah.naufaldi.com` to the Worker (custom domain). The separate `api-ujian-sekolah` host is not needed, because the API is same-origin under `/api`.
+11. **Domain:** attach `ujian-sekolah.naufaldi.com` to the Worker and update `APP_URL`. The separate `api-ujian-sekolah` host is not needed, because the API is same-origin under `/api`.
 12. **Check:** `/api/health`, Google sign-in, an existing exam, a share link, a PDF export, a student session.
 
 ## Data checks

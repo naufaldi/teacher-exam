@@ -66,15 +66,24 @@
     },
     "production": {
       "name": "teacher-exam-production",
+      "routes": [
+        {
+          "pattern": "ujian-sekolah.naufaldi.com/*",
+          "zone_name": "naufaldi.com"
+        }
+      ],
+      "workers_dev": true,
+      "preview_urls": false,
       "vars": {
         "NODE_ENV": "production",
-        "AI_PROVIDER": "openai"
+        "AI_PROVIDER": "openai",
+        "APP_URL": "https://ujian-sekolah.naufaldi.com"
       },
       "d1_databases": [
         {
           "binding": "DB",
           "database_name": "teacher-exam-production",
-          "database_id": "00000000-0000-0000-0000-000000000000",
+          "database_id": "e965d83b-d0d8-46af-9ead-cc8978893b46",
           "migrations_dir": "packages/db/src/migrations"
         }
       ],
