@@ -167,13 +167,10 @@ function AcceptQuestionButton({ onClick }: { onClick: () => void }) {
   )
 }
 
-async function reviewSchoolName(
-  exam: { status: string; schoolName: string | null },
-  profileRequest: ReturnType<typeof api.me.get>
-): Promise<string> {
+async function reviewSchoolName(exam: { status: string; schoolName: string | null }): Promise<string> {
   const saved = resolveExamSchoolName(exam, null)
   if (saved !== "" || exam.status === "final") return saved
-  const profile = await profileRequest
+  const profile = await api.me.get()
   return Either.isRight(profile) ? resolveExamSchoolName(exam, profile.right.school) : ""
 }
 
@@ -192,8 +189,6 @@ export const Route = createFileRoute("/_auth/review")({
   loader: async ({ deps }) => {
     const { examId } = deps
     if (!examId) throw redirect({ to: "/dashboard" })
-    const profileRequest = api.me.get()
-    profileRequest.catch(() => undefined)
     const exam = unwrapApiEither(await api.exams.get(examId))
     examDraftStore.setQuestions([...exam.questions])
     examDraftStore.setReviewMode(exam.reviewMode as "fast" | "slow")
@@ -209,7 +204,7 @@ export const Route = createFileRoute("/_auth/review")({
       classContext: exam.classContext ?? ""
     })
     examDraftStore.setMetadata({
-      schoolName: await reviewSchoolName(exam, profileRequest),
+      schoolName: await reviewSchoolName(exam),
       academicYear: exam.academicYear?.trim() || academicYearFor(new Date()),
       semester: exam.semester ?? "",
       examDate: exam.examDate ?? "",
