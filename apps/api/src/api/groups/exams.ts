@@ -2,6 +2,7 @@ import * as HttpApiEndpoint from "@effect/platform/HttpApiEndpoint"
 import * as HttpApiGroup from "@effect/platform/HttpApiGroup"
 import * as HttpApiSchema from "@effect/platform/HttpApiSchema"
 import {
+  DiscussionUrlParamsSchema,
   ExamDetailUrlParamsSchema,
   ExamListItemSchema,
   ExamPatchUrlParamsSchema,
@@ -81,11 +82,20 @@ export const ExamsGroup = HttpApiGroup.make("exams")
   )
   .add(
     HttpApiEndpoint.post("discussionExam")`/exams/${idParam}/discussion`
+      .setUrlParams(DiscussionUrlParamsSchema)
       .addSuccess(Schema.Unknown)
       .addError(ApiNotFound, { status: 404 })
       .addError(ApiExamNotFinal, { status: 400 })
       .addError(ApiDiscussionExists, { status: 409 })
       .middleware(AiGenerateRateLimit)
+  )
+  .add(
+    HttpApiEndpoint.put("saveDiscussion")`/exams/${idParam}/discussion`
+      .setPayload(Schema.Unknown)
+      .addSuccess(ExamWithQuestionsSchema)
+      .addError(ApiValidationError422, { status: 422 })
+      .addError(ApiNotFound, { status: 404 })
+      .addError(ApiDatabaseError, { status: 500 })
   )
   .add(
     HttpApiEndpoint.get("generateStream")`/exams/${idParam}/generate-stream`

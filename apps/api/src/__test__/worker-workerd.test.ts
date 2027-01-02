@@ -124,6 +124,35 @@ describe("Worker bundle in workerd", () => {
     expect(await me.json()).toMatchObject({ email: workerVars["DEV_AUTH_EMAIL"] })
   })
 
+  test("duplicates and reuses a 50-question sheet on D1", async () => {
+    const cookie = await devLoginCookie(mf)
+    const db = await mf.getD1Database("DB")
+    await db.batch([
+      db.prepare(
+        "INSERT INTO exams (id, user_id, title, grade, difficulty, status, banked_at) VALUES ('big', 'user-workerd', 'Big', 5, 'sedang', 'final', 1000)"
+      ),
+      db.prepare(
+        `WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i + 1 FROM n WHERE i < 50)
+         INSERT INTO questions (id, exam_id, number, text, option_a, option_b, option_c, option_d, correct_answer, status)
+         SELECT 'big-' || i, 'big', i, 'Soal ' || i, '1', '2', '3', '4', 'a', 'accepted' FROM n`
+      )
+    ])
+    const headers = { cookie, origin, "content-type": "application/json" }
+    const duplicated = await mf.dispatchFetch(`${origin}/api/exams/big/duplicate`, { method: "POST", headers })
+    expect(duplicated.status).toBe(201)
+    expect((await duplicated.json() as { questions: Array<unknown> }).questions).toHaveLength(50)
+
+    const reused = await mf.dispatchFetch(`${origin}/api/bank/use-sheet`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ sourceExamId: "big" })
+    })
+    expect(reused.status).toBe(201)
+    const { examId } = await reused.json() as { examId: string }
+    expect(await db.prepare("SELECT count(*) FROM questions WHERE exam_id = ?").bind(examId).first("count(*)"))
+      .toBe(50)
+  })
+
   test("offers curriculum-backed generation for subjects whose Buku Siswa corpus ships with the app", async () => {
     const cookie = await devLoginCookie(mf)
     const response = await mf.dispatchFetch(`${origin}/api/curriculum/catalog`, { headers: { cookie, origin } })

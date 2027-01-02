@@ -15,7 +15,7 @@ import {
   RadioGroupItem,
   Textarea
 } from "@teacher-exam/ui"
-import { useRef, useState } from "react"
+import { type ReactNode, useRef, useState } from "react"
 import { SoalImageControls } from "../soal-image-controls.js"
 import { SoalImageView } from "../soal-image-view.js"
 import {
@@ -45,6 +45,11 @@ export interface QuestionEditDialogProps {
   onDrawModel?: () => void
   onUploadImage?: (file: File) => void
   onRemoveImage?: () => void
+  compose?: {
+    title: string
+    saving: boolean
+    typePicker: (state: EditState, onChange: (state: EditState) => void) => ReactNode
+  }
 }
 
 interface QuestionOptionEditorProps {
@@ -262,6 +267,7 @@ function TrueFalseForm({ onChange, state }: TrueFalseFormProps) {
  * Used by both Fast Track ("Edit cepat") and Slow Track ("Edit") flows.
  */
 export function QuestionEditDialog({
+  compose,
   imageBusy = false,
   onClose,
   onDrawModel,
@@ -312,13 +318,14 @@ export function QuestionEditDialog({
             <Badge variant="secondary">Soal #{question.number}</Badge>
             {question.topic !== null ? <span className="text-caption text-text-tertiary">{question.topic}</span> : null}
           </div>
-          <DialogTitle className="text-h3">Edit soal</DialogTitle>
+          <DialogTitle className="text-h3">{compose?.title ?? "Edit soal"}</DialogTitle>
           <DialogDescription>
             Perubahan akan langsung tersimpan ke draft lembar saat Anda klik Simpan.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-5">
+          {compose?.typePicker(editState, setEditState)}
           <div className="space-y-1.5">
             <Label htmlFor="q-text">Teks soal</Label>
             {isMatematika ?
@@ -418,8 +425,8 @@ export function QuestionEditDialog({
           <Button variant="ghost" onClick={onClose}>
             Batal
           </Button>
-          <Button onClick={handleSave} disabled={!isValid}>
-            Simpan perubahan
+          <Button onClick={handleSave} disabled={!isValid || compose?.saving === true}>
+            {compose ? (compose.saving ? "Menyimpan..." : "Simpan soal") : "Simpan perubahan"}
           </Button>
         </DialogFooter>
       </DialogContent>

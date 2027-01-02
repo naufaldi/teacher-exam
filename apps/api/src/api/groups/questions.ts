@@ -2,6 +2,7 @@ import * as HttpApiEndpoint from "@effect/platform/HttpApiEndpoint"
 import * as HttpApiGroup from "@effect/platform/HttpApiGroup"
 import * as HttpApiSchema from "@effect/platform/HttpApiSchema"
 import {
+  ExamWithQuestionsSchema,
   QuestionSchema,
   RegenerateQuestionInputSchema,
   SetSoalImageInputSchema,
@@ -10,6 +11,7 @@ import {
 import { Schema } from "effect"
 import {
   ApiAiError,
+  ApiConflict,
   ApiDatabaseError,
   ApiInvalidJsonBodyWithCode,
   ApiNotFound,
@@ -66,6 +68,35 @@ export const QuestionsGroup = HttpApiGroup.make("questions")
   .add(
     HttpApiEndpoint.del("removeQuestionImage")`/questions/${idParam}/image`
       .addSuccess(QuestionSchema)
+      .addError(ApiNotFound, { status: 404 })
+      .addError(ApiDatabaseError, { status: 500 })
+  )
+  .add(
+    HttpApiEndpoint.post("addQuestion")`/exams/${idParam}/questions`
+      .setPayload(Schema.Unknown)
+      .addSuccess(ExamWithQuestionsSchema, { status: 201 })
+      .addError(ApiInvalidJsonBodyWithCode, { status: 400 })
+      .addError(ApiValidationError422, { status: 422 })
+      .addError(ApiValidationError422NoDetails, { status: 422 })
+      .addError(ApiConflict, { status: 409 })
+      .addError(ApiNotFound, { status: 404 })
+      .addError(ApiDatabaseError, { status: 500 })
+  )
+  .add(
+    HttpApiEndpoint.put("reorderQuestions")`/exams/${idParam}/questions/order`
+      .setPayload(Schema.Unknown)
+      .addSuccess(ExamWithQuestionsSchema)
+      .addError(ApiInvalidJsonBodyWithCode, { status: 400 })
+      .addError(ApiValidationError422, { status: 422 })
+      .addError(ApiConflict, { status: 409 })
+      .addError(ApiNotFound, { status: 404 })
+      .addError(ApiDatabaseError, { status: 500 })
+  )
+  .add(
+    HttpApiEndpoint.del("deleteQuestion")`/questions/${idParam}`
+      .addSuccess(ExamWithQuestionsSchema)
+      .addError(ApiValidationError422NoDetails, { status: 422 })
+      .addError(ApiConflict, { status: 409 })
       .addError(ApiNotFound, { status: 404 })
       .addError(ApiDatabaseError, { status: 500 })
   )

@@ -5,6 +5,7 @@ import { type Mock } from "vitest"
 import { makeChain } from "../../../routes/__test__/helpers"
 import { BankService, BankServiceLive } from "../bank-service"
 import { DbClient } from "../db"
+import { TestSqlLayer } from "../test-db"
 
 const NOW = new Date("2024-01-01T00:00:00.000Z")
 
@@ -55,7 +56,9 @@ describe("BankServiceLive", () => {
       const result = yield* bankService.browseSheets("test-user-id", {})
       assert.strictEqual(result.total, 0)
       assert.strictEqual(result.data.length, 0)
-    }).pipe(Effect.provide(Layer.provide(BankServiceLive, Layer.succeed(DbClient, db as never)))))
+    }).pipe(
+      Effect.provide(Layer.provide(BankServiceLive, Layer.merge(Layer.succeed(DbClient, db as never), TestSqlLayer)))
+    ))
 
   it.effect("browseSheets returns question counts from accepted questions", () =>
     Effect.gen(function*() {
@@ -71,5 +74,7 @@ describe("BankServiceLive", () => {
       const result = yield* bankService.browseSheets("test-user-id", {})
       assert.strictEqual(result.total, 1)
       assert.strictEqual(result.data[0]?.questionCount, 12)
-    }).pipe(Effect.provide(Layer.provide(BankServiceLive, Layer.succeed(DbClient, db as never)))))
+    }).pipe(
+      Effect.provide(Layer.provide(BankServiceLive, Layer.merge(Layer.succeed(DbClient, db as never), TestSqlLayer)))
+    ))
 })

@@ -55,6 +55,7 @@ vi.mock("../../../lib/api.js", async (importOriginal) => {
       exams: {
         ...orig.api.exams,
         get: vi.fn(),
+        duplicate: vi.fn(),
         export: mockExamExport,
         generateDiscussion: mockGenerateDiscussion,
         streamDiscussion: mockStreamDiscussion
@@ -69,6 +70,8 @@ type RouteOptions = {
 }
 
 const mockExamsGet = (api as unknown as { exams: { get: ReturnType<typeof vi.fn> } }).exams.get
+
+const mockExamsDuplicate = vi.mocked(api.exams.duplicate)
 
 function getLoader() {
   return (Route as unknown as { options: RouteOptions }).options.loader!
@@ -122,6 +125,7 @@ export {
   fireEvent,
   getLoader,
   mockExamExport,
+  mockExamsDuplicate,
   mockExamsGet,
   mockGenerateDiscussion,
   mockNavigate,

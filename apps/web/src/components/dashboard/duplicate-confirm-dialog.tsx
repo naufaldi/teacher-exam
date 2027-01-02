@@ -1,5 +1,5 @@
 import type { Exam } from "@teacher-exam/shared"
-import { formatExamTitle, resolveExamSubjectLabel } from "@teacher-exam/shared"
+import { duplicateExamTitle, resolveExamSubjectLabel } from "@teacher-exam/shared"
 import {
   Badge,
   Button,
@@ -30,13 +30,7 @@ export function DuplicateConfirmDialog({
     subject: exam.subject,
     subjectLabel: exam.subjectLabel
   })
-  const derivedTitle = formatExamTitle({
-    subjectLabel,
-    grade: exam.grade,
-    examType: exam.examType,
-    examDate: exam.examDate,
-    topics: exam.topics
-  })
+  const derivedTitle = duplicateExamTitle(exam)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

@@ -39,15 +39,19 @@ import { MathText } from "../components/math-text.js"
 import { CurriculumValidationBadge, needsCurriculumReview } from "../components/review/curriculum-validation-badge.js"
 import { FastModeAnswerKeyBadge } from "../components/review/fast-mode-answer-key-badge.js"
 import { FastModeTopicBadge } from "../components/review/fast-mode-topic-badge.js"
+import { QuestionComposeControls } from "../components/review/question-compose-controls.js"
+import { QuestionComposePanel } from "../components/review/question-compose-panel.js"
 import { QuestionEditDialog } from "../components/review/question-edit-dialog.js"
 import { RegenerateBatchDialog } from "../components/review/regenerate-batch-dialog.js"
 import { RegenerateConfirmDialog } from "../components/review/regenerate-confirm-dialog.js"
 import { RegenerateQuestionButton } from "../components/review/regenerate-question-button.js"
+import { ReviewExamTitle } from "../components/review/review-exam-title.js"
 import { ReviewFastModeLegend } from "../components/review/review-fast-mode-legend.js"
 import { SwitchModeDialog } from "../components/review/switch-mode-dialog.js"
 import { TolakRegenerateDialog } from "../components/review/tolak-regenerate-dialog.js"
 import { SoalImageControls } from "../components/soal-image-controls.js"
 import { SoalImageView } from "../components/soal-image-view.js"
+import { useQuestionCompose } from "../hooks/use-question-compose.js"
 import { ApiClientError } from "../lib/api-errors.js"
 import { api, unwrapApiEither } from "../lib/api.js"
 import { examDraftStore, useExamDraft } from "../lib/exam-draft-store.js"
@@ -916,6 +920,16 @@ function ReviewPage() {
   }
 
   const [finalizing, setFinalizing] = useState(false)
+  const compose = useQuestionCompose({
+    exam,
+    mode,
+    locked: isRegenerating || curriculumValidating || imageBusyId !== null || finalizing,
+    filtered: reviewOnlyFilter,
+    setStatuses: setQuestionStatuses,
+    setFailedRegen: setFailedRegenIds,
+    snapshots: prevSnapshotsRef,
+    onWritten: () => setReviewOnlyFilter(false)
+  })
 
   const handlePreviewClick = async () => {
     if (!examId) return
@@ -964,7 +978,7 @@ function ReviewPage() {
   const handleRegenerateConfirm = () => {
     setShowRegenConfirm(false)
     examDraftStore.reset()
-    void navigate({ to: "/generate" })
+    void navigate({ to: "/generate", ...(examId ? { search: { from: examId } } : {}) })
   }
 
   return (
@@ -992,6 +1006,8 @@ function ReviewPage() {
               <Badge variant="secondary">{acceptedCount} dari {questions.length} siap</Badge>
             </PageHeader>
           )}
+
+        {exam ? <ReviewExamTitle key={exam.id} exam={exam} /> : null}
 
         {generationFailedCount > 0 ?
           (
@@ -1142,6 +1158,7 @@ function ReviewPage() {
                         </button>
                       </div>
                     )}
+                  <QuestionComposeControls compose={compose} question={q} />
                 </div>
               ))}
             </div>
@@ -1454,6 +1471,7 @@ function ReviewPage() {
                                   )),
                                   Match.exhaustive
                                 )}
+                              <QuestionComposeControls compose={compose} question={q} />
                             </div>
                           </>
                         )}
@@ -1464,6 +1482,8 @@ function ReviewPage() {
             </div>
           </div>
         )}
+
+        <QuestionComposePanel compose={compose} />
 
         <div className="mt-8 space-y-5">
           <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
@@ -1650,7 +1670,7 @@ function ReviewPage() {
                 void handlePreviewClick()
               }}
             >
-              {finalizing ? "Menyimpan..." : "Preview Lembar"}
+              {finalizing ? "Menyimpan..." : "Finalisasi & Preview"}
               <ChevronRight className="h-4 w-4 ml-1.5" />
             </Button>
           </div>

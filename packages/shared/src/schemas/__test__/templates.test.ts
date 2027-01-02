@@ -40,6 +40,32 @@ describe("templates schemas", () => {
     expect(Either.isLeft(decoded)).toBe(true)
   })
 
+  it("keeps PDF source settings for a custom-subject template", () => {
+    const config = {
+      sourceMode: "pdf_guru",
+      subjectLabel: "Seni Budaya",
+      grade: 4,
+      difficulty: "mudah",
+      topics: ["Mengenal alat musik tradisional"],
+      freeTopic: "Mengenal alat musik tradisional",
+      pdfUploadId: "pdf-1",
+      reviewMode: "slow"
+    }
+    expect(Schema.decodeUnknownSync(CreateTemplateInputSchema)({ name: "Seni", config }).config).toEqual(config)
+    expect(Schema.decodeUnknownSync(TemplateApplyResponseSchema)({ ...config, templateId: "tpl-1" })).toEqual({
+      ...config,
+      templateId: "tpl-1"
+    })
+  })
+
+  it("rejects a template without a subject for its source", () => {
+    const base = { grade: 4, difficulty: "mudah", topics: ["Energi"], reviewMode: "fast" }
+    const decode = Schema.decodeUnknownEither(CreateTemplateInputSchema)
+    expect(Either.isLeft(decode({ name: "A", config: base }))).toBe(true)
+    expect(Either.isLeft(decode({ name: "A", config: { ...base, sourceMode: "combine" } }))).toBe(true)
+    expect(Either.isLeft(decode({ name: "A", config: { ...base, sourceMode: "pdf_guru" } }))).toBe(true)
+  })
+
   it("rejects CreateTemplateInput with empty name", () => {
     const decoded = Schema.decodeUnknownEither(CreateTemplateInputSchema)({
       name: "",

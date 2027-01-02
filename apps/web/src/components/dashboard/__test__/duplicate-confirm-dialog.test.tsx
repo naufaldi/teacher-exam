@@ -4,18 +4,30 @@ import { makeExam } from "../../../test/fixtures/exam.js"
 import { DuplicateConfirmDialog } from "../duplicate-confirm-dialog.js"
 
 describe("DuplicateConfirmDialog", () => {
-  it("shows the derived unified title, not the verbatim source title", () => {
+  it("keeps a custom title with a copy marker", () => {
     render(
       <DuplicateConfirmDialog
-        exam={makeExam({ title: "Old Verbatim Title", topics: ["Ide Pokok"] })}
+        exam={makeExam({ title: "Remedial 5A" })}
         open={true}
         onOpenChange={vi.fn()}
         onConfirm={vi.fn()}
         isPending={false}
       />
     )
-    expect(screen.getByText(/Bahasa Indonesia \/ Kelas 5 \/ Ulangan Harian/)).toBeInTheDocument()
-    expect(screen.queryByText("Old Verbatim Title")).not.toBeInTheDocument()
+    expect(screen.getByText("Remedial 5A (salinan)")).toBeInTheDocument()
+  })
+
+  it("shows the derived unified title for an automatic title", () => {
+    render(
+      <DuplicateConfirmDialog
+        exam={makeExam({ title: "Bahasa Indonesia / Kelas 5 / formatif", topics: ["Ide Pokok"] })}
+        open={true}
+        onOpenChange={vi.fn()}
+        onConfirm={vi.fn()}
+        isPending={false}
+      />
+    )
+    expect(screen.getByText("Bahasa Indonesia / Kelas 5 / Ulangan Harian / Ide Pokok")).toBeInTheDocument()
   })
 
   it("shows exam metadata: question count placeholder, subject, grade, topic", () => {

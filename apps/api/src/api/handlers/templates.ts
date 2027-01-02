@@ -1,5 +1,6 @@
 import * as HttpApiBuilder from "@effect/platform/HttpApiBuilder"
 import { Effect } from "effect"
+import { fetchExamGenerateConfig } from "../../lib/exam-generate-config"
 import { TeacherExamApi } from "../definition"
 import { CurrentUser } from "../middleware/auth"
 import { TemplateService } from "../services/template-service"
@@ -38,4 +39,10 @@ export const TemplatesLive = HttpApiBuilder.group(TeacherExamApi, "templates", (
         const { userId } = yield* CurrentUser
         const service = yield* TemplateService
         return yield* service.apply(userId, path.id)
-      }).pipe(Effect.catchTag("TemplateNotFoundError", (e) => notFound(`Template ${e.id} not found`)))))
+      }).pipe(Effect.catchTag("TemplateNotFoundError", (e) => notFound(`Template ${e.id} not found`))))
+    .handle("getExamGenerateConfig", ({ path }) =>
+      Effect.gen(function*() {
+        const { userId } = yield* CurrentUser
+        const config = yield* fetchExamGenerateConfig(userId, path.id)
+        return config ?? (yield* notFound(`Exam ${path.id} not found`))
+      })))

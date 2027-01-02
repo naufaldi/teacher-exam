@@ -37,6 +37,7 @@ type SheetActionId =
   | "print"
   | "duplicate"
   | "duplicate-overflow"
+  | "reuse-settings"
   | "correction"
   | "online-exam"
   | "share"
@@ -60,6 +61,7 @@ interface SheetTableHandlers {
   onPrint: (row: SheetTableRow) => void
   onDuplicate: (row: SheetTableRow) => void
   onDelete: (id: string) => Promise<void>
+  onReuseSettings?: (row: SheetTableRow) => void
   onCorrection: (row: SheetTableRow) => void
   onOnlineExam: (row: SheetTableRow) => void
   onShare?: (row: SheetTableRow) => void | Promise<void>
@@ -72,6 +74,7 @@ interface SheetTableProps {
   rows: ReadonlyArray<SheetTableRow>
   readOnly?: boolean
   useSheetLoadingId?: string | null
+  onRenamed?: (id: string, title: string) => void
   handlers: SheetTableHandlers
 }
 

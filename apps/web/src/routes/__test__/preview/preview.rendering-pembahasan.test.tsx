@@ -116,7 +116,12 @@ describe("Pembahasan tab", () => {
     const generateBtn = within(pembahasanSection as HTMLElement).getByRole("button", { name: /generate pembahasan/i })
     fireEvent.click(generateBtn)
 
-    expect(mockStreamDiscussion).toHaveBeenCalledWith("exam-preview", expect.any(Function), expect.any(Function))
+    expect(mockStreamDiscussion).toHaveBeenCalledWith(
+      "exam-preview",
+      expect.any(Function),
+      expect.any(Function),
+      expect.any(Object)
+    )
     expect(await screen.findByText(/Jawaban Benar/)).toBeInTheDocument()
   })
 

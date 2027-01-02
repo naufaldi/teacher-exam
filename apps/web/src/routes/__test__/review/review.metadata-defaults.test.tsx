@@ -42,7 +42,7 @@ test("saves the prefilled school and school year before finalizing, so every exp
   await getLoader()({ deps: { examId: "E" } })
 
   renderReviewPage()
-  await user.click(screen.getByRole("button", { name: /preview lembar/i }))
+  await user.click(screen.getByRole("button", { name: /finalisasi & preview/i }))
 
   await waitFor(() => {
     expect(finalizeSpy).toHaveBeenCalledWith("E")
@@ -60,7 +60,7 @@ test("does not resave metadata the exam already has", async () => {
   await getLoader()({ deps: { examId: "E" } })
 
   renderReviewPage()
-  await user.click(screen.getByRole("button", { name: /preview lembar/i }))
+  await user.click(screen.getByRole("button", { name: /finalisasi & preview/i }))
 
   await waitFor(() => {
     expect(finalizeSpy).toHaveBeenCalledWith("E")

@@ -77,7 +77,7 @@ test("Preview Lembar click calls api.exams.finalize then navigates with examId",
 
   renderReviewPage()
 
-  const previewButton = screen.getByRole("button", { name: /preview lembar/i })
+  const previewButton = screen.getByRole("button", { name: /finalisasi & preview/i })
   await user.click(previewButton)
 
   await waitFor(() => {
@@ -107,7 +107,7 @@ test("fast mode handlePreviewClick auto-accepts server-pending questions before 
 
   renderReviewPage()
 
-  const previewButton = screen.getByRole("button", { name: /preview lembar/i })
+  const previewButton = screen.getByRole("button", { name: /finalisasi & preview/i })
   await user.click(previewButton)
 
   await waitFor(() => {
@@ -137,7 +137,7 @@ test("slow mode handlePreviewClick does NOT auto-accept questions before finaliz
 
   renderReviewPage()
 
-  const previewButton = screen.getByRole("button", { name: /preview lembar/i })
+  const previewButton = screen.getByRole("button", { name: /finalisasi & preview/i })
   await user.click(previewButton)
 
   await waitFor(() => {
@@ -161,7 +161,7 @@ test("Preview Lembar shows specific toast when server returns FINALIZE_NOT_ALLOW
 
   renderReviewPage()
 
-  const previewButton = screen.getByRole("button", { name: /preview lembar/i })
+  const previewButton = screen.getByRole("button", { name: /finalisasi & preview/i })
   await user.click(previewButton)
 
   await waitFor(() => {

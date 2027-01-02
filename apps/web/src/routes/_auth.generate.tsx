@@ -40,9 +40,12 @@ import { AlertTriangle, ArrowLeft, FileText, Lock, Sparkles, X } from "lucide-re
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { FokusGuruChips } from "../components/generate/fokus-guru-chips.js"
 import { GenerateErrorDialog } from "../components/generate/generate-error-dialog.js"
+import { GeneratePrefillGate } from "../components/generate/generate-prefill-gate.js"
+import { GeneratePrefillNotice } from "../components/generate/generate-prefill-notice.js"
 import { GenerateProgressDialog } from "../components/generate/generate-progress-dialog.js"
 import { PdfLibraryPicker } from "../components/generate/pdf-library-picker.js"
 import { type PdfPageGap, PdfPageGapNotice } from "../components/generate/pdf-page-gap.js"
+import { SaveTemplateAction } from "../components/generate/save-template-action.js"
 import { SectionHeader } from "../components/generate/section-header.js"
 import { TopicMultiSelect } from "../components/generate/topic-multi-select.js"
 import { RateLimitedClientError } from "../lib/api-errors.js"
@@ -53,6 +56,7 @@ import {
   readySubjectsForGrade,
   subjectOptionsForGrade
 } from "../lib/curriculum-catalog.js"
+import { type GenerateTeacher, rememberGenerateChoice } from "../lib/generate-defaults.js"
 import {
   type Composition,
   DEFAULT_COMPOSITION_BY_JENIS,
@@ -69,13 +73,19 @@ import {
   REVIEW_MODE_LABELS,
   SOURCE_MODE_LABELS
 } from "../lib/generate-exam-config.js"
+import {
+  type GeneratePrefill,
+  type GenerateReuseSearch,
+  parseGenerateReuseSearch,
+  pdfSummaryOf
+} from "../lib/generate-prefill.js"
 import { parseGrade, phaseCopyForGrade, phaseLabelForGrade } from "../lib/phase-copy.js"
 import { subjectMetaFor } from "../lib/subjects.js"
 
 export const Route = createFileRoute("/_auth/generate")({
-  component: GeneratePage,
-  validateSearch: (search): { simulate?: "error"; examId?: string } => {
-    const result: { simulate?: "error"; examId?: string } = {}
+  component: GenerateRoute,
+  validateSearch: (search): { simulate?: "error"; examId?: string } & GenerateReuseSearch => {
+    const result: { simulate?: "error"; examId?: string } & GenerateReuseSearch = parseGenerateReuseSearch(search)
     if (search["simulate"] === "error") result.simulate = "error"
     if (typeof search["examId"] === "string") result.examId = search["examId"]
     return result
@@ -97,28 +107,40 @@ function isNetworkFailure(error: unknown): boolean {
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-function GeneratePage() {
+function GenerateRoute() {
+  const teacher = (Route.useRouteContext() as { user?: GenerateTeacher }).user
+  return (
+    <GeneratePrefillGate search={Route.useSearch()} teacher={teacher}>
+      {(prefill) => <GeneratePage prefill={prefill} teacher={teacher} />}
+    </GeneratePrefillGate>
+  )
+}
+
+function GeneratePage({ prefill, teacher }: { prefill: GeneratePrefill; teacher: GenerateTeacher | undefined }) {
   const navigate = useNavigate()
   const { simulate } = Route.useSearch()
   const location = useLocation()
-  const template = (location.state as { templateApply?: TemplateApplyResponse } | null)?.templateApply
+  const template = prefill.config ??
+    (location.state as { templateApply?: TemplateApplyResponse } | null)?.templateApply
   const initialType = template?.examType ?? "formatif"
   const defaultTotal = DEFAULT_TOTAL_SOAL[initialType] ?? 20
 
   // Form state
-  const [sourceMode, setSourceMode] = useState<SourceMode>("default")
-  const [freeTopic, setFreeTopic] = useState<string>("")
-  const [uploadedPdfId, setUploadedPdfId] = useState<string | null>(null)
+  const [sourceMode, setSourceMode] = useState<SourceMode>(template?.sourceMode ?? "default")
+  const [freeTopic, setFreeTopic] = useState<string>(template?.freeTopic ?? "")
+  const [uploadedPdfId, setUploadedPdfId] = useState<string | null>(prefill.pdf?.id ?? null)
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
-  const [pdfSource, setPdfSource] = useState<"upload" | "library">("upload")
+  const [pdfSource, setPdfSource] = useState<"upload" | "library">(prefill.pdf ? "library" : "upload")
   const [libraryItems, setLibraryItems] = useState<Array<PdfUploadSummary>>([])
   const [libraryLoading, setLibraryLoading] = useState(false)
-  const [selectedLibraryPdf, setSelectedLibraryPdf] = useState<PdfUploadSummary | null>(null)
+  const [selectedLibraryPdf, setSelectedLibraryPdf] = useState<PdfUploadSummary | null>(
+    prefill.pdf ? pdfSummaryOf(prefill.pdf) : null
+  )
   const [pdfPageGaps, setPdfPageGaps] = useState<Readonly<Record<string, PdfPageGap>>>({})
   const [streamQuestionsCount, setStreamQuestionsCount] = useState<number | null>(null)
-  const [kelas, setKelas] = useState(template ? String(template.grade) : "")
-  const [mapel, setMapel] = useState<ExamSubject>(template?.subject ?? "bahasa_indonesia")
-  const [customMapel, setCustomMapel] = useState<string>("")
+  const [kelas, setKelas] = useState(String(template?.grade ?? prefill.grade ?? ""))
+  const [mapel, setMapel] = useState<ExamSubject>(template?.subject ?? prefill.subject ?? "bahasa_indonesia")
+  const [customMapel, setCustomMapel] = useState<string>(template?.subjectLabel ?? "")
   const [topiks, setTopiks] = useState<Array<string>>(() => [...(template?.topics ?? [])])
   const [showCustomInput, setShowCustomInput] = useState(false)
   const [customTopik, setCustomTopik] = useState<string>("")
@@ -363,6 +385,10 @@ function GeneratePage() {
     })
   }, [rememberPdfPages])
 
+  useEffect(() => {
+    if (prefill.pdf) rememberPdfPages(prefill.pdf)
+  }, [prefill.pdf, rememberPdfPages])
+
   const runGenerate = useCallback(() => {
     const topics: Array<string> = showCustomInput && customTopik.trim() !== ""
       ? [...topiks, customTopik.trim()]
@@ -433,6 +459,10 @@ function GeneratePage() {
         ...(pdfUploadId !== undefined ? { pdfUploadId: pdfUploadId as PdfUploadId } : {})
       }).then((result) => {
         const payload = unwrapApiEither(result)
+        rememberGenerateChoice(teacher, {
+          grade: Number(kelas) as Grade,
+          subject: sourceMode === "pdf_guru" ? undefined : mapel
+        })
         if (payload.kind === "sync") {
           clearTimers()
           setProgress(100)
@@ -572,6 +602,7 @@ function GeneratePage() {
     selectedLibraryPdf,
     showPdfControls,
     sourceMode,
+    teacher,
     topiks,
     totalSoal,
     uploadedPdfId
@@ -688,6 +719,13 @@ function GeneratePage() {
             </div>
           </div>
         </section>
+
+        <GeneratePrefillNotice
+          prefill={prefill}
+          onRestoreTopics={babRequired && selectedGrade === prefill.grade && mapel === prefill.subject
+            ? (topics) => setTopiks((prev) => Array.from(new Set([...prev, ...topics])).slice(0, 8))
+            : undefined}
+        />
 
         {/* ── Form sections ── */}
         <div className="relative space-y-8 pb-28 md:pb-0">
@@ -1341,6 +1379,27 @@ function GeneratePage() {
               ) :
               null}
 
+            <SaveTemplateAction
+              disabled={isGenerateDisabled}
+              pendingFile={selectedFile}
+              onUploaded={setUploadedPdfId}
+              form={{
+                sourceMode,
+                kelas,
+                mapel,
+                customMapel,
+                topics: effectiveTopiks,
+                freeTopic,
+                pdfUploadId: uploadedPdfId ?? selectedLibraryPdf?.id ?? null,
+                kesulitan,
+                examType,
+                totalSoal,
+                composition,
+                reviewMode,
+                classContext: fokusGuru,
+                exampleQuestions: contohSoal
+              }}
+            />
             <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border-default bg-bg-surface px-4 py-3 md:static md:z-auto md:border-0 md:bg-transparent md:px-0 md:pt-4 md:border-t">
               <p data-testid="generate-choice-summary" className="mb-2 truncate text-caption text-text-secondary">
                 {choiceSummary}

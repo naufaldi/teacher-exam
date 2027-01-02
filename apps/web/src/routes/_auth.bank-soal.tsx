@@ -86,7 +86,7 @@ function BankSoalPage() {
       .useSheet({ sourceExamId: item.id })
       .then((result) => {
         const response = unwrapApiEither(result)
-        void navigate({ to: "/preview", search: { examId: response.examId } })
+        void navigate({ to: "/review", search: { examId: response.examId, mode: response.reviewMode ?? "fast" } })
       })
       .catch((err: unknown) => {
         setError(err instanceof Error ? err.message : "Gagal memakai lembar")

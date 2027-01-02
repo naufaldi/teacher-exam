@@ -313,6 +313,7 @@ function HistoryPage() {
               <SheetTable
                 variant="history"
                 rows={visibleRows}
+                onRenamed={(id, title) => setExams((prev) => prev.map((e) => (e.id === id ? { ...e, title } : e)))}
                 handlers={sheetHandlers}
               />
 

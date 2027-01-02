@@ -18,7 +18,7 @@
 | 2 | Navigate `/dashboard` (authenticated) | Dashboard loads; Riwayat terbaru uses unified `SheetTable` |
 | 3 | Navigate `/bank-soal` → Bank Saya tab | Lembar rows listed; Pratinjau opens modal |
 | 4 | Click Pratinjau on a row | Modal shows soal cards (not route navigation) |
-| 5 | **Pakai lembar** on a row | Redirect to `/preview?examId=…` (new copy) |
+| 5 | **Pakai lembar** on a row | Redirect to `/review?examId=…&mode=…` (new copy) |
 | 6 | Navigate `/history` | Same table shell; final row Pratinjau → modal |
 | 7 | Open `/bank-soal-publik` (anonymous) | Public bank; Pratinjau modal without print footer |
 

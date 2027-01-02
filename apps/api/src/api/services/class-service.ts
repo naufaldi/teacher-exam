@@ -13,7 +13,7 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm"
 import { Context, Data, Effect, Layer } from "effect"
 import type { ApiDatabaseError } from "../errors/http"
 import { runDb } from "../lib/db-effect"
-import { writeBatch } from "../lib/write-batch"
+import { batches, writeBatch } from "../lib/write-batch"
 import { DbClient } from "./db"
 
 export class ClassNotFoundError extends Data.TaggedError("ClassNotFoundError")<{
@@ -288,7 +288,10 @@ export const ClassServiceLive = Layer.effect(
           createdAt: now
         }))
         if (rows.length === 0) return []
-        yield* writeBatch([db.insert(students).values(rows), rosterChanged(classRow.id)])
+        yield* writeBatch([
+          ...batches(db, rows, 5).map((batch) => db.insert(students).values(batch)),
+          rosterChanged(classRow.id)
+        ])
         return rows.map(toStudent)
       }).pipe(Effect.provideService(DbClient, db), Effect.provideService(SqlClient, sqlClient))
 

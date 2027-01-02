@@ -13,6 +13,7 @@ const { makeSignature } = await import(require.resolve("better-auth/crypto"))
 const [base, work] = process.argv.slice(2)
 const finalExamId = "10000000-0000-4000-8000-000000000001"
 const draftExamId = "10000000-0000-4000-8000-000000000002"
+const largeExamId = "10000000-0000-4000-8000-000000000025"
 const classId = "20000000-0000-4000-8000-000000000001"
 const steps = []
 let cookie = ""
@@ -173,6 +174,20 @@ try {
     const reread = await (await call("GET", `/api/exams/${authoredId}`)).json()
     assert.equal(reread.questions[0].text, "Berapa 1/2 + 1/4? (diedit di D1)")
     return { exam: authoredId }
+  })
+
+  await step("a 25-question sheet copies in one D1 batch", async () => {
+    const teacherCookie = cookie
+    cookie = await sessionCookie("synthetic-session-token")
+    try {
+      const copy = await (await call("POST", `/api/exams/${largeExamId}/duplicate`, { expect: 201 })).json()
+      const stored = await (await call("GET", `/api/exams/${copy.id}`)).json()
+      assert.equal(stored.status, "draft")
+      assert.deepEqual(stored.questions.map((q) => q.number), Array.from({ length: 25 }, (_, i) => i + 1))
+      return { exam: copy.id, questions: stored.questions.length }
+    } finally {
+      cookie = teacherCookie
+    }
   })
 
   await step("class roster grows on the imported class", async () => {

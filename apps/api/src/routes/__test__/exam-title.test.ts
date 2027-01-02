@@ -10,7 +10,7 @@ describe("formatExamTitle", () => {
       examDate: "2026-04-24",
       topics: ["Ide Pokok dan Gagasan Pendukung"]
     })
-    expect(result).toBe("Bahasa Indonesia / Kelas 5 / Ulangan Harian / 24 Apr 2026")
+    expect(result).toBe("Bahasa Indonesia / Kelas 5 / Ulangan Harian / Ide Pokok dan Gagasan Pendukung / 24 Apr 2026")
   })
 
   it("falls back to topic when examType is empty", () => {
@@ -32,7 +32,7 @@ describe("formatExamTitle", () => {
       examDate: null,
       topics: ["Ide Pokok dan Gagasan Pendukung"]
     })
-    expect(result).toBe("Bahasa Indonesia / Kelas 5 / UAS")
+    expect(result).toBe("Bahasa Indonesia / Kelas 5 / UAS / Ide Pokok dan Gagasan Pendukung")
   })
 
   it("drops date segment and falls back to topic when both examType and examDate are missing", () => {
@@ -46,7 +46,7 @@ describe("formatExamTitle", () => {
     expect(result).toBe("Pendidikan Pancasila / Kelas 5 / Hubungan Antar-Sila")
   })
 
-  it("caps title at 80 characters to match DB column constraint", () => {
+  it("caps title at 120 characters", () => {
     const result = formatExamTitle({
       subjectLabel: "Bahasa Indonesia",
       grade: 5,
@@ -54,7 +54,7 @@ describe("formatExamTitle", () => {
       examDate: "2026-04-24",
       topics: ["A".repeat(100)]
     })
-    expect(result.length).toBeLessThanOrEqual(80)
+    expect(result.length).toBeLessThanOrEqual(120)
   })
 
   it("formats date in Indonesian locale (dd MMM yyyy)", () => {

@@ -31,6 +31,7 @@ export const exams = sqliteTable(
       .references(() => pdfUploads.id, { onDelete: "set null" }),
     freeTopic: text("free_topic"),
     discussionMd: text("discussion_md"),
+    discussionStale: boolInt("discussion_stale").default(false).notNull(),
     isPublic: boolInt("is_public").default(false).notNull(),
     publicShareSlug: text("public_share_slug").unique(),
     publishedAt: timestampMs("published_at"),

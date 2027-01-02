@@ -42,6 +42,12 @@ function pushAction(actions: Array<SheetActionDef>, action: SheetActionDef | nul
   }
 }
 
+function reuseSettingsAction(variant: SheetTableVariant): SheetActionDef | null {
+  return variant === "history"
+    ? { id: "reuse-settings", placement: "overflow", label: "Buat lagi dengan pengaturan ini" }
+    : null
+}
+
 function getSheetActions(
   variant: SheetTableVariant,
   row: SheetTableRow,
@@ -86,6 +92,7 @@ function getSheetActions(
       placement: variant === "dashboard-recent" ? "primary" : "icon",
       label: "Duplikat"
     })
+    pushAction(actions, reuseSettingsAction(variant))
     pushAction(actions, {
       id: "delete",
       placement: "overflow",
@@ -126,6 +133,7 @@ function getSheetActions(
       placement: "overflow",
       label: "Duplikat sebagai draft"
     })
+    pushAction(actions, reuseSettingsAction(variant))
     pushAction(actions, {
       id: "delete",
       placement: "overflow",

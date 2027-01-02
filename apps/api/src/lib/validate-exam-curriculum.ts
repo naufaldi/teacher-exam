@@ -1,3 +1,4 @@
+import type { SqlClient } from "@effect/sql/SqlClient"
 import { exams, questions } from "@teacher-exam/db"
 import { resolveExamSubjectLabel } from "@teacher-exam/shared"
 import type { ExamWithQuestions } from "@teacher-exam/shared"
@@ -5,6 +6,7 @@ import { eq } from "drizzle-orm"
 import { Effect } from "effect"
 import type { ApiDatabaseError } from "../api/errors/http"
 import { runDb } from "../api/lib/db-effect"
+import { writeBatch } from "../api/lib/write-batch"
 import type { CurriculumReadError } from "../api/services/curriculum-service"
 import { CurriculumService } from "../api/services/curriculum-service"
 import { DbClient } from "../api/services/db"
@@ -19,7 +21,11 @@ export function validateExamCurriculum(
   examId: string,
   userId: string,
   aiService: AiService
-): Effect.Effect<ExamWithQuestions | null, ApiDatabaseError | CurriculumReadError, DbClient | CurriculumService> {
+): Effect.Effect<
+  ExamWithQuestions | null,
+  ApiDatabaseError | CurriculumReadError,
+  DbClient | SqlClient | CurriculumService
+> {
   return Effect.gen(function*() {
     const t0 = Date.now()
     const db = yield* DbClient
@@ -64,8 +70,8 @@ export function validateExamCurriculum(
       questions: questionsForCurriculum
     })
 
-    for (const update of validationUpdates) {
-      yield* runDb(
+    yield* writeBatch([
+      ...validationUpdates.map((update) =>
         db
           .update(questions)
           .set({
@@ -73,12 +79,9 @@ export function validateExamCurriculum(
             validationReason: update.validationReason
           })
           .where(eq(questions.id, update.id))
-      )
-    }
-
-    yield* runDb(
+      ),
       db.update(exams).set({ updatedAt: new Date() }).where(eq(exams.id, examId))
-    )
+    ])
 
     logAiEvent("api.exams.validate-curriculum", "info", {
       examId,

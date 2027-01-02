@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import { DISCUSSION_MAX_CHARS } from "./discussion.js"
 import { FigureSpecSchema } from "./figures.js"
 import {
   AnswerLetterSchema,
@@ -176,7 +177,7 @@ const ExamContentFields = {
   durationMinutes: Schema.NullOr(Schema.Int),
   instructions: Schema.NullOr(Schema.String),
   classContext: Schema.NullOr(Schema.String.pipe(Schema.maxLength(4000))),
-  discussionMd: Schema.NullOr(Schema.String.pipe(Schema.maxLength(20000)))
+  discussionMd: Schema.NullOr(Schema.String.pipe(Schema.maxLength(DISCUSSION_MAX_CHARS)))
 } as const
 
 export const ExamSchema = Schema.Struct({
@@ -188,7 +189,9 @@ export const ExamSchema = Schema.Struct({
   updatedAt: Schema.String,
   bankedAt: Schema.optional(Schema.NullOr(Schema.String)),
   publishedAt: Schema.optional(Schema.NullOr(Schema.String)),
-  questionCount: Schema.optional(Schema.Int)
+  questionCount: Schema.optional(Schema.Int),
+  /** True when questions changed after the pembahasan was written. */
+  discussionStale: Schema.optional(Schema.Boolean)
 })
 export type Exam = typeof ExamSchema.Type
 

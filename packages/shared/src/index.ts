@@ -43,12 +43,14 @@ export type {
   CurriculumTipsResponse,
   CurriculumTipsUrlParams
 } from "./schemas/curriculum.js"
+export * from "./schemas/discussion.js"
 export * from "./schemas/entities.js"
 export * from "./schemas/export.js"
 export * from "./schemas/figures.js"
 export * from "./schemas/generation-job.js"
 export * from "./schemas/pdf-upload.js"
 export * from "./schemas/primitives.js"
+export * from "./schemas/question-compose.js"
 export * from "./schemas/results.js"
 export * from "./schemas/sessions.js"
 export * from "./schemas/soal-image.js"

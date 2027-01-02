@@ -4,7 +4,7 @@ import { buildHttpApiTestApp } from "../http-api-setup"
 
 vi.mock("@teacher-exam/db", async () => ({ ...(await import("@teacher-exam/db/schema")), db: {} }))
 
-it("lists all owned exams and accepted counts in one bounded D1 query at 100 exams", async () => {
+it("lists all owned exams and question counts in one bounded D1 query at 100 exams", async () => {
   const fixture = makeSqliteD1Fixture()
   const app = buildHttpApiTestApp({ userId: "teacher", dbLayer: fixture.layer })
   try {
@@ -23,7 +23,7 @@ it("lists all owned exams and accepted counts in one bounded D1 query at 100 exa
     const response = await app.request("/api/exams")
     expect(response.status).toBe(200)
     expect(await response.json()).toMatchObject(
-      Array.from({ length: 100 }, (_, i) => ({ id: `sheet-${100 - i}`, questionCount: i === 0 ? 2 : 0 }))
+      Array.from({ length: 100 }, (_, i) => ({ id: `sheet-${100 - i}`, questionCount: i === 0 ? 3 : 0 }))
     )
     expect(fixture.prepared).toHaveLength(1)
     expect(fixture.prepared[0]?.match(/\?/g)).toHaveLength(2)

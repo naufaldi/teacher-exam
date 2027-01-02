@@ -1,0 +1,1 @@
+ALTER TABLE `exams` ADD `discussion_stale` integer DEFAULT false NOT NULL;

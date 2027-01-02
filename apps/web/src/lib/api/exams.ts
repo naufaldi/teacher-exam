@@ -1,5 +1,4 @@
 import type {
-  ExamDetailResponse,
   ExamShareResponse,
   ExamWithQuestions,
   ExportFormat,
@@ -13,9 +12,11 @@ import {
   ExamWithQuestionsSchema,
   GenerateStreamResponseSchema
 } from "@teacher-exam/shared"
-import { Either, Schema } from "effect"
-import { ApiClientError, type ApiClientFailure, NetworkClientError } from "../api-errors.js"
-import { API_BASE, apiFetchEither, decodeEither, downloadExport, fetchDecoded } from "./core.js"
+import type { Either } from "effect"
+import { Schema } from "effect"
+import type { ApiClientFailure } from "../api-errors.js"
+import { apiFetchEither, downloadExport, fetchDecoded } from "./core.js"
+import { saveDiscussion, streamDiscussion } from "./discussion.js"
 
 export const examsApi = {
   list: () => fetchDecoded("/exams", Schema.Array(ExamSchema)),
@@ -44,78 +45,6 @@ export const examsApi = {
     const params = new URLSearchParams({ format, variant })
     return downloadExport(`/exams/${id}/export?${params.toString()}`, `ujian.${format}`)
   },
-  streamDiscussion: async (
-    id: string,
-    onDone: (exam: ExamDetailResponse) => void,
-    onError: (message: string) => void
-  ): Promise<Either.Either<void, ApiClientFailure>> => {
-    let response: Response
-    try {
-      response = await fetch(`${API_BASE}/exams/${id}/discussion`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Length": "0" }
-      })
-    } catch {
-      return Either.left(new NetworkClientError({ message: "Failed to fetch" }))
-    }
-
-    if (!response.ok || !response.body) {
-      const body = await response.json().catch(() => ({})) as { message?: string; error?: string }
-      const message = body.message ?? body.error ?? `Request failed (${response.status})`
-      onError(message)
-      return Either.left(
-        new ApiClientError({
-          message,
-          code: "DISCUSSION_ERROR",
-          status: response.status
-        })
-      )
-    }
-
-    const reader = response.body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ""
-
-    try {
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true })
-        const parts = buffer.split("\n\n")
-        buffer = parts.pop() ?? ""
-        for (const part of parts) {
-          if (!part.trim()) continue
-          let eventType = ""
-          let data = ""
-          for (const line of part.split("\n")) {
-            if (line.startsWith("event: ")) eventType = line.slice(7)
-            else if (line.startsWith("data: ")) data = line.slice(6)
-          }
-          if (eventType === "done") {
-            const decoded = decodeEither(ExamWithQuestionsSchema, JSON.parse(data))
-            if (Either.isLeft(decoded)) {
-              return Either.left(decoded.left)
-            }
-            onDone(decoded.right as ExamDetailResponse)
-            return Either.right(undefined)
-          }
-          if (eventType === "error") {
-            const err = JSON.parse(data) as { message: string }
-            onError(err.message)
-            return Either.left(
-              new ApiClientError({
-                message: err.message,
-                code: "DISCUSSION_STREAM_ERROR",
-                status: 500
-              })
-            )
-          }
-        }
-      }
-    } catch {
-      return Either.left(new NetworkClientError({ message: "Failed to fetch" }))
-    }
-    return Either.right(undefined)
-  }
+  streamDiscussion,
+  saveDiscussion
 }

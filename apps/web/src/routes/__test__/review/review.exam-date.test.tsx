@@ -78,7 +78,7 @@ test("disabled Preview Lembar explains the missing school name and exam date", a
   await getLoader()({ deps: { examId: "E" } })
   renderReviewPage()
 
-  const preview = screen.getByRole("button", { name: /preview lembar/i })
+  const preview = screen.getByRole("button", { name: /finalisasi & preview/i })
   expect(preview).toBeDisabled()
   expect(screen.getByText("Lengkapi nama sekolah dan tanggal ujian.")).toBeInTheDocument()
 })
@@ -98,6 +98,6 @@ test("Preview Lembar stays disabled with only the exam date missing", async () =
   await getLoader()({ deps: { examId: "E" } })
   renderReviewPage()
 
-  expect(screen.getByRole("button", { name: /preview lembar/i })).toBeDisabled()
+  expect(screen.getByRole("button", { name: /finalisasi & preview/i })).toBeDisabled()
   expect(screen.getByText("Lengkapi tanggal ujian.")).toBeInTheDocument()
 })

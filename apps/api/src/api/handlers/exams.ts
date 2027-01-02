@@ -1,11 +1,12 @@
 import * as HttpApiBuilder from "@effect/platform/HttpApiBuilder"
-import { SqlClient } from "@effect/sql/SqlClient"
+import * as HttpServerResponse from "@effect/platform/HttpServerResponse"
 import { exams, questions, user } from "@teacher-exam/db"
-import { formatExamTitle, resolveExamSubjectLabel, UpdateExamInputSchema } from "@teacher-exam/shared"
+import { duplicateExamTitle, resolveExamSubjectLabel, UpdateExamInputSchema } from "@teacher-exam/shared"
 import type { ExamShareResponse, ExamWithQuestions } from "@teacher-exam/shared"
 import { and, desc, eq, getTableColumns, sql } from "drizzle-orm"
 import { Effect } from "effect"
-import { buildExamUpdateData, mapDuplicatedQuestionRows } from "../../lib/exams-mutations"
+import { cloneExam, COPIED_EXAM_FIELDS } from "../../lib/exam-clone"
+import { buildExamUpdateData } from "../../lib/exams-mutations"
 import { examHasActiveSession, fetchExamWithQuestions, toExam } from "../../lib/exams-query"
 import { getGenerateStreamResponse } from "../../lib/generation-job-service"
 import { buildPembahasanPrompt } from "../../lib/pembahasan-prompt"
@@ -25,6 +26,7 @@ import { decodeOrFail422 } from "../lib/validate-payload"
 import { CurrentUser } from "../middleware/auth"
 import { AiClient } from "../services/ai"
 import { DbClient } from "../services/db"
+import { saveDiscussion } from "./discussion-effects"
 
 const requireOwnedExam = (id: string, userId: string) =>
   Effect.gen(function*() {
@@ -51,7 +53,10 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
       Effect.gen(function*() {
         const { userId } = yield* CurrentUser
         const db = yield* DbClient
-        const accepted = and(eq(questions.examId, exams.id), eq(questions.status, "accepted"))
+        const accepted = and(
+          eq(questions.examId, exams.id),
+          sql`(${exams.status} = 'draft' or ${eq(questions.status, "accepted")})`
+        )
         const rows = yield* runDb(
           db
             .select({
@@ -139,20 +144,12 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
 
         const input = yield* decodeOrFail422(UpdateExamInputSchema, payload)
 
-        yield* requireOwnedExam(id, userId)
+        const current = yield* requireOwnedExam(id, userId)
 
-        const updateData: Record<string, unknown> = { updatedAt: new Date(), ...buildExamUpdateData(input) }
-
-        yield* runDb(
-          db.update(exams).set(updateData).where(and(eq(exams.id, id), eq(exams.userId, userId)))
-        )
+        const updateData: Record<string, unknown> = { updatedAt: new Date(), ...buildExamUpdateData(input, current) }
 
         const updatedRows = yield* runDb(
-          db
-            .select()
-            .from(exams)
-            .where(and(eq(exams.id, id), eq(exams.userId, userId)))
-            .limit(1)
+          db.update(exams).set(updateData).where(and(eq(exams.id, id), eq(exams.userId, userId))).returning()
         )
 
         const updatedRow = updatedRows[0]
@@ -191,7 +188,6 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
         const { userId } = yield* CurrentUser
         const { id } = path
         const db = yield* DbClient
-        const sql = yield* SqlClient
 
         const examRow = yield* requireOwnedExam(id, userId)
 
@@ -199,62 +195,12 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
           db.select().from(questions).where(eq(questions.examId, id)).orderBy(questions.number)
         )
 
-        const now = new Date()
-        const newExamId = crypto.randomUUID()
-
-        const newTitle = formatExamTitle({
-          subjectLabel: resolveExamSubjectLabel({
-            subject: examRow.subject,
-            subjectLabel: examRow.subjectLabel
-          }),
-          grade: examRow.grade,
-          examType: examRow.examType ?? "",
-          examDate: examRow.examDate ?? null,
-          topics: (examRow.topics as Array<string>) ?? []
+        const newExamId = yield* cloneExam(examRow, sourceQuestions, {
+          ownerId: userId,
+          copy: COPIED_EXAM_FIELDS,
+          overrides: { title: duplicateExamTitle(examRow) },
+          questionStatus: "keep"
         })
-
-        yield* sql.withTransaction(
-          Effect.gen(function*() {
-            yield* runDb(
-              db.insert(exams).values({
-                id: newExamId,
-                userId: examRow.userId,
-                title: newTitle,
-                subject: examRow.subject,
-                subjectLabel: examRow.subjectLabel,
-                grade: examRow.grade,
-                difficulty: examRow.difficulty,
-                topics: (examRow.topics as Array<string>) ?? [],
-                reviewMode: examRow.reviewMode,
-                status: "draft",
-                schoolName: examRow.schoolName,
-                academicYear: examRow.academicYear,
-                semester: examRow.semester,
-                examType: examRow.examType,
-                examDate: examRow.examDate,
-                durationMinutes: examRow.durationMinutes,
-                instructions: examRow.instructions,
-                classContext: examRow.classContext,
-                discussionMd: examRow.discussionMd,
-                createdAt: now,
-                updatedAt: now
-              })
-            )
-
-            if (sourceQuestions.length > 0) {
-              yield* runDb(
-                db.insert(questions).values(
-                  mapDuplicatedQuestionRows(sourceQuestions, newExamId, now)
-                )
-              )
-            }
-          })
-        ).pipe(
-          Effect.catchTag(
-            "SqlError",
-            (e) => Effect.fail(new ApiDatabaseError({ error: e.message, code: "DATABASE_ERROR" }))
-          )
-        )
 
         const newExamWithQuestions = yield* fetchExamWithQuestions(newExamId)
         if (!newExamWithQuestions) {
@@ -429,7 +375,8 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
         }
         return result
       }))
-    .handleRaw("discussionExam", ({ path }) =>
+    .handle("saveDiscussion", ({ path, payload }) => saveDiscussion(path.id, payload))
+    .handleRaw("discussionExam", ({ path, urlParams }) =>
       Effect.gen(function*() {
         const { userId } = yield* CurrentUser
         const { id } = path
@@ -447,7 +394,7 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
           )
         }
 
-        if (exam.discussionMd !== null) {
+        if (exam.discussionMd !== null && urlParams.replace !== "true") {
           return yield* Effect.fail(
             new ApiDiscussionExists({
               error: "Discussion already exists for this exam",
@@ -472,20 +419,20 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
           questions: questionRows.map((q) => rowToQuestion(q))
         })
 
-        return runDiscussionSse(
+        return HttpServerResponse.fromWeb(runDiscussionSse(
           aiService.streamDiscussion({ system, user }),
           (discussionMd) =>
             Effect.gen(function*() {
               yield* runDb(
                 db
                   .update(exams)
-                  .set({ discussionMd, updatedAt: new Date() })
+                  .set({ discussionMd, discussionStale: false, updatedAt: new Date() })
                   .where(and(eq(exams.id, id), eq(exams.userId, userId)))
               )
               const updated = yield* fetchExamWithQuestions(id)
               return JSON.stringify(updated ?? { error: "Failed to retrieve updated exam" })
             }).pipe(Effect.provideService(DbClient, db))
-        )
+        ))
       }))
     .handle("generateStream", ({ path }: { path: { id: string } }) =>
       Effect.gen(function*() {
