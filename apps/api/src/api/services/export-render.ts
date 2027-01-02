@@ -1,10 +1,7 @@
 import {
-  type ExamWithQuestions,
   type ExportVariant,
-  formatExamDateLabel,
   formatMcqOption,
   MCQ_OPTION_LETTERS,
-  type PublicExamWithQuestions,
   resolveExamSubjectLabel,
   resolveHeaderKop,
   SHEET_CREDIT,
@@ -13,9 +10,9 @@ import {
 import { renderFigureSvg } from "@teacher-exam/shared"
 import { Match } from "effect"
 import { loadKatexCss } from "./export-katex-css.js"
-import { renderMathText } from "./export-math.js"
-
-type ExportExam = ExamWithQuestions | PublicExamWithQuestions
+import { type MarkdownSpan, parseMarkdown } from "./export-markdown.js"
+import { escapeHtml, renderMathPart, renderMathText } from "./export-math.js"
+import { examDateLabel, type ExportExam, instructionLines, pointsPerQuestion, totalPoints } from "./export-sheet.js"
 
 const EXAM_TYPE_KOP_LABELS: Record<string, string> = {
   latihan: "LATIHAN SOAL",
@@ -27,14 +24,6 @@ const EXAM_TYPE_KOP_LABELS: Record<string, string> = {
 
 function kopLabelFor(examType: string): string {
   return EXAM_TYPE_KOP_LABELS[examType] ?? examType.toUpperCase()
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("\"", "&quot;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
 }
 
 function subjectLabel(exam: ExportExam): string {
@@ -51,8 +40,7 @@ function paperHeaderHtml(exam: ExportExam): string {
     kop: Object.hasOwn(exam, "kop") ? Reflect.get(exam, "kop") : undefined
   })
   const year = exam.academicYear ?? "____/____"
-  const storedDate = exam.examDate?.trim() ?? ""
-  const date = storedDate.length > 0 ? formatExamDateLabel(storedDate) : "......................"
+  const date = examDateLabel(exam)
   const duration = exam.durationMinutes ?? 60
   const topics = exam.topics.join(" · ")
   const logo = kop.logoDataUrl === null
@@ -93,7 +81,7 @@ function optionsHtml(options: { a: string; b: string; c: string; d: string }): s
 function trueFalseTableHtml(statements: ReadonlyArray<{ text: string }>): string {
   const rows = statements
     .map(
-      (_s, i) => `<tr><td>${i + 1}</td><td class="bs">○</td><td class="bs">○</td></tr>`
+      (s) => `<tr><td>${renderMathText(s.text)}</td><td class="bs">○</td><td class="bs">○</td></tr>`
     )
     .join("")
   return `<table class="tf"><thead><tr><th>Pernyataan</th><th>B</th><th>S</th></tr></thead><tbody>${rows}</tbody></table>`
@@ -111,10 +99,8 @@ function questionBodyHtml(q: ExportExam["questions"][number]): string {
 function soalSectionHtml(exam: ExportExam): string {
   const instructions = exam.instructions
     ? `<div class="petunjuk"><p><strong>PETUNJUK PENGERJAAN:</strong></p><ol>${
-      exam.instructions
-        .split("\n")
-        .filter((l) => l.trim() !== "")
-        .map((l) => `<li>${escapeHtml(l.trim())}</li>`)
+      instructionLines(exam)
+        .map((l) => `<li>${escapeHtml(l)}</li>`)
         .join("")
     }</ol></div>`
     : ""
@@ -158,19 +144,41 @@ function kunciSectionHtml(exam: ExportExam): string {
     )
   } ${escapeHtml(subjectLabel(exam))} — Kelas ${
     escapeHtml(String(exam.grade))
-  } SD</p></div><div class="kunci-grid">${cells}</div></section>`
+  } SD</p></div><div class="kunci-grid">${cells}</div><div class="skor"><p>Setiap jawaban benar bernilai <strong>${
+    pointsPerQuestion(exam.questions.length)
+  } poin</strong>.</p><p><strong>Total: ${totalPoints(exam.questions.length)} poin</strong></p></div></section>`
+}
+
+function spansHtml(spans: ReadonlyArray<MarkdownSpan>): string {
+  return spans.map(({ bold, italic, part }) => {
+    const html = part._tag === "text" ? renderMathPart(part).replaceAll("\n", "<br>") : renderMathPart(part)
+    const emphasized = italic ? `<em>${html}</em>` : html
+    return bold ? `<strong>${emphasized}</strong>` : emphasized
+  }).join("").replaceAll("</strong><strong>", "").replaceAll("</em><em>", "")
+}
+
+function markdownHtml(markdown: string): string {
+  return parseMarkdown(markdown).map((block) =>
+    Match.value(block).pipe(
+      Match.tag("heading", (h) => `<h${h.level}>${spansHtml(h.spans)}</h${h.level}>`),
+      Match.tag("paragraph", (p) => `<p>${spansHtml(p.spans)}</p>`),
+      Match.tag("list", (l) => {
+        const tag = l.ordered ? "ol" : "ul"
+        const start = l.ordered && l.start !== 1 ? ` start="${l.start}"` : ""
+        return `<${tag}${start}>${l.items.map((item) => `<li>${spansHtml(item)}</li>`).join("")}</${tag}>`
+      }),
+      Match.tag("rule", () => "<hr>"),
+      Match.exhaustive
+    )
+  ).join("")
 }
 
 function pembahasanSectionHtml(exam: ExportExam): string {
   const md = exam.discussionMd
   const body = md
-    ? `<div class="prose">${renderMathText(md)}</div>`
+    ? `<div class="prose">${markdownHtml(md)}</div>`
     : `<p class="muted">Pembahasan belum dibuat untuk ujian ini.</p>`
   return `<section class="paper page-break"><div class="center"><p class="title">PEMBAHASAN</p></div>${body}</section>`
-}
-
-function plainStem(text: string): string {
-  return text.replaceAll(/\$+/g, "")
 }
 
 function htmlTypeLabel(q: ExportExam["questions"][number]): string {
@@ -198,16 +206,21 @@ function sheetTableHtml(
   rows: ReadonlyArray<ReadonlyArray<string>>
 ): string {
   const head = headers.map((header) => `<th>${escapeHtml(header)}</th>`).join("")
-  const body = rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`).join("")
+  const body = rows.map((row) =>
+    `<tr>${
+      row.map((cell, i) => i === 1 ? `<td class="stem">${renderMathText(cell)}</td>` : `<td>${escapeHtml(cell)}</td>`)
+        .join("")
+    }</tr>`
+  ).join("")
   return `<section class="paper page-break"><div class="center"><p class="title">${escapeHtml(title)}</p><p>${
     escapeHtml(subjectLabel(exam))
-  } — Kelas ${exam.grade} SD</p></div><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></section>`
+  } — Kelas ${exam.grade} SD</p></div><table class="sheet"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></section>`
 }
 
 function kisiKisiSectionHtml(exam: ExportExam): string {
   const rows = exam.questions.map((q) => [
     String(q.number),
-    plainStem(q.text),
+    q.text,
     htmlTypeLabel(q),
     q.difficulty ?? "",
     q.topic ?? ""
@@ -216,7 +229,7 @@ function kisiKisiSectionHtml(exam: ExportExam): string {
 }
 
 function kartuSoalSectionHtml(exam: ExportExam): string {
-  const rows = exam.questions.map((q) => [String(q.number), plainStem(q.text), htmlCorrectLabel(q)])
+  const rows = exam.questions.map((q) => [String(q.number), q.text, htmlCorrectLabel(q)])
   return sheetTableHtml("KARTU SOAL", exam, ["No", "Soal", "Kunci"], rows)
 }
 
@@ -261,6 +274,7 @@ body { margin: 0; font-family: "Lora", Georgia, "Times New Roman", serif; color:
 .soal-grid { column-count: 2; column-gap: 32px; font-size: 13px; line-height: 1.5; }
 .soal { break-inside: avoid; margin-bottom: 16px; }
 .soal .num { font-weight: 700; margin-right: 4px; }
+.stem { white-space: pre-line; }
 .options { margin: 4px 0 0; }
 .options p { margin: 1px 0; }
 .opt-letter { font-weight: 600; margin-right: 4px; }
@@ -271,6 +285,7 @@ body { margin: 0; font-family: "Lora", Georgia, "Times New Roman", serif; color:
 .tf { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 6px; }
 .tf th, .tf td { border: 1px solid rgba(0,0,0,.4); padding: 3px 6px; text-align: center; }
 .tf td:first-child { text-align: left; }
+.tf .bs { width: 28px; }
 .center { text-align: center; }
 .center .title { font-size: 15px; font-weight: 700; text-transform: uppercase; margin: 0 0 4px; }
 .center .sub { font-size: 13px; margin: 0; }
@@ -278,8 +293,16 @@ body { margin: 0; font-family: "Lora", Georgia, "Times New Roman", serif; color:
 .kunci-cell { display: flex; justify-content: space-between; border: 1px solid rgba(0,0,0,.4); padding: 6px 8px; font-family: monospace; }
 .kunci-cell .num { font-weight: 600; }
 .kunci-cell .ans { font-weight: 700; }
+.skor { margin-top: 24px; text-align: center; font-size: 13px; }
+.skor p { margin: 0 0 4px; }
+.sheet { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 12px; }
+.sheet th, .sheet td { border: 1px solid rgba(0,0,0,.4); padding: 4px 6px; text-align: left; vertical-align: top; }
 .prose { font-size: 13px; line-height: 1.6; }
 .prose p { margin: 0 0 8px; }
+.prose h1, .prose h2, .prose h3, .prose h4, .prose h5, .prose h6 { font-size: 14px; margin: 16px 0 6px; break-after: avoid; }
+.prose h1 { font-size: 16px; }
+.prose ol, .prose ul { margin: 0 0 8px; padding-left: 22px; }
+.prose hr { border: 0; border-top: 1px solid rgba(0,0,0,.3); margin: 14px 0; }
 .muted { color: #555; font-size: 13px; }
 .sheet-credit { margin-top: 28px; font-size: 11px; text-align: center; }
 @media print { body { background: #fff; } }

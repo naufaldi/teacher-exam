@@ -1,3 +1,4 @@
+import type { BrowserRunBinding } from "./api/services/export-browser-run"
 import type { R2BucketBinding } from "./api/services/object-storage-r2-binding"
 
 type D1Statement = {
@@ -16,9 +17,7 @@ export type D1Binding = {
 export type WorkerBindings = {
   readonly DB?: D1Binding
   readonly FILES?: R2BucketBinding
-  readonly BROWSER?: {
-    quickAction: (action: "pdf", input: { html: string }) => Promise<Response>
-  }
+  readonly BROWSER?: BrowserRunBinding
   readonly [key: string]: unknown
 }
 

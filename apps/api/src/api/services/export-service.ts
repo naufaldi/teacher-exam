@@ -1,7 +1,14 @@
 import { type ExamWithQuestions, type ExportOptions, type PublicExamWithQuestions } from "@teacher-exam/shared"
 import { Context, Data, Effect, Layer } from "effect"
-import { getWorkerBrowserRun, renderPdfWithBrowserRun } from "./export-browser-run.js"
+import { getWorkerBrowserRun, renderPdfWithBrowserRun, runScriptWithBrowserRun } from "./export-browser-run.js"
 import { isAllowedExportResourceUrl, MAX_CONCURRENT_PDF_RENDERS } from "./export-chromium-guard.js"
+import {
+  RASTER_DONE_SELECTOR,
+  RASTER_SCRIPT,
+  type Rasterize,
+  rasterPageHtml,
+  readRasterResults
+} from "./export-docx-images.js"
 import { renderExamDocx } from "./export-docx.js"
 import { renderExamHtml } from "./export-render.js"
 
@@ -35,6 +42,8 @@ export type BrowserPage = {
     printBackground: boolean
     margin: { top: string; bottom: string; left: string; right: string }
   }) => Promise<Uint8Array>
+  /** Runs a script in the page and returns the resulting HTML. */
+  runScript?: (script: string) => Promise<string>
   close: () => Promise<void>
 }
 
@@ -86,6 +95,10 @@ const launchPlaywright = async (): Promise<BrowserHandle> => {
         return {
           setContent: (html) => page.setContent(html, { waitUntil: "load" }),
           pdf: (opts) => page.pdf(opts),
+          runScript: async (script) => {
+            await page.evaluate(script)
+            return page.content()
+          },
           close: () => page.close()
         }
       }
@@ -357,12 +370,49 @@ export function makeExportServiceLive(options: ExportServiceOptions = {}) {
           })
         )
 
+      const rasterizeLocally = async (html: string): Promise<string> => {
+        const lease = await lifecycle.acquireLease()
+        try {
+          const page = await lease.browser.newPage().catch(async (e: unknown) => {
+            await lease.retire()
+            throw e
+          })
+          try {
+            if (page.runScript === undefined) return ""
+            await page.setContent(html)
+            return await page.runScript(RASTER_SCRIPT)
+          } finally {
+            await page.close().catch(() => undefined)
+          }
+        } finally {
+          await lease.release()
+        }
+      }
+
+      const rasterize: Rasterize = async (fragments) => {
+        const html = rasterPageHtml(fragments)
+        const browserRun = getWorkerBrowserRun()
+        const output = await Effect.runPromise(
+          pdfSlots.withPermits(1)(Effect.tryPromise({
+            try: () =>
+              browserRun !== undefined
+                ? runScriptWithBrowserRun(browserRun, html, RASTER_SCRIPT, RASTER_DONE_SELECTOR)
+                : rasterizeLocally(html),
+            catch: (e) => new ExportError({ reason: "Failed to rasterize DOCX images", cause: e })
+          })).pipe(
+            Effect.timeout("20 seconds"),
+            Effect.catchAll(() => Effect.as(Effect.logWarning("export_rasterize_failed"), ""))
+          )
+        )
+        return readRasterResults(output)
+      }
+
       const exportExamDocx = (
         exam: ExportExam,
         opts: ExportOptions
       ): Effect.Effect<Uint8Array, ExportError> =>
         Effect.tryPromise({
-          try: () => renderExamDocx(exam, opts.variant),
+          try: () => renderExamDocx(exam, opts.variant, rasterize),
           catch: (e) => new ExportError({ reason: "Failed to build DOCX document", cause: e })
         })
 
