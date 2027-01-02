@@ -1,17 +1,22 @@
 import type { PublicExam, PublicExamWithQuestions } from "@teacher-exam/shared"
-import type { ExamSheetMetadata } from "./exam-sheet-types.js"
+
+export type ExamSheetMetadata = {
+  schoolName: string
+  schoolAddress?: string
+  schoolLogo?: string | null
+  academicYear: string
+  examType: string
+  examDate: string
+  durationMinutes: number
+  instructions: string
+}
 
 type ExamMetadataSource = Pick<
   PublicExam,
-  | "schoolName"
-  | "academicYear"
-  | "examType"
-  | "examDate"
-  | "durationMinutes"
-  | "instructions"
+  "schoolName" | "academicYear" | "examType" | "examDate" | "durationMinutes" | "instructions"
 >
 
-function toExamSheetMetadata(exam: ExamMetadataSource): ExamSheetMetadata {
+export function toExamSheetMetadata(exam: ExamMetadataSource): ExamSheetMetadata {
   return {
     schoolName: exam.schoolName ?? "",
     academicYear: exam.academicYear ?? "",
@@ -22,8 +27,6 @@ function toExamSheetMetadata(exam: ExamMetadataSource): ExamSheetMetadata {
   }
 }
 
-function acceptedQuestions(exam: Pick<PublicExamWithQuestions, "questions">) {
+export function acceptedQuestions(exam: Pick<PublicExamWithQuestions, "questions">) {
   return exam.questions.filter((q) => q.status === "accepted")
 }
-
-export { acceptedQuestions, toExamSheetMetadata }

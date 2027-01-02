@@ -15,7 +15,16 @@ import { FigureSvg } from "../figure-svg.js"
 import { MarkdownMath } from "../markdown-math.js"
 import { MathText } from "../math-text.js"
 import { SoalImageView } from "../soal-image-view.js"
-import type { ExamSheetMetadata } from "./exam-sheet-types.js"
+import type { ExamSheetMetadata } from "./exam-metadata.js"
+import type { ExamSheetTab } from "./exam-sheet-controls.js"
+
+type ExamSheetProps = {
+  grade: number
+  metadata: ExamSheetMetadata
+  questions: Array<Question>
+  subjectLabel: string
+  topicsLabel: string
+}
 
 function examDateLabel(value: string): string {
   const trimmed = value.trim()
@@ -23,7 +32,7 @@ function examDateLabel(value: string): string {
   return formatExamDateLabel(trimmed)
 }
 
-function PaperFrame({ children }: { children: ReactNode }) {
+export function PaperFrame({ children }: { children: ReactNode }) {
   return (
     <div
       data-preview-frame
@@ -45,20 +54,7 @@ function PaperFrame({ children }: { children: ReactNode }) {
   )
 }
 
-function PaperHeader({
-  grade,
-  metadata,
-  subjectLabel,
-  topicsLabel
-}: {
-  metadata: Pick<
-    ExamSheetMetadata,
-    "schoolName" | "schoolAddress" | "schoolLogo" | "academicYear" | "examType" | "examDate" | "durationMinutes"
-  >
-  subjectLabel: string
-  grade: number
-  topicsLabel: string
-}) {
+function PaperHeader({ grade, metadata, subjectLabel, topicsLabel }: Omit<ExamSheetProps, "questions">) {
   const address = metadata.schoolAddress?.trim() ?? ""
   return (
     <>
@@ -136,19 +132,7 @@ function TrueFalseTable({ statements }: { statements: ReadonlyArray<{ text: stri
   )
 }
 
-function SoalSection({
-  grade,
-  metadata,
-  questions,
-  subjectLabel,
-  topicsLabel
-}: {
-  metadata: ExamSheetMetadata
-  subjectLabel: string
-  grade: number
-  questions: Array<Question>
-  topicsLabel: string
-}) {
+function SoalSection({ grade, metadata, questions, subjectLabel, topicsLabel }: ExamSheetProps) {
   return (
     <div data-print-section="soal">
       <PaperFrame>
@@ -252,19 +236,7 @@ function AnswerColumn({ questions }: { questions: Array<Question> }) {
   )
 }
 
-function LembarJawabanSection({
-  grade,
-  metadata,
-  questions,
-  subjectLabel,
-  topicsLabel
-}: {
-  metadata: Pick<ExamSheetMetadata, "schoolName" | "academicYear" | "examType" | "examDate" | "durationMinutes">
-  subjectLabel: string
-  grade: number
-  questions: Array<Question>
-  topicsLabel: string
-}) {
+function LembarJawabanSection({ grade, metadata, questions, subjectLabel, topicsLabel }: ExamSheetProps) {
   const left = questions.slice(0, Math.ceil(questions.length / 2))
   const right = questions.slice(Math.ceil(questions.length / 2))
 
@@ -311,19 +283,7 @@ function LembarJawabanSection({
   )
 }
 
-function KunciSection({
-  examType,
-  grade,
-  questions,
-  subjectLabel,
-  topicsLabel
-}: {
-  subjectLabel: string
-  grade: number
-  questions: Array<Question>
-  examType: string
-  topicsLabel: string
-}) {
+function KunciSection({ grade, metadata, questions, subjectLabel, topicsLabel }: ExamSheetProps) {
   const poinPerSoal = pointsPerQuestion(questions.length)
   const totalPoin = questions.length > 0 ? TOTAL_POINTS : 0
 
@@ -333,7 +293,7 @@ function KunciSection({
         <div className="text-center border-b-2 border-black pb-3 mb-5">
           <p className="text-base font-bold uppercase">KUNCI JAWABAN</p>
           <p className="text-sm mt-1">
-            {examType} {subjectLabel} — Kelas {grade} SD
+            {kopLabelFor(metadata.examType)} {subjectLabel} — Kelas {grade} SD
           </p>
           {topicsLabel ? <p className="text-sm mt-0.5">{topicsLabel}</p> : null}
         </div>
@@ -374,91 +334,21 @@ function PembahasanReadonlySection({ markdown }: { markdown: string }) {
   )
 }
 
-function ExamSheetBody({
-  discussionMd,
-  grade,
-  metadata,
-  questions,
-  subjectLabel,
-  topicsLabel
-}: {
-  grade: number
-  metadata: ExamSheetMetadata
-  questions: Array<Question>
-  subjectLabel: string
-  topicsLabel: string
-  discussionMd?: string | null
-}) {
-  const examTypeLabel = kopLabelFor(metadata.examType)
-
-  return (
-    <>
-      <SoalSection
-        metadata={metadata}
-        subjectLabel={subjectLabel}
-        grade={grade}
-        questions={questions}
-        topicsLabel={topicsLabel}
-      />
-      <LembarJawabanSection
-        metadata={metadata}
-        subjectLabel={subjectLabel}
-        grade={grade}
-        questions={questions}
-        topicsLabel={topicsLabel}
-      />
-      <KunciSection
-        subjectLabel={subjectLabel}
-        grade={grade}
-        questions={questions}
-        examType={examTypeLabel}
-        topicsLabel={topicsLabel}
-      />
-      {discussionMd ? <PembahasanReadonlySection markdown={discussionMd} /> : null}
-    </>
-  )
-}
-
-function ExamSheetContent({
-  discussionMd,
-  grade,
-  metadata,
-  questions,
-  screenTab,
-  subjectLabel,
-  topicsLabel
-}: {
-  grade: number
-  metadata: ExamSheetMetadata
-  questions: Array<Question>
-  subjectLabel: string
-  topicsLabel: string
-  discussionMd?: string | null
-  screenTab: "semua" | "soal" | "lj" | "kunci" | "pembahasan"
-}) {
+/** Printable sheet parts; `children` follow them inside the same print area. */
+export function ExamSheetContent(
+  { children, discussionMd, screenTab, ...sheet }: ExamSheetProps & {
+    discussionMd?: string | null
+    screenTab: ExamSheetTab
+    children?: ReactNode
+  }
+) {
   return (
     <div data-print-content data-screen-tab={screenTab} className="space-y-6">
-      <ExamSheetBody
-        grade={grade}
-        metadata={metadata}
-        questions={questions}
-        subjectLabel={subjectLabel}
-        topicsLabel={topicsLabel}
-        {...(discussionMd !== undefined ? { discussionMd } : {})}
-      />
+      <SoalSection {...sheet} />
+      <LembarJawabanSection {...sheet} />
+      <KunciSection {...sheet} />
+      {discussionMd ? <PembahasanReadonlySection markdown={discussionMd} /> : null}
+      {children}
     </div>
   )
-}
-
-export {
-  ExamSheetBody,
-  ExamSheetContent,
-  KunciSection,
-  LembarJawabanSection,
-  McqOptionsList,
-  PaperFrame,
-  PaperHeader,
-  PembahasanReadonlySection,
-  SoalSection,
-  TrueFalseTable
 }
