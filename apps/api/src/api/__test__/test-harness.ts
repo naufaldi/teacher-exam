@@ -25,9 +25,7 @@ import { QuestionsLive } from "../handlers/questions"
 import { ResultsLive } from "../handlers/results"
 import { PublicSessionsLive, SessionsLive } from "../handlers/sessions"
 import { TemplatesLive } from "../handlers/templates"
-import { adjustGenerateResponseStatus } from "../lib/generate-response"
-import { sanitizePublicSessionDecodeError } from "../lib/public-session-decode-error"
-import { attachRateLimitHeaders } from "../lib/rate-limit-response"
+import { finishApiResponse } from "../lib/generate-response"
 import { AuthorizationLive, TestAuthorizationLive } from "../middleware/auth"
 import {
   createTestPublicBankIpRateLimitLive,
@@ -184,9 +182,7 @@ export function buildTestHandler(opts: Parameters<typeof createHttpApiTestLayer>
   return {
     request: async (path: string, init?: RequestInit) => {
       const request = new Request(`http://localhost${path}`, init)
-      const response = await handler(request)
-      const withRateLimit = await attachRateLimitHeaders(response)
-      return adjustGenerateResponseStatus(request, await sanitizePublicSessionDecodeError(request, withRateLimit))
+      return finishApiResponse(request, await handler(request))
     },
     dispose
   }

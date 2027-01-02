@@ -1,15 +1,9 @@
 import type { Auth } from "better-auth"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { logError } from "../../lib/server-log"
-import { applyCors, corsPreflightResponse } from "../auth-cors"
-import { isAuthPath, isHttpApiPath } from "./migrated-routes"
 import { nodeRequestToWebRequest, writeWebResponse } from "./node-http"
-import {
-  handlePdfUploadDelete,
-  handlePdfUploadGetDetail,
-  handlePdfUploadGetList,
-  handlePdfUploadPost
-} from "./pdf-upload-route"
+import { nodePdfUploads } from "./pdf-upload-route"
+import { routeApiRequest } from "./route-request"
 
 export type BridgeServer = {
   readonly server: ReturnType<typeof createServer>
@@ -57,60 +51,12 @@ async function handleRequest(
 ): Promise<void> {
   const pathname = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`).pathname
 
-  if (isAuthPath(pathname)) {
-    const webReq = await nodeRequestToWebRequest(req)
-
-    if (webReq.method === "OPTIONS") {
-      await writeWebResponse(res, corsPreflightResponse(webReq))
-      return
-    }
-
-    const authResponse = await opts.authHandler(webReq)
-    await writeWebResponse(res, applyCors(webReq, authResponse))
-    return
-  }
-
-  const pdfUploadDetailMatch = /^\/api\/pdf-uploads\/([^/]+)$/.exec(pathname)
-  const isPdfUploadPath = pathname === "/api/pdf-uploads" || pdfUploadDetailMatch !== null
-
-  if (isPdfUploadPath && req.method === "OPTIONS") {
-    const webReq = await nodeRequestToWebRequest(req)
-    await writeWebResponse(res, corsPreflightResponse(webReq))
-    return
-  }
-
-  if (pathname === "/api/pdf-uploads" && req.method === "GET") {
-    const webReq = await nodeRequestToWebRequest(req)
-    const response = await handlePdfUploadGetList(webReq)
-    await writeWebResponse(res, applyCors(webReq, response))
-    return
-  }
-
-  if (pathname === "/api/pdf-uploads" && req.method === "POST") {
-    const webReq = await nodeRequestToWebRequest(req)
-    const response = await handlePdfUploadPost(webReq)
-    await writeWebResponse(res, applyCors(webReq, response))
-    return
-  }
-
-  if (pdfUploadDetailMatch) {
-    const webReq = await nodeRequestToWebRequest(req)
-    const pdfUploadId = pdfUploadDetailMatch[1] ?? ""
-    if (req.method === "GET") {
-      const response = await handlePdfUploadGetDetail(webReq, pdfUploadId)
-      await writeWebResponse(res, applyCors(webReq, response))
-      return
-    }
-    if (req.method === "DELETE") {
-      const response = await handlePdfUploadDelete(webReq, pdfUploadId)
-      await writeWebResponse(res, applyCors(webReq, response))
-      return
-    }
-  }
-
-  if (isHttpApiPath(pathname)) {
-    const webReq = await nodeRequestToWebRequest(req)
-    const response = await opts.httpApiHandler(webReq)
+  if (pathname.startsWith("/api/")) {
+    const response = await routeApiRequest(await nodeRequestToWebRequest(req), {
+      auth: (request) => opts.authHandler(request),
+      pdfUploads: nodePdfUploads,
+      api: opts.httpApiHandler
+    })
     await writeWebResponse(res, response)
     return
   }

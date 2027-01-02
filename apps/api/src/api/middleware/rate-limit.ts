@@ -8,10 +8,10 @@ import {
   createRateLimitChecker,
   GLOBAL_RATE_WINDOWS,
   persistedRateLimitsEnabled,
-  type RateLimitChecker,
-  takePersistedRateLimitHit
+  type RateWindow
 } from "../lib/rate-limit-core"
 import { oncePerRequest } from "../lib/request-session"
+import { enforceHit, type TakeHit, takeHitFrom } from "./ip-rate-limit"
 
 export class GlobalRateLimit extends HttpApiMiddleware.Tag<GlobalRateLimit>()("GlobalRateLimit", {
   failure: ApiRateLimited
@@ -22,111 +22,42 @@ export class AiGenerateRateLimit extends HttpApiMiddleware.Tag<AiGenerateRateLim
   { failure: ApiRateLimited }
 ) {}
 
-function makeRateLimitMiddleware(checker: RateLimitChecker): GlobalRateLimit["Type"] {
+type TestOpts = { windows: ReadonlyArray<RateWindow>; now?: () => number }
+
+function makeRateLimitMiddleware<T>(take: TakeHit, anonymousUserId?: string): T {
   return Effect.gen(function*() {
     const request = yield* HttpServerRequest.HttpServerRequest
     const session = yield* Effect.tryPromise({
       try: () => oncePerRequest(request, () => auth.api.getSession({ headers: request.headers })),
       catch: () => null
     })
-    if (!session?.user) {
-      return
-    }
-    const result = checker.check(session.user.id)
-    if (!result.allowed) {
-      return yield* Effect.fail(
-        new ApiRateLimited({
-          error: "Terlalu banyak permintaan. Silakan coba lagi sebentar.",
-          code: "RATE_LIMITED",
-          retryAfterSec: result.retryAfterSec
-        })
-      )
-    }
-  }) as unknown as GlobalRateLimit["Type"]
+    const userId = session?.user ? session.user.id : anonymousUserId
+    if (userId === undefined) return
+    yield* enforceHit(take, userId, Date.now())
+  }) as unknown as T
 }
 
-function makeTestRateLimitMiddleware(checker: RateLimitChecker): AiGenerateRateLimit["Type"] {
-  return Effect.gen(function*() {
-    const request = yield* HttpServerRequest.HttpServerRequest
-    const session = yield* Effect.tryPromise({
-      try: () => oncePerRequest(request, () => auth.api.getSession({ headers: request.headers })),
-      catch: () => null
-    })
-    const userId = session?.user?.id ?? "test-user"
-    const result = checker.check(userId)
-    if (!result.allowed) {
-      return yield* Effect.fail(
-        new ApiRateLimited({
-          error: "Terlalu banyak permintaan. Silakan coba lagi sebentar.",
-          code: "RATE_LIMITED",
-          retryAfterSec: result.retryAfterSec
-        })
-      )
-    }
-  }) as unknown as AiGenerateRateLimit["Type"]
-}
+const testHits = (opts: TestOpts) => takeHitFrom(createRateLimitChecker(opts.windows, opts))
+const persistedAiHit = takeHitFrom(AI_GENERATE_RATE_WINDOWS)
 
 export const GlobalRateLimitLive = Layer.succeed(
   GlobalRateLimit,
-  makeRateLimitMiddleware(createRateLimitChecker(GLOBAL_RATE_WINDOWS))
+  makeRateLimitMiddleware(takeHitFrom(createRateLimitChecker(GLOBAL_RATE_WINDOWS)))
 )
-
-function makePersistedAiRateLimitMiddleware(): AiGenerateRateLimit["Type"] {
-  return Effect.gen(function*() {
-    const request = yield* HttpServerRequest.HttpServerRequest
-    const session = yield* Effect.tryPromise({
-      try: () => oncePerRequest(request, () => auth.api.getSession({ headers: request.headers })),
-      catch: () => null
-    })
-    if (!session?.user) {
-      return
-    }
-    const result = yield* takePersistedRateLimitHit(
-      `ai:${session.user.id}`,
-      AI_GENERATE_RATE_WINDOWS,
-      Date.now()
-    ).pipe(Effect.orDie)
-    if (!result.allowed) {
-      return yield* Effect.fail(
-        new ApiRateLimited({
-          error: "Terlalu banyak permintaan. Silakan coba lagi sebentar.",
-          code: "RATE_LIMITED",
-          retryAfterSec: result.retryAfterSec
-        })
-      )
-    }
-  }) as unknown as AiGenerateRateLimit["Type"]
-}
 
 export const AiGenerateRateLimitLive = Layer.succeed(
   AiGenerateRateLimit,
-  (persistedRateLimitsEnabled()
-    ? makePersistedAiRateLimitMiddleware()
-    : makeRateLimitMiddleware(createRateLimitChecker(AI_GENERATE_RATE_WINDOWS))) as unknown as AiGenerateRateLimit[
-      "Type"
-    ]
+  makeRateLimitMiddleware(
+    persistedRateLimitsEnabled()
+      ? (userId, nowMs) => persistedAiHit(`ai:${userId}`, nowMs)
+      : takeHitFrom(createRateLimitChecker(AI_GENERATE_RATE_WINDOWS))
+  )
 )
 
-export function createTestGlobalRateLimitLive(opts: {
-  windows: ReadonlyArray<{ windowMs: number; max: number }>
-  now?: () => number
-}) {
-  const now = opts.now
-  const checker = createRateLimitChecker(
-    opts.windows,
-    now !== undefined ? { now } : {}
-  )
-  return Layer.succeed(GlobalRateLimit, makeRateLimitMiddleware(checker))
+export function createTestGlobalRateLimitLive(opts: TestOpts) {
+  return Layer.succeed(GlobalRateLimit, makeRateLimitMiddleware(testHits(opts)))
 }
 
-export function createTestAiGenerateRateLimitLive(opts: {
-  windows: ReadonlyArray<{ windowMs: number; max: number }>
-  now?: () => number
-}) {
-  const now = opts.now
-  const checker = createRateLimitChecker(
-    opts.windows,
-    now !== undefined ? { now } : {}
-  )
-  return Layer.succeed(AiGenerateRateLimit, makeTestRateLimitMiddleware(checker))
+export function createTestAiGenerateRateLimitLive(opts: TestOpts) {
+  return Layer.succeed(AiGenerateRateLimit, makeRateLimitMiddleware(testHits(opts), "test-user"))
 }

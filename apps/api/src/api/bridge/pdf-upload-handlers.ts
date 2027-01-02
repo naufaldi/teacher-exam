@@ -157,98 +157,50 @@ export function makePdfUploadHandlers(
   pageCountSpeed: ParseSpeeds = ParseSpeeds.Slow,
   ingestNow = false
 ): PdfUploadHandlers {
-  async function getList(request: Request): Promise<Response> {
+  async function respond<A>(
+    effect: Effect.Effect<
+      A,
+      PdfUploadValidationError | ObjectStorageError | ApiDatabaseError,
+      DbClient | SqlClient | ObjectStorage
+    >,
+    success: (value: A) => Response = (value) => Response.json(value, { status: 200 })
+  ): Promise<Response> {
+    const result = await run(effect.pipe(Effect.either))
+    return result._tag === "Left" ? mapPdfUploadError(result.left) : success(result.right)
+  }
+
+  const guarded = <Args extends Array<string>>(
+    handle: (userId: string, request: Request, ...args: Args) => Promise<Response>
+  ) =>
+  async (request: Request, ...args: Args): Promise<Response> => {
     const userId = await getUserIdFromRequest(run, request)
     if (!userId) {
       return Response.json({ error: "Unauthorized" }, { status: 401 })
     }
-
-    const rateLimited = checkPdfUploadRateLimit(userId)
-    if (rateLimited !== null) {
-      return rateLimited
-    }
-
-    const result = await run(
-      listPdfUploads(userId).pipe(Effect.either)
-    )
-    if (result._tag === "Left") {
-      return mapPdfUploadError(result.left)
-    }
-    return Response.json(result.right, { status: 200 })
+    return checkPdfUploadRateLimit(userId) ?? handle(userId, request, ...args)
   }
 
-  async function getDetail(request: Request, pdfUploadId: string): Promise<Response> {
-    const userId = await getUserIdFromRequest(run, request)
-    if (!userId) {
-      return Response.json({ error: "Unauthorized" }, { status: 401 })
-    }
-
-    const rateLimited = checkPdfUploadRateLimit(userId)
-    if (rateLimited !== null) {
-      return rateLimited
-    }
-
-    const result = await run(
-      getPdfUploadDetail(userId, pdfUploadId).pipe(Effect.either)
-    )
-    if (result._tag === "Left") {
-      return mapPdfUploadError(result.left)
-    }
-    return Response.json(result.right, { status: 200 })
+  return {
+    getList: guarded((userId) => respond(listPdfUploads(userId))),
+    getDetail: guarded((userId, _request, pdfUploadId: string) => respond(getPdfUploadDetail(userId, pdfUploadId))),
+    remove: guarded((userId, _request, pdfUploadId: string) =>
+      respond(softDeletePdfUpload(userId, pdfUploadId), () => new Response(null, { status: 204 }))
+    ),
+    post: guarded(async (userId, request) => {
+      const uploaded = await readUploadedFileWithinLimit(request)
+      if (uploaded._tag === "TooLarge") {
+        return pdfTooLargeResponse()
+      }
+      if (uploaded._tag === "Invalid") {
+        return Response.json({ error: "Invalid multipart body" }, { status: 400 })
+      }
+      if (uploaded._tag === "Missing") {
+        return Response.json({ error: "Field file wajib berisi PDF." }, { status: 400 })
+      }
+      return respond(
+        createPdfUpload(userId, uploaded.file, pageCountSpeed, ingestNow),
+        (created) => Response.json(created, { status: 201 })
+      )
+    })
   }
-
-  async function remove(request: Request, pdfUploadId: string): Promise<Response> {
-    const userId = await getUserIdFromRequest(run, request)
-    if (!userId) {
-      return Response.json({ error: "Unauthorized" }, { status: 401 })
-    }
-
-    const rateLimited = checkPdfUploadRateLimit(userId)
-    if (rateLimited !== null) {
-      return rateLimited
-    }
-
-    const result = await run(
-      softDeletePdfUpload(userId, pdfUploadId).pipe(Effect.either)
-    )
-    if (result._tag === "Left") {
-      return mapPdfUploadError(result.left)
-    }
-    return new Response(null, { status: 204 })
-  }
-
-  async function post(request: Request): Promise<Response> {
-    const userId = await getUserIdFromRequest(run, request)
-    if (!userId) {
-      return Response.json({ error: "Unauthorized" }, { status: 401 })
-    }
-
-    const rateLimited = checkPdfUploadRateLimit(userId)
-    if (rateLimited !== null) {
-      return rateLimited
-    }
-
-    const uploaded = await readUploadedFileWithinLimit(request)
-    if (uploaded._tag === "TooLarge") {
-      return pdfTooLargeResponse()
-    }
-    if (uploaded._tag === "Invalid") {
-      return Response.json({ error: "Invalid multipart body" }, { status: 400 })
-    }
-    if (uploaded._tag === "Missing") {
-      return Response.json({ error: "Field file wajib berisi PDF." }, { status: 400 })
-    }
-
-    const result = await run(
-      createPdfUpload(userId, uploaded.file, pageCountSpeed, ingestNow).pipe(Effect.either)
-    )
-
-    if (result._tag === "Left") {
-      return mapPdfUploadError(result.left)
-    }
-
-    return Response.json(result.right, { status: 201 })
-  }
-
-  return { getList, getDetail, remove, post }
 }
