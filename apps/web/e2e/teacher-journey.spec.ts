@@ -57,7 +57,7 @@ async function review(page: Page): Promise<void> {
 async function finalize(page: Page): Promise<void> {
   await click(page, /tanggal ujian/i)
   await page.getByRole("grid").getByRole("button", { name: /\b15\b/ }).click()
-  await click(page, /^finalisasi/i)
+  await button(page, /^finalisasi/i).press("Enter")
   await page.waitForURL(/\/preview/)
   assert.equal(await examStatus(page), "final")
   await visible(page.getByText(EDITED))
