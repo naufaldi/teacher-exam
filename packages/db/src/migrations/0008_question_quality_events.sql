@@ -1,5 +1,6 @@
 CREATE TABLE `question_quality_events` (
 	`id` text PRIMARY KEY NOT NULL,
+	`exam_id` text NOT NULL,
 	`question_id` text NOT NULL,
 	`kind` text NOT NULL,
 	`model` text NOT NULL,
@@ -15,8 +16,9 @@ CREATE TABLE `question_quality_events` (
 	`findings` text,
 	`direction` text,
 	`created_at` integer DEFAULT (cast(strftime('%s','now') as integer) * 1000) NOT NULL,
-	FOREIGN KEY (`question_id`) REFERENCES `questions`(`id`) ON UPDATE no action ON DELETE cascade
+	FOREIGN KEY (`exam_id`) REFERENCES `exams`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
+CREATE INDEX `question_quality_events_exam_id_idx` ON `question_quality_events` (`exam_id`);--> statement-breakpoint
 CREATE INDEX `question_quality_events_question_id_idx` ON `question_quality_events` (`question_id`);--> statement-breakpoint
 CREATE INDEX `question_quality_events_created_at_idx` ON `question_quality_events` (`created_at`);

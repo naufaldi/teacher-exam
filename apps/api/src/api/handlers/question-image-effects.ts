@@ -10,6 +10,7 @@ import {
 } from "@teacher-exam/shared"
 import { and, eq } from "drizzle-orm"
 import { Effect, Schema } from "effect"
+import { traceOperation } from "../../lib/ai-tracing"
 import { isAiTimeout } from "../../lib/effect-ai/errors"
 import { AI_TIMEOUT_MESSAGE } from "../../lib/effect-ai/provider-http"
 import { detectGptImageMediaType, stimulusSvgPrompt } from "../../lib/gpt-image"
@@ -75,7 +76,7 @@ export function setQuestionImageEffect(id: string, payload: unknown) {
     const { db, row } = yield* loadOwnedQuestion(id)
     const question = rowToQuestion(row)
     const image = yield* parsed.right.route === "svg"
-      ? drawSvgImage(question.text)
+      ? traceOperation("question.image", drawSvgImage(question.text))
       : drawModelImage(question.text)
     const next: Question = { ...question, image }
     const cols = questionToRow(next)

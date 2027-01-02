@@ -1,14 +1,15 @@
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
 import { boolInt, createdAtMs, idText } from "./columns"
 import { examSubjectEnum, reviewModeEnum, sourceModeEnum } from "./enums"
-import { questions } from "./questions"
+import { exams } from "./exams"
 
-export const questionQualityKinds = ["generated", "edited", "replaced", "undone"] as const
+export const questionQualityKinds = ["generated", "edited", "replaced", "undone", "deleted"] as const
 
 /** Content-free record of how teachers treat each generated question. */
 export const questionQualityEvents = sqliteTable("question_quality_events", {
   id: idText(),
-  questionId: text("question_id").notNull().references(() => questions.id, { onDelete: "cascade" }),
+  examId: text("exam_id").notNull().references(() => exams.id, { onDelete: "cascade" }),
+  questionId: text("question_id").notNull(),
   kind: text("kind", { enum: questionQualityKinds }).notNull(),
   model: text("model").notNull(),
   promptVersion: text("prompt_version").notNull(),
@@ -24,6 +25,7 @@ export const questionQualityEvents = sqliteTable("question_quality_events", {
   direction: text("direction"),
   createdAt: createdAtMs()
 }, (t) => [
+  index("question_quality_events_exam_id_idx").on(t.examId),
   index("question_quality_events_question_id_idx").on(t.questionId),
   index("question_quality_events_created_at_idx").on(t.createdAt)
 ])

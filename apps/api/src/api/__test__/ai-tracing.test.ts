@@ -8,7 +8,7 @@ import { processQueuedGenerationJobs } from "../../jobs/generation-worker"
 import { generateExam } from "../../lib/ai-generate"
 import { makeFakeQuestionShape } from "../../lib/ai-generate-mappers"
 import { promptVersion } from "../../lib/ai-provenance"
-import { flushAiTraces, withTraceFlush } from "../../lib/ai-tracing"
+import { flushAiTraces, openTrace, withTraceFlush } from "../../lib/ai-tracing"
 import { buildHttpApiTestApp } from "../../routes/__test__/http-api-setup"
 import { createDefaultAiService } from "../../services/AiService"
 import { CurriculumService } from "../services/curriculum-service"
@@ -318,7 +318,7 @@ describe("AI tracing", () => {
     for (const log of logs) expect(log.traceId).toBe(root.traceId)
   })
 
-  it("traces regeneration, validation and streamed discussion", async () => {
+  it("traces regeneration, validation, SVG drawing and streamed discussion", async () => {
     replies = [valid]
     await generate()
     await flushAiTraces()
@@ -373,11 +373,43 @@ describe("AI tracing", () => {
           response: { status: "completed", usage: { input_tokens: 30, output_tokens: 20, total_tokens: 50 } }
         }
       ]
+      replies = [() => openAiReply(`<svg xmlns="http://www.w3.org/2000/svg"><rect width="5" height="5"/></svg>`)]
+      expect((await post(`/api/questions/${question}/image`, { route: "svg" })).status).toBe(200)
+      const drawing = await spans()
+      expectOneTrace(drawing, "question.image")
+      expect(modelSpans(drawing).map((s) => s.name)).toEqual(["model.generateText"])
+
+      exported = []
+      replies = [() => openAiReply(OUTPUT)]
+      expect((await post(`/api/questions/${question}/image`, { route: "svg" })).status).toBe(502)
+      expect(expectOneTrace(await spans(), "question.image").error).toBe(true)
+
+      exported = []
+      fixture.store.exec("UPDATE exams SET status = 'final'")
       replies = [() => new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""))]
-      await Effect.runPromise(Stream.runCollect(service().streamDiscussion({ system: "s", user: "u" })))
+      const deferred: Array<Promise<unknown>> = []
+      const streamed = await withTraceFlush(
+        () => post(`/api/exams/${exam}/discussion`),
+        (promise) => deferred.push(promise)
+      )
+      expect(deferred).toHaveLength(1)
+      expect(await streamed.text()).toContain("event: done")
+      await Promise.all(deferred)
       const discussion = await spans()
-      expectOneTrace(discussion, "exam.discussion")
+      expect(expectOneTrace(discussion, "exam.discussion")).toMatchObject({
+        error: false,
+        attrs: { subject: "bahasa_indonesia", grade: 6, questions_count: 5, replaces: false }
+      })
       expect(modelSpans(discussion)[0]!.attrs["gen_ai.usage.output_tokens"]).toBe(20)
+      expect(exported[0]!.body).not.toContain(OUTPUT)
+
+      exported = []
+      replies = [() => new Response("", { status: 503 })]
+      expect(await (await post(`/api/exams/${exam}/discussion?replace=true`)).text()).toContain("event: error")
+      expect(expectOneTrace(await spans(), "exam.discussion")).toMatchObject({
+        error: true,
+        attrs: { replaces: true }
+      })
     } finally {
       await app.dispose()
     }
@@ -402,7 +434,12 @@ describe("AI tracing", () => {
     replies = [() => new Response("", { status: 503 })]
     const deferred: Array<Promise<unknown>> = []
     await withTraceFlush(
-      () => Effect.runPromise(Effect.exit(Stream.runDrain(service().streamDiscussion({ system: "s", user: "u" })))),
+      async () => {
+        const trace = openTrace("exam.discussion", {})
+        void Effect.runPromise(
+          Effect.exit(trace(Stream.runDrain(service().streamDiscussion({ system: "s", user: "u" }))))
+        )
+      },
       (promise) => deferred.push(promise)
     )
     expect(deferred).toHaveLength(1)

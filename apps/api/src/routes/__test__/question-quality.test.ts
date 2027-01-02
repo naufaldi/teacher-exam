@@ -71,6 +71,18 @@ async function send(path: string, method: string, body: unknown) {
   })
   expect(res.status).toBe(200)
 }
+async function call(path: string, method: string, body?: unknown) {
+  const res = await app.request(`/api/${path}`, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  })
+  expect(res.status).toBeLessThan(300)
+  return await res.json() as { id: string; questions: Array<{ id: string }> }
+}
+const remove = (id: string | undefined) => call(`questions/${id}`, "DELETE")
+const examId = () => fixture.store.prepare("SELECT id FROM exams LIMIT 1").pluck().get() as string
+
 const patch = (id: string | undefined, body: unknown) => send(`${id}`, "PATCH", body)
 const replace = (id: string | undefined) => send(`${id}/regenerate`, "POST", { hint: "PetunjukRahasia" })
 
@@ -200,37 +212,67 @@ describe("question quality events", () => {
     ])
   })
 
-  it("ignores questions that were copied or built from the bank", async () => {
-    fixture.store.exec(`
-      INSERT INTO exams (id, user_id, title, grade, difficulty) VALUES ('copy', 'teacher', 'Salinan', 5, 'sedang');
-      INSERT INTO questions (id, exam_id, number, text, option_a, option_b, option_c, option_d, correct_answer)
-        VALUES ('copied', 'copy', 1, 'Soal', 'A', 'B', 'C', 'D', 'a');
-    `)
-    await patch("copied", { text: "Baru" })
-    await replace("copied")
-    expect(events()).toEqual([])
+  it("keeps a deleted question's history and records the deletion", async () => {
+    const [id] = await generate()
+    await patch(id, { text: "Baru" })
+    fixture.store.prepare("UPDATE questions SET payload = ? WHERE id = ?").run(
+      JSON.stringify({ qualityFindings: [{ code: "answer_balance", message: "Rahasia" }] }),
+      id
+    )
+    await remove(id)
+    expect(changes()).toEqual([
+      { kind: "edited", fields: "text", size: expect.any(Number), key: 0 },
+      { kind: "deleted", fields: null, size: null, key: 0 }
+    ])
+    expect(events("deleted")[0]).toMatchObject({
+      exam_id: examId(),
+      question_id: id,
+      model: "gpt-6-luna",
+      findings: "answer_balance"
+    })
+    expect(events("generated")).toHaveLength(5)
   })
 
-  it("never blocks generation, edits or replacement when recording fails", async () => {
+  it("ignores reordering, hand-written questions and copies", async () => {
+    const ids = await generate()
+    await call(`exams/${examId()}/questions/order`, "PUT", { questionIds: [...ids].reverse() })
+    const sheet = await call(`exams/${examId()}/questions`, "POST", {
+      _tag: "mcq_single",
+      text: "Soal tulisan guru",
+      options: { a: "Satu", b: "Dua", c: "Tiga", d: "Empat" },
+      correct: "c"
+    })
+    const copy = await call(`exams/${examId()}/duplicate`, "POST")
+    for (const id of [sheet.questions.at(-1)?.id, copy.questions[0]?.id]) {
+      await patch(id, { text: "Baru" })
+      await replace(id)
+      await remove(id)
+    }
+    expect(changes()).toEqual([])
+    expect(events()).toHaveLength(5)
+  })
+
+  it("never blocks generation, edits, replacement or deletion when recording fails", async () => {
     fixture.store.exec("DROP TABLE question_quality_events")
     const [id] = await generate()
     await patch(id, { text: "Baru" })
     await replace(id)
+    await remove(id)
   })
 
-  it("drops events after 90 days and with their question", async () => {
+  it("drops events after 90 days and with their exam", async () => {
     const [old, removed] = await generate()
     await patch(removed, { text: "Baru" })
     fixture.store.prepare("UPDATE question_quality_events SET created_at = ? WHERE question_id = ?")
       .run(Date.now() - 91 * 86_400_000, old)
     await run(processQueuedGenerationJobs(ai()))
     expect(events()).toHaveLength(5)
-    fixture.store.prepare("DELETE FROM questions WHERE id = ?").run(removed)
-    expect(events()).toHaveLength(3)
+    fixture.store.exec("DELETE FROM exams")
+    expect(events()).toHaveLength(0)
   })
 
   it("reports rates per review mode through the documented query", async () => {
-    const [edited, rekeyed, replaced, undone] = await generate()
+    const [edited, rekeyed, replaced, undone, deleted] = await generate()
     await generate({ reviewMode: "fast" })
     await patch(edited, { text: "Baru" })
     await patch(edited, { text: "Baru lagi" })
@@ -238,6 +280,7 @@ describe("question quality events", () => {
     await replace(replaced)
     await replace(undone)
     await send(`${undone}/undo-regenerate`, "POST", {})
+    await remove(deleted)
 
     const guide = readFileSync(new URL("../../../../../docs/ops/QUESTION-QUALITY.md", import.meta.url), "utf8")
     const [rates, ...others] = [...guide.matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => m[1]!)
@@ -250,16 +293,18 @@ describe("question quality events", () => {
         unchanged_pct: 100,
         edited_pct: 0,
         key_changed_pct: 0,
-        replaced_pct: 0
+        replaced_pct: 0,
+        deleted_pct: 0
       },
       {
         ...shared,
         review_mode: "slow",
         questions: 5,
-        unchanged_pct: 40,
+        unchanged_pct: 20,
         edited_pct: 40,
         key_changed_pct: 20,
-        replaced_pct: 20
+        replaced_pct: 20,
+        deleted_pct: 20
       }
     ])
     for (const query of others) expect(fixture.store.prepare(query).all().length).toBeGreaterThan(0)

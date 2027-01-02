@@ -102,11 +102,11 @@ The test prints the report and runs with the API suite in CI in about two second
 
 Repair rounds and parallel parts reuse the material retrieved for their generation, and the answer-key check reads its first 12,000 characters.
 
-Question replacement and curriculum validation rebuild the material through `resolveExamGrounding`, which calls the same `resolveRetrievalContext`. Replacement searches the PDF for the question's topic with the budget for one question; validation uses the exam's topics and question count. When the PDF is gone or too short, `combine` falls back to the textbook and `pdf_guru` to the topic alone.
+Question replacement and curriculum validation rebuild the material through `resolveExamGrounding`, which calls the same `resolveRetrievalContext`. Replacement searches the PDF for the question's topic with the budget for one question; validation uses the exam's topics and question count. When the PDF is gone or too short, `combine` falls back to the textbook and `pdf_guru` to the topic alone. A hand-written question has no topic, so its replacement searches with the exam's topics. Copies made by the owner keep the PDF; a copy of another teacher's sheet does not, and falls back the same way.
 
 ### Chunks
 
-Chunks hold at most 1,500 characters. Cuts prefer a paragraph break or heading in the second half of the window, with no overlap. Otherwise they fall at a sentence end, a line break or a space, keeping up to 200 characters of overlap. PDFs uploaded earlier keep their old chunks, which still work.
+Chunks hold at most 1,500 characters. Cuts prefer a paragraph break or heading in the second half of the window, with no overlap. Otherwise they fall at a sentence end, a line break or a space, keeping up to 200 characters of overlap. Immediate ingest at upload and the queued ingest job cut chunks the same way. PDFs uploaded earlier keep their old chunks, which still work.
 
 ### Errors
 

@@ -95,7 +95,7 @@ const uploadPdf = (db: Database.Database, pages: ReadonlyArray<string>) =>
     yield* storage.putObject(key, bytes, "application/pdf")
     db.prepare("INSERT INTO pdf_uploads (id,user_id,file_name,file_size,storage_key) VALUES (?,?,'eval.pdf',?,?)")
       .run(id, USER, bytes.length, key)
-    yield* runIngestJob(id, yield* enqueueIngestJob(id))
+    yield* runIngestJob(id, yield* enqueueIngestJob(id), bytes)
     return id
   })
 

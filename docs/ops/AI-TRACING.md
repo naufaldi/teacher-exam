@@ -25,11 +25,12 @@ To turn tracing off, remove either key.
 | `exam.generate` | `retrieval`, one `model.*` span per model call, `parse`, `answer_key_check` when requested, `quality` |
 | `question.regenerate` | `retrieval`, one `model.*` span per model call, `quality` |
 | `exam.validate` | `retrieval`, one `model.*` span per model call |
-| `exam.discussion`, `question.image` | one `model.*` span per model call |
+| `exam.discussion` | one `model.streamText` span |
+| `question.image` | one `model.*` span: `generateImage` for a generated picture, `generateText` for an SVG drawing |
 
 Every span carries `langfuse.version`, a fingerprint of the generation, repair, replacement and answer-key prompts that changes whenever their wording changes.
 
-Generation traces carry `outcome_id` (equal to `generation_outcomes.id`), `mode`, `subject`, `grade`, `exam_type`, `source_mode`, `review_mode`, `questions_target`, `questions_count`, `answer_key_check`, `parts` (parallel parts), `repair_rounds`, `outcome` and `failure_stage`. Replacement traces carry the same exam settings plus `question_type`, `direction` and `grounding`. The root span also has `cost_usd`.
+Generation traces carry `outcome_id` (equal to `generation_outcomes.id`), `mode`, `subject`, `grade`, `exam_type`, `source_mode`, `review_mode`, `questions_target`, `questions_count`, `answer_key_check`, `parts` (parallel parts), `repair_rounds`, `outcome` and `failure_stage`. Replacement traces carry the same exam settings plus `question_type`, `direction` and `grounding`. Discussion traces carry `subject`, `grade`, `exam_type`, `questions_count` and `replaces` (true when the teacher regenerated an existing pembahasan). A discussion stream keeps running and is traced even if the browser disconnects, and a failed save marks the trace failed. The root span also has `cost_usd`.
 
 The `quality` span holds the share of questions passing each [quality check](AI-GENERATION.md), from 0 to 1, plus `overall`. On a replacement it holds `overall` and only the failed checks. `answer_key_mismatch` appears only when the key check solved at least one question. The `answer_key_check` span records `mode`, `checked`, `solved` and `mismatches`, parents its model call, and is marked failed with an `error_kind` when the check fails.
 
@@ -47,4 +48,4 @@ Traces hold metadata only: fixed-list settings, counts, timings, model names and
 
 ## Delivery
 
-Each trace is sent once, in the background, when the operation ends. On Workers the send is kept alive with `ctx.waitUntil`. A failed or slow export (5 second limit) is dropped and logged as `ai_trace_export_failed`. It never fails or delays generation.
+Each trace is sent once, in the background, when the operation ends. On Workers the send is kept alive with `ctx.waitUntil`, including for a discussion stream that outlasts the start of the response. A failed or slow export (5 second limit) is dropped and logged as `ai_trace_export_failed`. It never fails or delays generation.

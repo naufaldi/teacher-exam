@@ -5,7 +5,7 @@ import { duplicateExamTitle, resolveExamSubjectLabel, UpdateExamInputSchema } fr
 import type { ExamShareResponse, ExamWithQuestions } from "@teacher-exam/shared"
 import { and, desc, eq, getTableColumns, sql } from "drizzle-orm"
 import { Effect } from "effect"
-import { traceOperation } from "../../lib/ai-tracing"
+import { openTrace, traceOperation } from "../../lib/ai-tracing"
 import { cloneExam, COPIED_EXAM_FIELDS } from "../../lib/exam-clone"
 import { buildExamUpdateData } from "../../lib/exams-mutations"
 import { examHasActiveSession, fetchExamWithQuestions, toExam } from "../../lib/exams-query"
@@ -454,7 +454,14 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
               )
               const updated = yield* fetchExamWithQuestions(id)
               return JSON.stringify(updated ?? { error: "Failed to retrieve updated exam" })
-            }).pipe(Effect.provideService(DbClient, db))
+            }).pipe(Effect.provideService(DbClient, db)),
+          openTrace("exam.discussion", {
+            subject: exam.subject ?? "custom",
+            grade: exam.grade,
+            exam_type: exam.examType,
+            questions_count: questionRows.length,
+            replaces: exam.discussionMd !== null
+          })
         ))
       }))
     .handle("generateStream", ({ path }: { path: { id: string } }) =>

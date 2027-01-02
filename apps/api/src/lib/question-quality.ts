@@ -33,7 +33,7 @@ export function recordGeneratedQuestions<E>(
     const pdfAttached = (input.sourceMode ?? "default") !== "default" && input.includePdfImages === true
     const model = configuredGenerationModel(process.env, pdfAttached)
     return db.insert(questionQualityEvents).select(sql`
-        select lower(hex(randomblob(16))), ${questions.id}, 'generated', ${model}, ${promptVersion()},
+        select lower(hex(randomblob(16))), ${exams.id}, ${questions.id}, 'generated', ${model}, ${promptVersion()},
           ${exams.subject}, ${exams.grade}, ${exams.examType}, ${exams.sourceMode}, ${exams.reviewMode},
           null, null, 0,
           (select group_concat(code) from (
@@ -126,6 +126,9 @@ export function describeQuestionChange(before: Question, after: Question) {
   return { fields, size: length === 0 ? 0 : Math.round((100 * distance) / length), keyChanged }
 }
 
+const findingCodes = (question: Question) =>
+  [...new Set(question.qualityFindings?.map((f) => f.code))].join(",") || null
+
 /**
  * Records an edit or replacement of a generated question with the check findings it had before.
  * Questions from other sources are skipped.
@@ -138,16 +141,29 @@ export function recordQuestionChange(
 ): Effect.Effect<void, never, DbClient> {
   return bestEffort((db) => {
     const previous = rowToQuestion(before)
-    const findings = [...new Set(previous.qualityFindings?.map((f) => f.code))].join(",") || null
+    const findings = findingCodes(previous)
     const change = describeQuestionChange(previous, rowToQuestion(after))
     if (kind === "edited" && change.fields.length === 0) return Effect.void
     const e = questionQualityEvents
     return db.insert(questionQualityEvents).select(sql`
-        select ${crypto.randomUUID()}, ${e.questionId}, ${kind}, ${e.model}, ${e.promptVersion},
+        select ${crypto.randomUUID()}, ${e.examId}, ${e.questionId}, ${kind}, ${e.model}, ${e.promptVersion},
           ${e.subject}, ${e.grade}, ${e.examType}, ${e.sourceMode}, ${e.reviewMode},
           ${change.fields.join(",")}, ${change.size}, ${change.keyChanged ? 1 : 0},
           ${findings}, ${direction ?? null}, ${Date.now()}
         from ${e} where ${e.questionId} = ${before.id} and ${e.kind} = 'generated' limit 1
+      `)
+  })
+}
+
+/** Records that a generated question was deleted. Its earlier events stay until the exam is deleted. */
+export function recordQuestionDeletion(row: QuestionRow): Effect.Effect<void, never, DbClient> {
+  return bestEffort((db) => {
+    const e = questionQualityEvents
+    return db.insert(questionQualityEvents).select(sql`
+        select ${crypto.randomUUID()}, ${e.examId}, ${e.questionId}, 'deleted', ${e.model}, ${e.promptVersion},
+          ${e.subject}, ${e.grade}, ${e.examType}, ${e.sourceMode}, ${e.reviewMode},
+          null, null, 0, ${findingCodes(rowToQuestion(row))}, null, ${Date.now()}
+        from ${e} where ${e.questionId} = ${row.id} and ${e.kind} = 'generated' limit 1
       `)
   })
 }
@@ -157,7 +173,7 @@ export function recordReplacementUndo(questionId: string): Effect.Effect<void, n
   return bestEffort((db) => {
     const e = questionQualityEvents
     return db.insert(questionQualityEvents).select(sql`
-        select ${crypto.randomUUID()}, ${e.questionId}, 'undone', ${e.model}, ${e.promptVersion},
+        select ${crypto.randomUUID()}, ${e.examId}, ${e.questionId}, 'undone', ${e.model}, ${e.promptVersion},
           ${e.subject}, ${e.grade}, ${e.examType}, ${e.sourceMode}, ${e.reviewMode},
           ${e.changedFields}, ${e.changeSize}, ${e.keyChanged}, ${e.findings}, ${e.direction}, ${Date.now()}
         from ${e} where ${e.questionId} = ${questionId} and ${e.kind} = 'replaced'

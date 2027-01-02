@@ -1,4 +1,6 @@
 import type { Miniflare } from "miniflare"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { afterAll, beforeAll, expect, test, vi } from "vitest"
 import { decodeOtlp, type ExportedSpan, openAiReply } from "./fixtures/otlp"
 import { dryRunWorker, seedDevGuru, startWorker, workerVars } from "./fixtures/workerd"
@@ -33,6 +35,18 @@ beforeAll(async () => {
         await gate
         traces.push(spans)
         return Response.json({})
+      }
+      if (JSON.parse(await request.text()).stream === true) {
+        return new Response(
+          [
+            { type: "response.output_text.delta", delta: "Jawaban A" },
+            {
+              type: "response.completed",
+              response: { status: "completed", usage: { input_tokens: 30, output_tokens: 20, total_tokens: 50 } }
+            }
+          ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
+          { headers: { "content-type": "text/event-stream" } }
+        )
       }
       const questions = Array.from({ length: 5 }, (_, i) => ({
         _tag: "mcq_single",
@@ -89,4 +103,44 @@ test("exports direct and queued generation traces from workerd after responding"
   await (await mf.getWorker()).scheduled({ cron: "* * * * *" })
   await vi.waitFor(() => expect(traces).toHaveLength(2), { timeout: 10_000 })
   expectGenerationTrace(traces[1]!, "queued")
+}, 60_000)
+
+test("exports a streamed discussion trace and keeps deleted questions' signals in workerd", async () => {
+  const db = await mf.getD1Database("DB")
+  const exam = await db.prepare("SELECT id FROM exams LIMIT 1").first("id")
+  const question = await db.prepare("SELECT id FROM questions WHERE exam_id = ? LIMIT 1").bind(exam).first("id")
+  const headers = { cookie, origin }
+  expect((await mf.dispatchFetch(`${origin}/api/questions/${question}`, { method: "DELETE", headers })).status)
+    .toBe(200)
+  expect(
+    await db.prepare("SELECT count(*) AS n FROM question_quality_events WHERE question_id = ?").bind(question)
+      .first("n")
+  ).toBe(2)
+
+  await db.prepare("UPDATE exams SET status = 'final' WHERE id = ?").bind(exam).run()
+  traces.length = 0
+  const response = await mf.dispatchFetch(`${origin}/api/exams/${exam}/discussion`, { method: "POST", headers })
+  expect(await response.text()).toContain("event: done")
+  await vi.waitFor(() => expect(traces).toHaveLength(1), { timeout: 10_000 })
+  expect(traces[0]!.map((s) => s.name)).toEqual(["exam.discussion", "model.streamText"])
+  expect(traces[0]![1]!.attrs["gen_ai.usage.output_tokens"]).toBe(20)
+}, 60_000)
+
+test("retrieves from a PDF ingested during upload in workerd", async () => {
+  const pdf = readFileSync(join(process.cwd(), "src/__test__/fixtures/sample-worksheet.pdf"))
+  const form = new FormData()
+  form.append("file", new File([new Uint8Array(pdf)], "materi.pdf", { type: "application/pdf" }))
+  const encoded = new Response(form)
+  const upload = await mf.dispatchFetch(`${origin}/api/pdf-uploads`, {
+    method: "POST",
+    headers: { cookie, origin, "content-type": encoded.headers.get("content-type")! },
+    body: await encoded.arrayBuffer()
+  })
+  const { id, status } = await upload.json() as { id: string; status: string }
+  expect(status).toBe("ready")
+  traces.length = 0
+  expect((await generate({ sourceMode: "combine", pdfUploadId: id })).status).toBe(201)
+  await vi.waitFor(() => expect(traces).toHaveLength(1), { timeout: 10_000 })
+  const retrieval = traces[0]!.find((s) => s.name === "retrieval")
+  expect(retrieval?.attrs).toMatchObject({ source_mode: "combine", steps: expect.stringMatching(/pdf-(?!error)/) })
 }, 60_000)

@@ -270,6 +270,20 @@ export function traceOperation<A, E, R>(
   })
 }
 
+/** Opens a trace now for an effect that runs after the response starts, so `withTraceFlush` waits for it. */
+export function openTrace(
+  operation: Operation,
+  attributes: TraceAttributes
+): <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R> {
+  const config = exporterConfig()
+  if (config === undefined) return (effect) => effect
+  const trace = startTrace(config, operation, attributes)
+  return (effect) =>
+    inScope(rootScope(trace), effect).pipe(
+      Effect.onExit((exit) => Effect.sync(() => trace.finish(Exit.isFailure(exit))))
+    )
+}
+
 /** Records content-free retrieval metadata on the active trace and closes its retrieval span. */
 export function annotateRetrieval(metadata: TraceAttributes): Effect.Effect<void> {
   return withScope((scope) =>
@@ -488,27 +502,29 @@ function traceCall<A, E>(operation: Operation, effect: Effect.Effect<A, E>): Eff
   )
 }
 
-function traceStream<A, E>(operation: Operation, stream: Stream.Stream<A, E>): Stream.Stream<A, E> {
-  const config = exporterConfig()
-  if (config === undefined) return stream
-  const trace = startTrace(config, operation, {})
+function traceStream<A, E>(stream: Stream.Stream<A, E>): Stream.Stream<A, E> {
   return Stream.unwrapScoped(Effect.gen(function*() {
     const outer = yield* Effect.tracer
-    yield* Effect.withTracerScoped(contextTracer(outer, nextCall(rootScope(trace))))
+    const scope = scopedTracer(outer)?.scope
+    if (scope !== undefined) yield* Effect.withTracerScoped(contextTracer(outer, nextCall(scope)))
     return stream
-  })).pipe(Stream.ensuringWith((exit) => Effect.sync(() => trace.finish(Exit.isFailure(exit)))))
+  }))
 }
 
-/** Gives each AI service call its own attempt inside the active trace, or a trace of its own. */
+/** Gives each AI service call its own attempt inside the active trace, or a trace of its own. Streams need an open trace. */
 export function traceAiService(service: AiService): AiService {
   if (exporterConfig() === undefined) return service
+  const generatePlainText = service.generatePlainText?.bind(service)
   return {
     ...service,
+    ...(generatePlainText === undefined
+      ? {}
+      : { generatePlainText: (input) => traceCall("question.image", generatePlainText(input)) }),
     generate: (input) => traceCall("question.regenerate", service.generate(input)),
     generateRaw: (input) => traceCall("question.image", service.generateRaw(input)),
     validateCurriculum: (input) => traceCall("exam.validate", service.validateCurriculum(input)),
     generateDiscussion: (input) => traceCall("exam.discussion", service.generateDiscussion(input)),
-    streamDiscussion: (input) => traceStream("exam.discussion", service.streamDiscussion(input))
+    streamDiscussion: (input) => traceStream(service.streamDiscussion(input))
   }
 }
 
