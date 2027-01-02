@@ -85,8 +85,7 @@ function isNarrativeInsideMath(value: string): boolean {
 
 function generatedQuestionTextFields(question: GeneratedQuestion): Array<string> {
   return Match.value(question).pipe(
-    Match.tag("mcq_single", (q) => [q.text, q.option_a, q.option_b, q.option_c, q.option_d]),
-    Match.tag("mcq_multi", (q) => [q.text, q.option_a, q.option_b, q.option_c, q.option_d]),
+    Match.tag("mcq_single", "mcq_multi", (q) => [q.text, q.option_a, q.option_b, q.option_c, q.option_d]),
     Match.tag("true_false", (q) => [q.text, ...q.statements.map((statement) => statement.text)]),
     Match.exhaustive
   )

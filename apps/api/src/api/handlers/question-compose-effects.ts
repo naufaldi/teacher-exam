@@ -10,18 +10,20 @@ import {
 } from "@teacher-exam/shared"
 import { and, eq, inArray, sql } from "drizzle-orm"
 import { Effect, Either } from "effect"
-import { fetchExamWithQuestions } from "../../lib/exams-query"
+import {
+  fetchExamWithQuestions,
+  fetchQuestionRows,
+  requireOwnedExam,
+  requireOwnedQuestion
+} from "../../lib/exams-query"
 import { questionToRow } from "../../lib/question-mapper"
 import { recordQuestionDeletion } from "../../lib/question-quality"
-import { ApiValidationError422NoDetails } from "../errors/http"
 import { runDb } from "../lib/db-effect"
 import { decodeOrFail422 } from "../lib/validate-payload"
 import { writeBatch } from "../lib/write-batch"
-import { CurrentUser } from "../middleware/auth"
 import { type AppDb, DbClient } from "../services/db"
 import { questionsChanged } from "./discussion-effects"
-import { conflict, notFound } from "./http-errors"
-import { loadOwnedQuestion } from "./question-image-effects"
+import { conflict, notFound, rejected } from "./http-errors"
 
 type Write = Parameters<typeof writeBatch>[0][number]
 
@@ -33,18 +35,10 @@ interface DraftSheet {
 
 const SHEET_CHANGED = "Susunan soal sudah berubah. Muat ulang halaman lalu coba lagi."
 
-const limitReached = (error: string) =>
-  Effect.fail(new ApiValidationError422NoDetails({ error, code: "VALIDATION_ERROR" }))
-
 function loadDraftSheet(examId: string) {
   return Effect.gen(function*() {
-    const { userId } = yield* CurrentUser
     const db = yield* DbClient
-    const [exam] = yield* runDb(
-      db.select({ status: exams.status }).from(exams)
-        .where(and(eq(exams.id, examId), eq(exams.userId, userId))).limit(1)
-    )
-    if (!exam) return yield* notFound("Exam not found")
+    const exam = yield* requireOwnedExam(examId)
     if (exam.status !== "draft") {
       return yield* conflict("Soal hanya bisa ditambah, dihapus, atau diurutkan selama lembar masih draf.")
     }
@@ -54,9 +48,7 @@ function loadDraftSheet(examId: string) {
         .limit(1)
     )
     if (job) return yield* conflict("Soal masih dibuat. Tunggu sampai selesai.")
-    const rows = yield* runDb(
-      db.select({ id: questions.id }).from(questions).where(eq(questions.examId, examId)).orderBy(questions.number)
-    )
+    const rows = yield* fetchQuestionRows(examId)
     const sheet: DraftSheet = { db, examId, ids: rows.map((row) => row.id) }
     return sheet
   })
@@ -98,7 +90,7 @@ export function addQuestionEffect(examId: string, payload: unknown) {
     const input = yield* decodeOrFail422(CreateQuestionInputSchema, payload)
     const sheet = yield* loadDraftSheet(examId)
     if (sheet.ids.length >= MAX_SHEET_QUESTIONS) {
-      return yield* limitReached(`Satu lembar maksimal ${MAX_SHEET_QUESTIONS} soal.`)
+      return yield* rejected(`Satu lembar maksimal ${MAX_SHEET_QUESTIONS} soal.`)
     }
     const now = new Date()
     const question: Question = {
@@ -129,11 +121,11 @@ export function addQuestionEffect(examId: string, payload: unknown) {
 /** Deletes one question from a draft sheet, keeping at least one. */
 export function deleteQuestionEffect(id: string) {
   return Effect.gen(function*() {
-    const { row } = yield* loadOwnedQuestion(id)
+    const { row } = yield* requireOwnedQuestion(id)
     const sheet = yield* loadDraftSheet(row.examId)
     if (!sheet.ids.includes(id)) return yield* notFound("Question not found")
     if (sheet.ids.length <= MIN_SHEET_QUESTIONS) {
-      return yield* limitReached(`Satu lembar minimal ${MIN_SHEET_QUESTIONS} soal.`)
+      return yield* rejected(`Satu lembar minimal ${MIN_SHEET_QUESTIONS} soal.`)
     }
     const remove = sheet.db.delete(questions).where(eq(questions.id, id))
     const updated = yield* commitSheet(sheet, [remove], sheet.ids.filter((other) => other !== id))

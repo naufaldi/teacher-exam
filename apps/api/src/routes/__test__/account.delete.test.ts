@@ -1,106 +1,57 @@
-import { db, user } from "@teacher-exam/db"
-import { Effect, Effectable } from "effect"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { Effect } from "effect"
+import { expect, it } from "vitest"
+import { createTestApp, type TestApp } from "../../__test__/sqlite-test-app"
 import { TestAuthServiceLayer } from "../../api/services/auth-service"
-import { makeChain } from "./helpers"
-import { buildHttpApiTestApp } from "./http-api-setup"
 
-const USER_ID = "user-privacy"
-const COOKIE = "better-auth.session_token=privacy"
-
-const profileRow = {
-  id: USER_ID,
-  email: "guru@sekolah.test",
-  name: "Sari Wulandari",
-  username: "sari",
-  image: null,
-  school: null,
-  gradesTaught: [5],
-  subjectsTaught: ["bahasa_indonesia"],
-  profileCompleted: true,
-  locale: "id-ID",
-  timezone: "Asia/Jakarta"
+const confirm = { confirm: "HAPUS" }
+const refused = {
+  status: 409,
+  body: {
+    _tag: "ApiConflict",
+    error: "Akun super admin tidak bisa dihapus. Pindahkan peran super admin lebih dulu."
+  }
 }
 
-let signedIn = true
-
-function userDeleteQuery(table: unknown) {
-  class Query extends Effectable.Class<Array<{ id: string }>, never, never> {
-    commit() {
-      if (table === user) signedIn = false
-      return Effect.succeed(table === user ? [{ id: USER_ID }] : [])
-    }
-  }
-  const query = new Query() as Query & {
-    where: () => Query
-    returning: () => Query
-  }
-  query.where = () => query
-  query.returning = () => query
-  return query
-}
-
-function buildApp() {
-  return buildHttpApiTestApp({
+function signedInApp(): TestApp {
+  const app: TestApp = createTestApp({
     authLayer: TestAuthServiceLayer({
-      getSession: (headers) => {
-        const cookie = headers.get("cookie") ?? ""
-        if (!signedIn || !cookie.includes(COOKIE)) return Effect.succeed(null)
-        return Effect.succeed({
-          user: { id: USER_ID, email: profileRow.email },
-          session: { id: "sess-privacy", userId: USER_ID }
+      getSession: (headers) =>
+        Effect.sync(() => {
+          const id = headers.get("x-test-user")
+          return id && app.row("SELECT id FROM user WHERE id = ?", id)
+            ? { user: { id, email: `${id}@example.invalid` }, session: { id, userId: id } }
+            : null
         })
-      }
     })
   })
+  return app
 }
 
-describe("POST /api/account", () => {
-  beforeEach(() => {
-    signedIn = true
-    vi.mocked(db.select).mockReturnValue(makeChain([profileRow]))
-    vi.mocked(db.delete).mockImplementation((table: unknown) => userDeleteQuery(table))
-  })
+it("deletes only the signed-in user after the right confirmation and ends their session", async () => {
+  const app = signedInApp()
+  expect(await app.post("/account", { confirm: "SALAH" }))
+    .toMatchObject({ status: 400, body: { _tag: "HttpApiDecodeError" } })
+  expect(await app.get("/me")).toMatchObject({ status: 200, body: { id: "teacher" } })
 
-  it("deletes the signed-in user so the next request is unauthorized", async () => {
-    const app = buildApp()
-    const deleted = await app.request("/api/account", {
-      method: "POST",
-      headers: {
-        cookie: COOKIE,
-        "content-type": "application/json"
-      },
-      body: JSON.stringify({ confirm: "HAPUS" })
-    })
+  const { body, status } = await app.post("/account", confirm)
+  expect({ body, status }).toEqual({ status: 200, body: { deleted: true } })
+  expect(app.rows("SELECT id FROM user")).toEqual([{ id: "other" }])
+  expect(await app.get("/me")).toMatchObject({ status: 401, body: { error: "Unauthorized" } })
+})
 
-    expect(deleted.status).toBe(200)
-    expect(await deleted.json()).toEqual({ deleted: true })
+it("keeps a super admin account, even when the role changed after the check", async () => {
+  const app = signedInApp()
+  app.seed.superAdmin()
+  expect(await app.post("/account", confirm, { as: "admin" })).toMatchObject(refused)
 
-    const followUp = await app.request("/api/me", {
-      headers: { cookie: COOKIE }
-    })
-    expect(followUp.status).toBe(401)
-    expect(await followUp.json()).toMatchObject({ error: "Unauthorized" })
-  })
-
-  it("returns 400 for confirm SALAH and leaves the user in place", async () => {
-    const app = buildApp()
-    const rejected = await app.request("/api/account", {
-      method: "POST",
-      headers: {
-        cookie: COOKIE,
-        "content-type": "application/json"
-      },
-      body: JSON.stringify({ confirm: "SALAH" })
-    })
-
-    expect(rejected.status).toBe(400)
-    expect(await rejected.json()).toMatchObject({ _tag: "HttpApiDecodeError" })
-
-    const stillThere = await app.request("/api/me", {
-      headers: { cookie: COOKIE }
-    })
-    expect(stillThere.status).toBe(200)
-    expect((await stillThere.json()) as { id: string }).toMatchObject({ id: USER_ID })
-  })
+  app.store.exec(`
+    DROP INDEX user_single_super_admin;
+    CREATE TRIGGER promote BEFORE DELETE ON user WHEN old.role = 'teacher' BEGIN
+      UPDATE user SET role = 'super_admin' WHERE id = old.id;
+      SELECT RAISE(IGNORE);
+    END;
+  `)
+  expect(await app.post("/account", confirm)).toMatchObject(refused)
+  expect(app.rows("SELECT id FROM user WHERE role = 'super_admin' ORDER BY id"))
+    .toEqual([{ id: "admin" }, { id: "teacher" }])
 })

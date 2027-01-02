@@ -1,31 +1,16 @@
 import type { PdfUploadId, PdfUploadSummary } from "@teacher-exam/shared"
 import { Badge, Button } from "@teacher-exam/ui"
 import { FileText, Loader2, Trash2 } from "lucide-react"
-import { useCallback } from "react"
 
 export interface PdfLibraryPickerProps {
   items: ReadonlyArray<PdfUploadSummary>
   loading: boolean
   selectedId: PdfUploadId | null
   onSelect: (item: PdfUploadSummary) => void
-  onDelete: (id: PdfUploadId) => void
+  onDelete: (item: PdfUploadSummary) => void
 }
 
-export function PdfLibraryPicker({
-  items,
-  loading,
-  onDelete,
-  onSelect,
-  selectedId
-}: PdfLibraryPickerProps) {
-  const handleDelete = useCallback(
-    (event: React.MouseEvent, id: PdfUploadId) => {
-      event.stopPropagation()
-      onDelete(id)
-    },
-    [onDelete]
-  )
-
+export function PdfLibraryPicker({ items, loading, onDelete, onSelect, selectedId }: PdfLibraryPickerProps) {
   if (loading) {
     return (
       <div className="flex items-center gap-2 text-sm text-text-secondary py-4">
@@ -81,7 +66,7 @@ export function PdfLibraryPicker({
               variant="ghost"
               size="icon"
               className="h-8 w-8 shrink-0"
-              onClick={(event) => handleDelete(event, item.id)}
+              onClick={() => onDelete(item)}
               aria-label={`Hapus ${item.filename}`}
             >
               <Trash2 className="h-4 w-4" />

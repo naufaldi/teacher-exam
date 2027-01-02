@@ -29,36 +29,15 @@ function nativeFile(body: Buffer): Promise<File> {
     .then((form) => form.get("file") as File)
 }
 
-describe("formBoundary", () => {
-  it("reads the boundary browsers send", () => {
-    expect(formBoundary(CONTENT_TYPE)).toBe(BOUNDARY)
-  })
-
-  it.each([
-    null,
-    "",
-    "application/pdf",
-    "multipart/form-data",
-    "multipart/form-data; boundary=",
-    "multipart/form-data; boundary=\"quoted\"",
-    "multipart/form-data; boundary=a; charset=utf-8",
-    `multipart/form-data; boundary=${"a".repeat(71)}`
-  ])("leaves %j to the native parser", (contentType) => {
-    expect(formBoundary(contentType)).toBeNull()
-  })
+it("reads only the boundary form browsers send", () => {
+  expect(formBoundary(CONTENT_TYPE)).toBe(BOUNDARY)
+  for (const other of [null, "", "application/pdf", "multipart/form-data"]) expect(formBoundary(other)).toBeNull()
+  for (const value of ["", "\"quoted\"", "a; charset=utf-8", "a".repeat(71)]) {
+    expect(formBoundary(`multipart/form-data; boundary=${value}`)).toBeNull()
+  }
 })
 
 describe("readSingleFileForm", () => {
-  it("returns the PDF as a view of the request buffer instead of a copy", () => {
-    const body = browserBody({ content: "%PDF-1.4 isi" })
-    const file = readSingleFileForm(body, BOUNDARY)
-
-    expect(file?.name).toBe("materi.pdf")
-    expect(file?.type).toBe("application/pdf")
-    expect(file?.content.toString()).toBe("%PDF-1.4 isi")
-    expect(file?.content.buffer).toBe(body.buffer)
-  })
-
   it.each<[string, Shape]>([
     ["a plain name", {}],
     ["a UTF-8 name", { filename: "Materi Énergi 数学 📘.pdf" }],
@@ -74,8 +53,8 @@ describe("readSingleFileForm", () => {
     const file = readSingleFileForm(body, BOUNDARY)
     const native = await nativeFile(body)
 
-    expect(file).not.toBeNull()
-    expect({ name: file?.name, type: file?.type }).toEqual({ name: native.name, type: native.type })
+    expect(file?.content.buffer).toBe(body.buffer)
+    expect(file).toMatchObject({ name: native.name, type: native.type })
     expect(file?.content.equals(Buffer.from(await native.arrayBuffer()))).toBe(true)
   })
 
@@ -98,14 +77,12 @@ describe("readSingleFileForm", () => {
     ["the boundary in the filename", browserBody({ filename: `--${BOUNDARY}.pdf` })],
     ["a different field name", Buffer.from(browserBody().toString().replace("name=\"file\"", "name=\"lain\""))],
     ["a preamble", Buffer.concat([Buffer.from("halo\r\n"), browserBody()])],
-    ["an empty body", Buffer.alloc(0)]
+    ["an empty body", Buffer.alloc(0)],
+    [
+      "invalid UTF-8 in the name",
+      Buffer.from(browserBody({ filename: "a?.pdf" }).toString().replace("?", "\xff"), "latin1")
+    ]
   ])("leaves %s to the native parser", (_label, body) => {
-    expect(readSingleFileForm(body, BOUNDARY)).toBeNull()
-  })
-
-  it("leaves a name that is not valid UTF-8 to the native parser", () => {
-    const body = browserBody({ filename: "a?.pdf" })
-    body[body.indexOf("?")] = 0xff
     expect(readSingleFileForm(body, BOUNDARY)).toBeNull()
   })
 })

@@ -4,11 +4,10 @@ import type { ApiDatabaseError } from "../../api/errors/http"
 import type { DbClient } from "../../api/services/db"
 import { formatChunkWithPage } from "../source-page"
 import { type ChunkFilters, loadDocumentChunks } from "./search-chunks"
-import { chunkBudget, rankTopics, selectChunks, splitTopics } from "./select-chunks"
+import { chunkBudget, rankTopics, selectChunks } from "./select-chunks"
 
 export type AgenticSearchInput = ChunkFilters & {
-  readonly query: string
-  readonly topics?: ReadonlyArray<string> | undefined
+  readonly topics: ReadonlyArray<string>
   readonly questionCount?: number | undefined
 }
 
@@ -27,8 +26,7 @@ export function agenticSearch(
   input: AgenticSearchInput
 ): Effect.Effect<AgenticSearchResult, ApiDatabaseError, DbClient | SqlClient> {
   return Effect.map(loadDocumentChunks(input), ({ capped, chunks, scanned }) => {
-    const topics = input.topics ?? splitTopics([input.query])
-    const rankings = rankTopics(chunks.map((chunk) => chunk.content), topics)
+    const rankings = rankTopics(chunks.map((chunk) => chunk.content), input.topics)
     const selection = selectChunks(rankings, chunks.map((_, index) => index), chunkBudget(input.questionCount), true)
     const material = selection.indexes.map((index) => {
       const chunk = chunks[index]!

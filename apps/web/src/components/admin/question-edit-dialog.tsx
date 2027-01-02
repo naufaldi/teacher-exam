@@ -1,70 +1,10 @@
 import type { Question } from "@teacher-exam/shared"
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  Input,
-  Label,
-  Textarea
-} from "@teacher-exam/ui"
-import { Either, Match } from "effect"
-import { useId, useState } from "react"
+import { Button, Input, Label, Textarea } from "@teacher-exam/ui"
+import { useId } from "react"
+import { useAction } from "../../hooks/use-action"
 import { api } from "../../lib/api"
-import { clientErrorMessage } from "../../lib/api-errors"
-
-const LETTERS = ["a", "b", "c", "d"] as const
-type Letter = (typeof LETTERS)[number]
-
-interface Draft {
-  readonly text: string
-  readonly options: Record<Letter, string>
-  readonly correct: ReadonlyArray<Letter>
-  readonly statements: ReadonlyArray<{ readonly text: string; readonly answer: boolean }>
-}
-
-function draftOf(question: Question): Draft {
-  return Match.value(question).pipe(
-    Match.tag("mcq_single", (q) => ({ text: q.text, options: { ...q.options }, correct: [q.correct], statements: [] })),
-    Match.tag(
-      "mcq_multi",
-      (q) => ({ text: q.text, options: { ...q.options }, correct: [...q.correct], statements: [] })
-    ),
-    Match.tag("true_false", (q) => ({
-      text: q.text,
-      options: { a: "", b: "", c: "", d: "" },
-      correct: [],
-      statements: q.statements.map((s) => ({ ...s }))
-    })),
-    Match.exhaustive
-  )
-}
-
-function changesOf(question: Question, draft: Draft) {
-  return Match.value(question).pipe(
-    Match.tag("mcq_single", () => ({
-      _tag: "mcq_single" as const,
-      text: draft.text.trim(),
-      options: draft.options,
-      correct: draft.correct[0] ?? "a"
-    })),
-    Match.tag("mcq_multi", () => ({
-      _tag: "mcq_multi" as const,
-      text: draft.text.trim(),
-      options: draft.options,
-      correct: [...draft.correct]
-    })),
-    Match.tag("true_false", () => ({
-      _tag: "true_false" as const,
-      text: draft.text.trim(),
-      statements: draft.statements.map((s) => ({ text: s.text.trim(), answer: s.answer }))
-    })),
-    Match.exhaustive
-  )
-}
+import { draftContent, isFilled, LETTERS, useQuestionDraft } from "../review/question-edit-dialog.state"
+import { AdminDialog, AdminFormFooter } from "./admin-dialog"
 
 export function QuestionEditDialog(
   { examVersion, onClose, onDone, question }: {
@@ -75,27 +15,25 @@ export function QuestionEditDialog(
   }
 ) {
   return (
-    <Dialog open={question !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent className="max-h-[90vh] max-w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-xl">
-        <DialogHeader>
-          <DialogTitle>Ubah soal {question?.number ?? ""}</DialogTitle>
-          <DialogDescription>
-            Aturan sama dengan editor guru. Perubahan tercatat di audit dan ditolak bila lembar sudah dikerjakan siswa.
-          </DialogDescription>
-        </DialogHeader>
-        {question === null ?
-          null :
-          (
-            <QuestionForm
-              key={question.id}
-              question={question}
-              examVersion={examVersion}
-              onClose={onClose}
-              onDone={onDone}
-            />
-          )}
-      </DialogContent>
-    </Dialog>
+    <AdminDialog
+      open={question !== null}
+      onClose={onClose}
+      title={`Ubah soal ${question?.number ?? ""}`}
+      description="Aturan sama dengan editor guru. Perubahan tercatat di audit dan ditolak bila lembar sudah dikerjakan siswa."
+      className="max-h-[90vh] overflow-y-auto sm:max-w-xl"
+    >
+      {question === null ?
+        null :
+        (
+          <QuestionForm
+            key={question.id}
+            question={question}
+            examVersion={examVersion}
+            onClose={onClose}
+            onDone={onDone}
+          />
+        )}
+    </AdminDialog>
   )
 }
 
@@ -108,36 +46,21 @@ function QuestionForm(
   }
 ) {
   const baseId = useId()
-  const [draft, setDraft] = useState<Draft>(() => draftOf(question))
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
+  const { draft, setOption, setStatement, setText, toggleKey } = useQuestionDraft(question)
+  const { error, pending: busy, run } = useAction()
   const isMcq = question._tag !== "true_false"
-  const isSingle = question._tag === "mcq_single"
-  const incomplete = draft.text.trim() === "" ||
-    (isMcq && (LETTERS.some((l) => draft.options[l].trim() === "") || draft.correct.length === 0)) ||
-    (!isMcq && draft.statements.some((s) => s.text.trim() === ""))
+  const incomplete = !isFilled(draft)
 
-  const toggleCorrect = (letter: Letter) =>
-    setDraft((prev) => {
-      if (isSingle) return { ...prev, correct: [letter] }
-      const has = prev.correct.includes(letter)
-      return { ...prev, correct: has ? prev.correct.filter((l) => l !== letter) : [...prev.correct, letter] }
+  const submit = () => {
+    const changes = draftContent({
+      ...draft,
+      text: draft.text.trim(),
+      statements: draft.statements.map((s) => ({ text: s.text.trim(), answer: s.answer }))
     })
-
-  const submit = async () => {
-    setBusy(true)
-    setError("")
-    const result = await api.admin.updateQuestion(question.id, {
-      expectedUpdatedAt: examVersion,
-      changes: changesOf(question, draft)
+    return run(() => api.admin.updateQuestion(question.id, { expectedUpdatedAt: examVersion, changes }), () => {
+      onClose()
+      onDone()
     })
-    setBusy(false)
-    if (Either.isLeft(result)) {
-      setError(clientErrorMessage(result.left))
-      return
-    }
-    onClose()
-    onDone()
   }
 
   return (
@@ -155,7 +78,7 @@ function QuestionForm(
           value={draft.text}
           rows={3}
           className="text-base sm:text-sm"
-          onChange={(event) => setDraft((prev) => ({ ...prev, text: event.target.value }))}
+          onChange={(event) => setText(event.target.value)}
         />
       </div>
       {isMcq ?
@@ -172,14 +95,13 @@ function QuestionForm(
                   aria-label={`Kunci ${letter.toUpperCase()}`}
                   checked={draft.correct.includes(letter)}
                   className="size-4 shrink-0 accent-primary-600"
-                  onChange={() => toggleCorrect(letter)}
+                  onChange={() => toggleKey(letter)}
                 />
                 <Input
                   aria-label={`Pilihan ${letter.toUpperCase()}`}
                   value={draft.options[letter]}
                   className="text-base sm:text-sm"
-                  onChange={(event) =>
-                    setDraft((prev) => ({ ...prev, options: { ...prev.options, [letter]: event.target.value } }))}
+                  onChange={(event) => setOption(letter, event.target.value)}
                 />
               </div>
             ))}
@@ -194,22 +116,14 @@ function QuestionForm(
                   aria-label={`Pernyataan ${index + 1}`}
                   value={statement.text}
                   className="text-base sm:text-sm"
-                  onChange={(event) =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      statements: prev.statements.map((s, i) => (i === index ? { ...s, text: event.target.value } : s))
-                    }))}
+                  onChange={(event) => setStatement(index, { text: event.target.value })}
                 />
                 <Button
                   type="button"
                   size="sm"
                   variant="secondary"
                   aria-label={`Kunci pernyataan ${index + 1}: ${statement.answer ? "Benar" : "Salah"}`}
-                  onClick={() =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      statements: prev.statements.map((s, i) => (i === index ? { ...s, answer: !s.answer } : s))
-                    }))}
+                  onClick={() => setStatement(index, { answer: !statement.answer })}
                 >
                   {statement.answer ? "Benar" : "Salah"}
                 </Button>
@@ -217,11 +131,7 @@ function QuestionForm(
             ))}
           </fieldset>
         )}
-      {error.length > 0 ? <p role="alert" className="text-body-sm text-danger-fg">{error}</p> : null}
-      <DialogFooter className="gap-2">
-        <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Batal</Button>
-        <Button type="submit" disabled={incomplete || busy}>{busy ? "Menyimpan…" : "Simpan soal"}</Button>
-      </DialogFooter>
+      <AdminFormFooter busy={busy} disabled={incomplete} error={error} label="Simpan soal" onCancel={onClose} />
     </form>
   )
 }

@@ -1,17 +1,8 @@
-import type { Exam } from "@teacher-exam/shared"
-import { resolveExamSubjectLabel } from "@teacher-exam/shared"
-
-interface MiniPaperPreviewProps {
-  exam: Exam
-}
+import { type Exam, resolveExamSubjectLabel } from "@teacher-exam/shared"
 
 function formatTopicsDisplay(topics: ReadonlyArray<string>): string {
-  if (topics.length <= 2) {
-    return topics.join(" · ")
-  }
   const visible = topics.slice(0, 2).join(" · ")
-  const remaining = topics.length - 2
-  return `${visible} +${remaining}`
+  return topics.length <= 2 ? visible : `${visible} +${topics.length - 2}`
 }
 
 const QUESTION_SKELETONS = [
@@ -25,11 +16,8 @@ const QUESTION_SKELETONS = [
   { num: "14.", widths: ["100%", "70%", "50%"] }
 ] as const
 
-function MiniPaperPreview({ exam }: MiniPaperPreviewProps) {
-  const label = resolveExamSubjectLabel({
-    subject: exam.subject,
-    subjectLabel: exam.subjectLabel
-  })
+export function MiniPaperPreview({ exam }: { exam: Exam }) {
+  const label = resolveExamSubjectLabel({ subject: exam.subject, subjectLabel: exam.subjectLabel })
   const subjectShort = label.length > 10 ? `${label.slice(0, 10)}…` : label
   const topicsDisplay = formatTopicsDisplay(exam.topics)
 
@@ -39,7 +27,6 @@ function MiniPaperPreview({ exam }: MiniPaperPreviewProps) {
       style={{ padding: "10px 8px 6px", fontFamily: "var(--font-serif)" }}
       aria-hidden="true"
     >
-      {/* Kop header */}
       <div className="text-center border-b border-kertas-900 pb-1 mb-2">
         <div className="text-[7px] font-bold tracking-wider uppercase leading-tight">
           {exam.schoolName}
@@ -54,12 +41,10 @@ function MiniPaperPreview({ exam }: MiniPaperPreviewProps) {
         )}
       </div>
 
-      {/* Title */}
       <div className="text-center text-[6px] font-bold uppercase underline mb-1.5">
         Lembar Soal
       </div>
 
-      {/* Info grid */}
       <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[4.5px] mb-2 text-text-primary">
         <span>Nama : ......</span>
         <span>Mapel : {subjectShort}</span>
@@ -67,7 +52,6 @@ function MiniPaperPreview({ exam }: MiniPaperPreviewProps) {
         <span>Kelas : {exam.grade} SD</span>
       </div>
 
-      {/* Question skeletons */}
       <div className="grid grid-cols-2 gap-x-1.5 gap-y-1">
         {QUESTION_SKELETONS.map((q) => (
           <div key={q.num} className="flex gap-1">
@@ -87,5 +71,3 @@ function MiniPaperPreview({ exam }: MiniPaperPreviewProps) {
     </div>
   )
 }
-
-export { formatTopicsDisplay, MiniPaperPreview }

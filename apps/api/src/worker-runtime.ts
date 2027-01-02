@@ -2,12 +2,10 @@ import * as HttpApiBuilder from "@effect/platform/HttpApiBuilder"
 import * as HttpServer from "@effect/platform/HttpServer"
 import { Effect, Layer, ManagedRuntime } from "effect"
 import { ParseSpeeds } from "pdf-lib"
-import { applyCors, corsPreflightResponse } from "./api/auth-cors"
 import { makePdfUploadHandlers, type PdfUploadHandlers } from "./api/bridge/pdf-upload-handlers"
-import { adjustGenerateResponseStatus } from "./api/lib/generate-response"
-import { sanitizePublicSessionDecodeError } from "./api/lib/public-session-decode-error"
+import { routeApiRequest } from "./api/bridge/route-request"
+import { tracedApiHandler } from "./api/lib/generate-response"
 import { setRateLimitD1 } from "./api/lib/rate-limit-core"
-import { attachRateLimitHeaders } from "./api/lib/rate-limit-response"
 import { setAuthEffectRunner } from "./api/services/auth-service"
 import { CurriculumServiceLive } from "./api/services/curriculum-service"
 import type { D1Like } from "./api/services/d1-client"
@@ -15,7 +13,6 @@ import { D1DbLayer } from "./api/services/d1-db"
 import { type AppDb, DbClient } from "./api/services/db"
 import { setWorkerBrowserRun } from "./api/services/export-browser-run"
 import { R2BindingObjectStorageLive, type R2BucketBinding } from "./api/services/object-storage-r2-binding"
-import { withHttpSpan } from "./api/telemetry"
 import { processQueuedGenerationJobs } from "./jobs/generation-worker"
 import { processQueuedIngestJobs } from "./jobs/ingest-worker"
 import { makeApiLayer, makeCoreLive } from "./layers/api-composition"
@@ -65,18 +62,7 @@ async function bootWorker(env: WorkerBindingsWithDb): Promise<WorkerRuntime> {
   return {
     db,
     pdfUploads: makePdfUploadHandlers((effect) => managed.runPromise(effect), ParseSpeeds.Fastest, true),
-    handle: async (request) => {
-      const url = new URL(request.url)
-      const response = await managed.runPromise(
-        withHttpSpan(
-          request.method,
-          url.pathname,
-          Effect.promise(() => handler(request))
-        )
-      )
-      const withRateLimit = await attachRateLimitHeaders(response)
-      return adjustGenerateResponseStatus(request, await sanitizePublicSessionDecodeError(request, withRateLimit))
-    },
+    handle: tracedApiHandler(handler, (effect) => managed.runPromise(effect)),
     runJobs: async () => {
       const aiService = createDefaultAiService()
       const jobLayer = Layer.mergeAll(
@@ -108,33 +94,13 @@ export function getWorkerRuntime(env: WorkerBindingsWithDb): Promise<WorkerRunti
   return runtimePromise
 }
 
-function routePdfUpload(request: Request, pathname: string, handlers: PdfUploadHandlers): Promise<Response> | null {
-  const detail = /^\/api\/pdf-uploads\/([^/]+)$/.exec(pathname)
-  if (pathname !== "/api/pdf-uploads" && detail === null) return null
-  if (request.method === "OPTIONS") return Promise.resolve(corsPreflightResponse(request))
-  if (detail === null) {
-    if (request.method === "GET") return handlers.getList(request)
-    if (request.method === "POST") return handlers.post(request)
-    return null
-  }
-  const pdfUploadId = detail[1] ?? ""
-  if (request.method === "GET") return handlers.getDetail(request, pdfUploadId)
-  if (request.method === "DELETE") return handlers.remove(request, pdfUploadId)
-  return null
-}
-
 export async function handleWorkerRequest(request: Request, env: WorkerBindingsWithDb): Promise<Response> {
   const runtime = await getWorkerRuntime(env)
-  const url = new URL(request.url)
-  if (url.pathname.startsWith("/api/auth/")) {
-    if (request.method === "OPTIONS") return corsPreflightResponse(request)
-    return applyCors(request, await withCredentialSignInGuard(getAuth().handler, workerSignInClientKey)(request))
-  }
-  const pdfUpload = routePdfUpload(request, url.pathname, runtime.pdfUploads)
-  if (pdfUpload !== null) {
-    return applyCors(request, await pdfUpload)
-  }
-  return runtime.handle(request)
+  return routeApiRequest(request, {
+    auth: (authRequest) => withCredentialSignInGuard(getAuth().handler, workerSignInClientKey)(authRequest),
+    pdfUploads: runtime.pdfUploads,
+    api: runtime.handle
+  })
 }
 
 export async function runWorkerJobs(env: WorkerBindingsWithDb): Promise<void> {

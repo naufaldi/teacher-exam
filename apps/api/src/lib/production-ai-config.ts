@@ -1,24 +1,15 @@
-import {
-  DEFAULT_DISCUSSION_MODEL,
-  DEFAULT_MINIMAX_ANTHROPIC_BASE_URL,
-  DEFAULT_MINIMAX_DISCUSSION_MODEL,
-  DEFAULT_MINIMAX_MODEL,
-  DEFAULT_MODEL,
-  DEFAULT_OPENAI_BASE_URL,
-  DEFAULT_OPENAI_DISCUSSION_MODEL,
-  DEFAULT_OPENAI_MODEL
-} from "./effect-ai/constants"
+import { AI_PROVIDER_DEFAULTS } from "./effect-ai/constants"
 
 export type ProductionAiProvider = "openai" | "anthropic" | "minimax"
 
-export interface ProductionAiSelection {
+interface ProductionAiSelection {
   readonly provider: ProductionAiProvider
   readonly model: string
   readonly discussionModel: string
   readonly baseUrl?: string
 }
 
-export interface AiConfigPresence {
+interface AiConfigPresence {
   readonly provider: ProductionAiProvider
   readonly model: string
   readonly keyConfigured: boolean
@@ -33,58 +24,32 @@ export function readAiProvider(env: NodeJS.ProcessEnv = process.env): Production
   throw new Error(`AI_PROVIDER must be "anthropic", "minimax", or "openai", got "${raw}"`)
 }
 
+/** Models and base URL of one provider, from the environment or its defaults. */
+export function readProviderSettings(provider: ProductionAiProvider, env: NodeJS.ProcessEnv) {
+  const defaults = AI_PROVIDER_DEFAULTS[provider]
+  return {
+    apiKey: env[defaults.keyEnv]?.trim(),
+    baseUrl: "url" in defaults ? env[defaults.urlEnv]?.trim() || defaults.url : undefined,
+    model: env["AI_MODEL"]?.trim() || defaults.model,
+    discussionModel: env["AI_DISCUSSION_MODEL"]?.trim() || defaults.discussionModel
+  }
+}
+
 export function describeAiConfig(env: NodeJS.ProcessEnv = process.env): AiConfigPresence {
   const provider = readAiProvider(env)
-  if (provider === "openai") {
-    return {
-      provider,
-      model: env["AI_MODEL"]?.trim() || DEFAULT_OPENAI_MODEL,
-      keyConfigured: Boolean(env["OPENAI_API_KEY"]?.trim())
-    }
-  }
-  if (provider === "anthropic") {
-    return {
-      provider,
-      model: env["AI_MODEL"]?.trim() || DEFAULT_MODEL,
-      keyConfigured: Boolean(env["ANTHROPIC_API_KEY"]?.trim())
-    }
-  }
-  return {
-    provider,
-    model: env["AI_MODEL"]?.trim() || DEFAULT_MINIMAX_MODEL,
-    keyConfigured: Boolean(env["MINIMAX_API_KEY"]?.trim())
-  }
+  const { apiKey, model } = readProviderSettings(provider, env)
+  return { provider, model, keyConfigured: Boolean(apiKey) }
 }
 
 export function assertAiProviderReady(env: NodeJS.ProcessEnv = process.env): ProductionAiSelection {
   const provider = readAiProvider(env)
-  if (provider === "openai") {
-    if (!env["OPENAI_API_KEY"]?.trim()) throw new Error(MISSING_OPENAI_KEY)
-    const baseUrl = env["OPENAI_BASE_URL"]?.trim() || DEFAULT_OPENAI_BASE_URL
-    return {
-      provider,
-      model: env["AI_MODEL"]?.trim() || DEFAULT_OPENAI_MODEL,
-      discussionModel: env["AI_DISCUSSION_MODEL"]?.trim() || DEFAULT_OPENAI_DISCUSSION_MODEL,
-      baseUrl
-    }
+  const { apiKey, baseUrl, discussionModel, model } = readProviderSettings(provider, env)
+  if (!apiKey) {
+    throw new Error(
+      provider === "openai"
+        ? MISSING_OPENAI_KEY
+        : `${AI_PROVIDER_DEFAULTS[provider].keyEnv} is required when AI_PROVIDER=${provider}.`
+    )
   }
-  if (provider === "anthropic") {
-    if (!env["ANTHROPIC_API_KEY"]?.trim()) {
-      throw new Error("ANTHROPIC_API_KEY is required when AI_PROVIDER=anthropic.")
-    }
-    return {
-      provider,
-      model: env["AI_MODEL"]?.trim() || DEFAULT_MODEL,
-      discussionModel: env["AI_DISCUSSION_MODEL"]?.trim() || DEFAULT_DISCUSSION_MODEL
-    }
-  }
-  if (!env["MINIMAX_API_KEY"]?.trim()) {
-    throw new Error("MINIMAX_API_KEY is required when AI_PROVIDER=minimax.")
-  }
-  return {
-    provider,
-    model: env["AI_MODEL"]?.trim() || DEFAULT_MINIMAX_MODEL,
-    discussionModel: env["AI_DISCUSSION_MODEL"]?.trim() || DEFAULT_MINIMAX_DISCUSSION_MODEL,
-    baseUrl: env["MINIMAX_ANTHROPIC_BASE_URL"]?.trim() || DEFAULT_MINIMAX_ANTHROPIC_BASE_URL
-  }
+  return { provider, model, discussionModel, ...(baseUrl !== undefined ? { baseUrl } : {}) }
 }

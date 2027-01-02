@@ -152,35 +152,19 @@ export function diffBabManifest(committed: BabManifest, actual: BabManifest): Re
   const actualBooks = new Map(actual.books.map((book) => [book.file, book]))
 
   for (const book of actual.books) {
-    const previous = committedBooks.get(book.file)
-    if (previous === undefined) {
-      for (const bab of book.babs) {
-        drift.push({ file: book.file, bab: bab.bab, reason: "missing-in-manifest" })
-      }
-      continue
-    }
-    const previousBabs = new Map(previous.babs.map((bab) => [bab.bab, bab]))
+    const previousBabs = new Map(committedBooks.get(book.file)?.babs.map((bab) => [bab.bab, bab]))
     for (const bab of book.babs) {
       const earlier = previousBabs.get(bab.bab)
       if (earlier === undefined) {
         drift.push({ file: book.file, bab: bab.bab, reason: "missing-in-manifest" })
-        continue
-      }
-      if (earlier.contentHash !== bab.contentHash) {
+      } else if (earlier.contentHash !== bab.contentHash) {
         drift.push({ file: book.file, bab: bab.bab, reason: "hash-mismatch" })
       }
     }
   }
 
   for (const book of committed.books) {
-    const current = actualBooks.get(book.file)
-    if (current === undefined) {
-      for (const bab of book.babs) {
-        drift.push({ file: book.file, bab: bab.bab, reason: "missing-on-disk" })
-      }
-      continue
-    }
-    const currentBabs = new Set(current.babs.map((bab) => bab.bab))
+    const currentBabs = new Set(actualBooks.get(book.file)?.babs.map((bab) => bab.bab))
     for (const bab of book.babs) {
       if (!currentBabs.has(bab.bab)) {
         drift.push({ file: book.file, bab: bab.bab, reason: "missing-on-disk" })

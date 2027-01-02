@@ -12,10 +12,3 @@ export const matchQuestion = <T>(q: Question, h: {
     Match.tag("true_false", (x) => h.true_false(x)),
     Match.exhaustive
   ) as T // Match.exhaustive infers Unify<T>, not T — cast required
-
-export const questionCorrectLabel = (q: Question): string =>
-  matchQuestion(q, {
-    mcq_single: (x) => x.correct.toUpperCase(),
-    mcq_multi: (x) => x.correct.map((l) => l.toUpperCase()).join(", "),
-    true_false: (x) => x.statements.map((s) => (s.answer ? "B" : "S")).join(", ")
-  })

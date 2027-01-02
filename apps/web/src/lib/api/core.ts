@@ -23,7 +23,7 @@ export function setUnauthorizedHandler(handler: AuthErrorHandler | null): void {
   onUnauthorized = handler
 }
 
-export function throwClientError(err: ApiClientFailure): never {
+function throwClientError(err: ApiClientFailure): never {
   return Match.value(err).pipe(
     Match.tag("UnauthorizedClientError", (e) => {
       const legacy = new UnauthorizedError(e.message)
@@ -31,26 +31,16 @@ export function throwClientError(err: ApiClientFailure): never {
       throw legacy
     }),
     Match.tag("RateLimitedClientError", (e) => {
-      const message = e.message.length > 0 ? e.message : undefined
-      throw new RateLimitedError(e.retryAfterSec, message)
+      throw new RateLimitedError(e.retryAfterSec, e.message.length > 0 ? e.message : undefined)
     }),
-    Match.tag("ApiClientError", (e) => {
-      throw new ApiError({
-        message: e.message,
-        code: e.code,
-        status: e.status,
-        details: e.details
-      })
+    Match.tag("ApiClientError", ({ code, details, message, status }) => {
+      throw new ApiError({ message, code, status, details })
     }),
     Match.tag("NetworkClientError", (e) => {
       throw new Error(e.message)
     }),
     Match.tag("DecodeClientError", (e) => {
-      throw new ApiError({
-        message: e.message,
-        code: "DECODE_ERROR",
-        status: 0
-      })
+      throw new ApiError({ message: e.message, code: "DECODE_ERROR", status: 0 })
     }),
     Match.exhaustive
   ) as never
@@ -90,82 +80,64 @@ export async function apiFetchEither<T>(
   return prefetched
 }
 
-async function requestEither<T>(
-  path: string,
-  init?: RequestInit
-): Promise<Either.Either<T, ApiClientFailure>> {
-  const method = init?.method ?? "GET"
-  const t0 = performance.now()
-  const isFormData = typeof FormData !== "undefined" && init?.body instanceof FormData
-  const headers = isFormData
-    ? { ...init?.headers }
-    : { "Content-Type": "application/json", ...init?.headers }
-  let res: Response
-  try {
-    res = await fetch(`${API_BASE}${path}`, {
-      credentials: "include",
-      headers,
-      ...init
-    })
-  } catch (err) {
-    const failure = new NetworkClientError({
-      message: err instanceof Error ? err.message : String(err)
-    })
-    devLog("api.fetch", {
-      path,
-      method,
-      ok: false,
-      durationMs: Math.round(performance.now() - t0),
-      error: err instanceof Error ? err.message : String(err)
-    })
-    logClientError(failure, { scope: "api.network", path, method })
-    return Either.left(failure)
-  }
-
-  const durationMs = Math.round(performance.now() - t0)
-  if (!res.ok) {
-    devLog("api.fetch", { path, method, status: res.status, ok: false, durationMs })
-  } else {
-    devLog("api.fetch", { path, method, status: res.status, ok: true, durationMs })
-  }
-
+async function classifyFailure(res: Response): Promise<[scope: string, error: ApiClientFailure]> {
   if (res.status === 401) {
     clearSessionCache()
     const err = new UnauthorizedClientError({})
     if (onUnauthorized) onUnauthorized(err)
-    logClientError(err, { scope: "api.unauthorized", path, method })
-    return Either.left(err)
+    return ["api.unauthorized", err]
   }
-
   if (res.status === 429) {
     const header = res.headers.get("Retry-After")
     const retryAfterSec = header ? Number(header) : 60
-    const err = new RateLimitedClientError({
-      retryAfterSec: Number.isFinite(retryAfterSec) ? retryAfterSec : 60
-    })
-    logClientError(err, { scope: "api.rate_limited", path, method })
-    return Either.left(err)
+    const err = new RateLimitedClientError({ retryAfterSec: Number.isFinite(retryAfterSec) ? retryAfterSec : 60 })
+    return ["api.rate_limited", err]
   }
-
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({ error: res.statusText, code: "UNKNOWN" }))
-    const errorBody = body as { error?: string; message?: string; code?: string; details?: unknown }
-    const err = new ApiClientError({
-      message: errorBody.message ?? errorBody.error ?? res.statusText,
-      code: errorBody.code ?? "UNKNOWN",
+  const body = await res.json().catch(() => ({ error: res.statusText, code: "UNKNOWN" })) as {
+    error?: string
+    message?: string
+    code?: string
+    details?: unknown
+  }
+  return [
+    "api.api_error",
+    new ApiClientError({
+      message: body.message ?? body.error ?? res.statusText,
+      code: body.code ?? "UNKNOWN",
       status: res.status,
-      details: errorBody.details
+      details: body.details
     })
-    logClientError(err, { scope: "api.api_error", path, method })
+  ]
+}
+
+/** Sends a request and returns the successful response or its classified, logged failure. */
+async function send(path: string, init: RequestInit): Promise<Either.Either<Response, ApiClientFailure>> {
+  const method = init.method ?? "GET"
+  const t0 = performance.now()
+  const elapsed = () => Math.round(performance.now() - t0)
+  const fail = (scope: string, err: ApiClientFailure) => {
+    logClientError(err, { scope, path, method })
     return Either.left(err)
   }
-
-  if (res.status === 204) {
-    return Either.right(undefined as T)
+  let res: Response
+  try {
+    res = await fetch(`${API_BASE}${path}`, init)
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    devLog("api.fetch", { path, method, ok: false, durationMs: elapsed(), error: message })
+    return fail("api.network", new NetworkClientError({ message }))
   }
+  devLog("api.fetch", { path, method, status: res.status, ok: res.ok, durationMs: elapsed() })
+  return res.ok ? Either.right(res) : fail(...await classifyFailure(res))
+}
 
-  const json = (await res.json()) as T
-  return Either.right(json)
+async function requestEither<T>(path: string, init?: RequestInit): Promise<Either.Either<T, ApiClientFailure>> {
+  const isFormData = typeof FormData !== "undefined" && init?.body instanceof FormData
+  const headers = isFormData ? { ...init?.headers } : { "Content-Type": "application/json", ...init?.headers }
+  const result = await send(path, { credentials: "include", headers, ...init })
+  if (Either.isLeft(result)) return Either.left(result.left)
+  const res = result.right
+  return Either.right(res.status === 204 ? undefined as T : (await res.json()) as T)
 }
 
 /** Throws legacy errors — use in TanStack loaders or legacy call sites. */
@@ -173,66 +145,22 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   return unwrapApiEither(await apiFetchEither<T>(path, init))
 }
 
-/** Fetches a binary export (PDF/DOCX) and triggers a client-side download. Returns the Blob. */
-export async function downloadExport(
-  path: string,
-  fallbackFileName: string
-): Promise<void> {
-  const t0 = performance.now()
-  let res: Response
-  try {
-    res = await fetch(`${API_BASE}${path}`, { credentials: "include" })
-  } catch (err) {
-    const failure = new NetworkClientError({
-      message: err instanceof Error ? err.message : String(err)
-    })
-    logClientError(failure, { scope: "api.network", path, method: "GET" })
-    throw failure
-  }
+/** Request options for a JSON body. */
+export const jsonBody = (method: "POST" | "PUT" | "PATCH", body: unknown): RequestInit => ({
+  method,
+  body: JSON.stringify(body)
+})
 
-  const durationMs = Math.round(performance.now() - t0)
-  devLog("api.fetch", { path, method: "GET", status: res.status, ok: res.ok, durationMs })
-
-  if (res.status === 401) {
-    clearSessionCache()
-    const err = new UnauthorizedClientError({})
-    if (onUnauthorized) onUnauthorized(err)
-    logClientError(err, { scope: "api.unauthorized", path, method: "GET" })
-    throw err
-  }
-  if (res.status === 429) {
-    const header = res.headers.get("Retry-After")
-    const retryAfterSec = header ? Number(header) : 60
-    const err = new RateLimitedClientError({
-      retryAfterSec: Number.isFinite(retryAfterSec) ? retryAfterSec : 60
-    })
-    logClientError(err, { scope: "api.rate_limited", path, method: "GET" })
-    throw err
-  }
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({ error: res.statusText, code: "UNKNOWN" }))
-    const errorBody = body as { error?: string; message?: string; code?: string }
-    const err = new ApiClientError({
-      message: errorBody.message ?? errorBody.error ?? res.statusText,
-      code: errorBody.code ?? "UNKNOWN",
-      status: res.status
-    })
-    logClientError(err, { scope: "api.api_error", path, method: "GET" })
-    throw err
-  }
-
-  const blob = await res.blob()
-  const disposition = res.headers.get("content-disposition") ?? ""
-  const fileNameMatch = disposition.match(/filename="?([^";]+)"?/i)
-  const fileName = fileNameMatch?.[1] ?? fallbackFileName
-  triggerBrowserDownload(blob, fileName)
-}
-
-function triggerBrowserDownload(blob: Blob, fileName: string): void {
+/** Fetches a binary export (PDF/DOCX) and triggers a client-side download. */
+export async function downloadExport(path: string, fallbackFileName: string): Promise<void> {
+  const result = await send(path, { credentials: "include" })
+  if (Either.isLeft(result)) throw result.left
+  const blob = await result.right.blob()
+  const disposition = result.right.headers.get("content-disposition") ?? ""
   const url = URL.createObjectURL(blob)
   const a = document.createElement("a")
   a.href = url
-  a.download = fileName
+  a.download = disposition.match(/filename="?([^";]+)"?/i)?.[1] ?? fallbackFileName
   document.body.appendChild(a)
   a.click()
   a.remove()
@@ -243,13 +171,10 @@ export function decodeEither<A, I>(
   schema: Schema.Schema<A, I, never>,
   raw: unknown
 ): Either.Either<A, ApiClientFailure> {
-  const decoded = Schema.decodeUnknownEither(schema)(raw)
-  if (Either.isLeft(decoded)) {
-    return Either.left(
-      new DecodeClientError({ message: "Invalid response from server" })
-    )
-  }
-  return Either.right(decoded.right)
+  return Either.mapLeft(
+    Schema.decodeUnknownEither(schema)(raw),
+    () => new DecodeClientError({ message: "Invalid response from server" })
+  )
 }
 
 export async function fetchDecoded<A, I>(
@@ -257,9 +182,5 @@ export async function fetchDecoded<A, I>(
   schema: Schema.Schema<A, I, never>,
   init?: RequestInit
 ): Promise<Either.Either<A, ApiClientFailure>> {
-  const raw = await apiFetchEither<unknown>(path, init)
-  if (Either.isLeft(raw)) {
-    return raw as Either.Either<A, ApiClientFailure>
-  }
-  return decodeEither(schema, raw.right)
+  return Either.flatMap(await apiFetchEither<unknown>(path, init), (raw) => decodeEither(schema, raw))
 }

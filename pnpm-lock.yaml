@@ -22,8 +22,6 @@ overrides:
   '@effect/cluster': 0.60.5
   '@effect/workflow': 0.19.1
 
-pnpmfileChecksum: sha256-wdXlX9hGNPcKJQ88L4WRE09YW4d9ar7oBfwN+EgaUtQ=
-
 importers:
 
   .:

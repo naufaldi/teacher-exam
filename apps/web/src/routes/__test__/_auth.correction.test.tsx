@@ -1,469 +1,128 @@
-import type * as TanStackRouter from "@tanstack/react-router"
-import {
-  brandQuestionId,
-  type ExamWithQuestions,
-  ExamWithQuestionsSchema,
-  type InvalidQuestion,
-  type Question,
-  type SessionResultsResponse
-} from "@teacher-exam/shared"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
-import userEvent from "@testing-library/user-event"
-import { Either, Schema } from "effect"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { brandQuestionId, type InvalidQuestion, type Question } from "@teacher-exam/shared"
+import { fireEvent, screen, within } from "@testing-library/react"
+import { describe, expect, it, vi } from "vitest"
+import { button, renderRoute } from "../../__test__/render-route.js"
 import { makeExamWithQuestions, makeMcqMulti, makeMcqSingle, makeTrueFalse } from "../../test/fixtures/exam.js"
-
-import type * as ApiModule from "../../lib/api.js"
-import { examsApi } from "../../lib/api/exams.js"
 import { Route } from "../_auth.correction.$examId.js"
 
-const { mockResults, mockRouteState } = vi.hoisted(() => ({
-  mockRouteState: {
-    loaderData: null as ExamWithQuestions | null,
-    params: { examId: "exam-real" }
-  },
-  mockResults: vi.fn()
-}))
-
-vi.mock("@tanstack/react-router", async (importOriginal) => {
-  const orig = await importOriginal<typeof TanStackRouter>()
-  return {
-    ...orig,
-    createFileRoute: () => (opts: Record<string, unknown>) => ({
-      options: opts,
-      useLoaderData: () => mockRouteState.loaderData,
-      useParams: () => mockRouteState.params
-    }),
-    Link: ({
-      children,
-      className,
-      to
-    }: {
-      children: React.ReactNode
-      to: string
-      className?: string
-    }) => (
-      <a href={to} className={className}>
-        {children}
-      </a>
-    )
+const ids = { sessionId: "ses-1", examId: "exam-real" }
+const at = "2026-04-25T08:00:00.000Z"
+const results = (rows: Array<unknown>, score = 0) => ({
+  ...ids,
+  examTitle: "Ulangan",
+  results: rows,
+  stats: {
+    participantCount: rows.length,
+    averageScore: score,
+    highestScore: score,
+    lowestScore: score,
+    passingCount: rows.length,
+    passingThreshold: 70
   }
 })
+const singles = (count: number) => Array.from({ length: count }, (_, i) => makeMcqSingle(i + 1))
 
-vi.mock("../../lib/api.js", async (importOriginal) => {
-  const orig = await importOriginal<typeof ApiModule>()
-  return {
-    ...orig,
-    api: {
-      ...orig.api,
-      exams: { ...orig.api.exams, get: vi.fn() },
-      results: {
-        ...orig.api.results,
-        listByExam: (...args: Array<unknown>) => mockResults(...args)
-      }
-    }
-  }
-})
-
-vi.mock("../../lib/feature-flags.js", async (importOriginal) => {
-  const orig = await importOriginal<{ DELIVERY_ENABLED: boolean }>()
-  return { ...orig, DELIVERY_ENABLED: true }
-})
-
-afterEach(() => {
-  vi.unstubAllGlobals()
-})
-
-function makeCorrectionExam() {
-  return makeExamWithQuestions("exam-real", {
-    questionCount: 20,
-    overrides: {
-      title: "Ulangan Harian Bahasa Indonesia",
-      difficulty: "campuran",
-      topics: ["Pemahaman Bacaan"],
-      status: "final",
-      schoolName: "SD Codex",
-      academicYear: "2025/2026",
-      examDate: "2026-04-25",
-      durationMinutes: 60,
-      instructions: "Pilih jawaban yang benar.",
-      createdAt: "2026-04-25T00:00:00.000Z",
-      updatedAt: "2026-04-25T00:00:00.000Z",
-      questions: makeExamWithQuestions("exam-real", { questionCount: 20 }).questions.map((q, i) => ({
-        ...q,
-        text: `Soal ${i + 1}`,
-        topic: "Pemahaman Bacaan",
-        status: "accepted" as const
-      }))
-    }
+async function open(questions: Array<Question>, invalidQuestions: Array<InvalidQuestion> = [], online = results([])) {
+  const exam = makeExamWithQuestions("exam-real", {
+    overrides: { title: "Ulangan Harian", status: "final", questions, invalidQuestions }
   })
+  const view = await renderRoute(Route, "/correction/exam-real", {
+    "GET /api/exams/exam-real": exam,
+    "GET /api/exams/exam-real/results": online
+  }, { path: "/correction/$examId" })
+  await screen.findByRole("heading", { name: /Koreksi Cepat/i })
+  return view
 }
 
-function renderCorrectionPage() {
-  const CorrectionPage = Route.options.component as React.ComponentType
-  return render(<CorrectionPage />)
+const answer = (letter: string, n: number) => screen.getByLabelText(`Jawaban ${letter} untuk soal ${n}`)
+const statement = (s: number, value: string, n: number) =>
+  screen.getByLabelText(`Pernyataan ${s} ${value} untuk soal ${n}`)
+const row = (el: HTMLElement) => within(el.closest("tr")!)
+const press = (...els: Array<HTMLElement>) => els.forEach((el) => fireEvent.click(el))
+const keys = (...list: Array<string>) => list.forEach((key) => fireEvent.keyDown(document, { key }))
+const expectScore = (correct: number, total: number, score: number) => {
+  expect(screen.getAllByText(/^Benar:/)[0]).toHaveTextContent(`Benar: ${correct} / ${total}`)
+  expect(screen.getAllByText(/^Nilai:/)[0]).toHaveTextContent(`Nilai: ${score} / 100`)
 }
 
 describe("CorrectionPage", () => {
-  it("renders the real exam answer key from loader data", async () => {
-    mockRouteState.loaderData = makeCorrectionExam()
-    mockResults.mockResolvedValue(
-      Either.right(
-        makeResultsResponse({
-          results: [],
-          stats: {
-            participantCount: 0,
-            averageScore: 0,
-            highestScore: 0,
-            lowestScore: 0,
-            passingCount: 0,
-            passingThreshold: 70
-          }
-        })
-      )
-    )
-
-    renderCorrectionPage()
-
-    await waitFor(() => expect(mockResults).toHaveBeenCalled())
-    expect(screen.queryByText(/Memuat kunci jawaban/i)).not.toBeInTheDocument()
-    expect(screen.getByRole("heading", { name: /Koreksi Cepat/i })).toBeInTheDocument()
-    expect(screen.getByText(/Ulangan Harian Bahasa Indonesia .* 20 soal/i)).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /^Jawaban A untuk soal 1$/i })).toBeInTheDocument()
-  })
-})
-
-function makeResultsResponse(overrides: Partial<SessionResultsResponse> = {}): SessionResultsResponse {
-  const base = {
-    sessionId: "ses-1",
-    examId: "exam-real",
-    examTitle: "Ulangan Harian Bahasa Indonesia",
-    results: [
-      {
-        id: "res-1",
-        sessionId: "ses-1",
-        sessionStudentId: "ss-1",
-        studentName: "Ani Wijaya",
-        examId: "exam-real",
-        score: 80,
-        correctCount: 16,
-        totalCount: 20,
-        gradedStatus: "auto",
-        answers: [],
-        gradedAt: "2026-04-25T08:00:00.000Z",
-        createdAt: "2026-04-25T07:00:00.000Z",
-        updatedAt: "2026-04-25T08:00:00.000Z"
-      }
-    ],
-    stats: {
-      participantCount: 1,
-      averageScore: 80,
-      highestScore: 80,
-      lowestScore: 80,
-      passingCount: 1,
-      passingThreshold: 70
-    },
-    ...overrides
-  }
-  return base as unknown as SessionResultsResponse
-}
-
-describe("CorrectionPage — real session results (DELIVERY_ENABLED)", () => {
-  it("loads real graded results and shows them in the rekap panel", async () => {
-    mockRouteState.loaderData = makeCorrectionExam()
-    mockResults.mockResolvedValue(Either.right(makeResultsResponse()))
-
-    renderCorrectionPage()
-
-    await waitFor(() => expect(mockResults).toHaveBeenCalledWith("exam-real"))
-    expect(await screen.findByText("Ani Wijaya")).toBeInTheDocument()
-  })
-
-  it("shows the class average from real results stats", async () => {
-    mockRouteState.loaderData = makeCorrectionExam()
-    mockResults.mockResolvedValue(Either.right(makeResultsResponse()))
-
-    renderCorrectionPage()
-
-    await waitFor(() => expect(mockResults).toHaveBeenCalled())
-    expect(await screen.findByText(/Rata-rata:/i)).toBeInTheDocument()
-    expect(screen.getByText(/Rata-rata:/i).textContent).toMatch(/80/)
-  })
-})
-
-function makeCorrectionExamWithQuestions(
-  questions: Array<Question>,
-  invalidQuestions: Array<InvalidQuestion> = []
-): ExamWithQuestions {
-  return makeExamWithQuestions("exam-real", {
-    questionCount: questions.length + invalidQuestions.length,
-    overrides: {
-      title: "Ulangan Harian Campuran",
-      difficulty: "campuran",
-      topics: ["Pemahaman Bacaan"],
-      status: "final",
-      schoolName: "SD Codex",
-      academicYear: "2025/2026",
-      examDate: "2026-04-25",
-      durationMinutes: 60,
-      instructions: "Pilih jawaban yang benar.",
-      createdAt: "2026-04-25T00:00:00.000Z",
-      updatedAt: "2026-04-25T00:00:00.000Z",
-      questions,
-      ...(invalidQuestions.length > 0 ? { invalidQuestions } : {})
+  it("shows the loaded answer key and graded online results", async () => {
+    const result = {
+      ...ids,
+      id: "res-1",
+      sessionStudentId: "ss-1",
+      studentName: "Ani Wijaya",
+      score: 80,
+      correctCount: 16,
+      totalCount: 20,
+      gradedStatus: "auto",
+      answers: [],
+      gradedAt: at,
+      createdAt: at,
+      updatedAt: at
     }
+    await open(singles(20), [], results([result], 80))
+    expect(screen.getByText(/Ulangan Harian .* 20 soal/i)).toBeInTheDocument()
+    expect(answer("A", 1)).toBeInTheDocument()
+    await screen.findByText("Ani Wijaya")
+    expect(screen.getByText(/Rata-rata:/i)).toHaveTextContent(/80/)
   })
-}
 
-function mockEmptyResults() {
-  mockResults.mockResolvedValue(
-    Either.right(
-      makeResultsResponse({
-        results: [],
-        stats: {
-          participantCount: 0,
-          averageScore: 0,
-          highestScore: 0,
-          lowestScore: 0,
-          passingCount: 0,
-          passingThreshold: 70
-        }
-      })
-    )
-  )
-}
-
-function makeSingleQuestions(count: number, correct: "a" | "b" | "c" | "d" = "a"): Array<Question> {
-  return Array.from({ length: count }, (_, i) => makeMcqSingle(i + 1, correct, { examId: "exam-real" }))
-}
-
-function rowForButton(name: RegExp): HTMLElement {
-  const button = screen.getByRole("button", { name })
-  const row = button.closest("tr")
-  if (!row) throw new Error(`No row for button ${name}`)
-  return row
-}
-
-function scoreLine(): string {
-  const candidates = screen.getAllByText(/^Nilai:/).map((el) => el.textContent ?? "")
-  return candidates.find((text) => /\/\s*100/.test(text)) ?? ""
-}
-
-function correctLine(): string {
-  const candidates = screen.getAllByText(/^Benar:/).map((el) => el.textContent ?? "")
-  return candidates.find((text) => /\/\s*\d+/.test(text)) ?? ""
-}
-
-describe("CorrectionPage — scoring for varied exam sheets", () => {
-  it("scores 16 correct answers out of 25 as 64 and records 64 in rekap", async () => {
-    mockRouteState.loaderData = makeCorrectionExamWithQuestions(makeSingleQuestions(25))
-    mockEmptyResults()
-    const user = userEvent.setup()
-
-    renderCorrectionPage()
-
-    for (let i = 1; i <= 16; i++) {
-      await user.click(screen.getByRole("button", { name: new RegExp(`^Jawaban A untuk soal ${i}$`, "i") }))
-    }
-
-    expect(correctLine()).toMatch(/Benar:\s*16\s*\/\s*25/)
+  it("scores 16 of 25 as 64, records it in the rekap and prints it", async () => {
+    await open(singles(25))
+    for (let i = 1; i <= 16; i++) press(answer("A", i))
+    expectScore(16, 25, 64)
     expect(screen.getByRole("progressbar", { name: "Persentase jawaban benar" })).toHaveAttribute("aria-valuenow", "64")
-    expect(scoreLine()).toMatch(/Nilai:\s*64\s*\/\s*100/)
+    press(button(/Murid Berikutnya/i))
+    expect(row(screen.getByText("Murid 1")).getByText("64")).toBeInTheDocument()
 
-    await user.click(screen.getByRole("button", { name: /Murid Berikutnya/i }))
-    const rekapRow = screen.getByText("Murid 1").closest("tr")
-    expect(rekapRow).not.toBeNull()
-    expect(within(rekapRow as HTMLElement).getByText("64")).toBeInTheDocument()
+    const modes: Array<string | undefined> = []
+    vi.spyOn(window, "print").mockImplementation(() => void modes.push(document.body.dataset["printMode"]))
+    press(button(/Cetak Hasil Murid/), button(/Cetak Rekap Kelas/))
+    expect(modes).toEqual(["student", "rekap"])
   })
 
-  it("keeps 20-item results at 80 for 16 correct answers", async () => {
-    mockRouteState.loaderData = makeCorrectionExamWithQuestions(makeSingleQuestions(20))
-    mockEmptyResults()
-    const user = userEvent.setup()
+  it("grades multi-select as an exact set and true/false per statement", async () => {
+    await open([makeMcqSingle(1, "b"), makeMcqMulti(2, ["a", "c"]), makeTrueFalse(3, [true, false, true])])
+    const multi = row(answer("A", 2))
+    press(answer("A", 2))
+    expect(multi.getByText(/kunci:\s*A,\s*C/i)).toBeInTheDocument()
+    expect(multi.queryByText(/^✓|Benar$/)).toBeNull()
+    press(answer("C", 2))
+    expect(multi.getByText(/Benar/)).toBeInTheDocument()
 
-    renderCorrectionPage()
-
-    for (let i = 1; i <= 16; i++) {
-      await user.click(screen.getByRole("button", { name: new RegExp(`^Jawaban A untuk soal ${i}$`, "i") }))
-    }
-
-    expect(scoreLine()).toMatch(/Nilai:\s*80\s*\/\s*100/)
+    const trueFalse = row(statement(1, "Benar", 3))
+    press(statement(1, "Benar", 3), statement(2, "Salah", 3), statement(3, "Benar", 3))
+    expect(trueFalse.getByText(/Benar/)).toBeInTheDocument()
+    press(statement(2, "Benar", 3), answer("B", 1))
+    expect(trueFalse.getByText(/kunci:\s*B,\s*S,\s*B/i)).toBeInTheDocument()
+    expectScore(2, 3, 67)
   })
 
-  it("grades multi-select as an exact set and shows the full stored key", async () => {
-    mockRouteState.loaderData = makeCorrectionExamWithQuestions([
-      makeMcqSingle(1, "b", { examId: "exam-real" }),
-      makeMcqMulti(2, ["a", "c"], { examId: "exam-real" }),
-      makeTrueFalse(3, [true, false, true], { examId: "exam-real" })
-    ])
-    mockEmptyResults()
-    const user = userEvent.setup()
-
-    renderCorrectionPage()
-
-    await user.click(screen.getByRole("button", { name: /^Jawaban A untuk soal 2$/i }))
-    const multiRow = rowForButton(/^Jawaban A untuk soal 2$/i)
-    expect(within(multiRow).getByText(/kunci:\s*A,\s*C/i)).toBeInTheDocument()
-    expect(within(multiRow).queryByText(/^✓|Benar$/)).not.toBeInTheDocument()
-
-    await user.click(screen.getByRole("button", { name: /^Jawaban C untuk soal 2$/i }))
-    expect(within(multiRow).getByText(/Benar/)).toBeInTheDocument()
-  })
-
-  it("grades true/false per statement against the stored key", async () => {
-    mockRouteState.loaderData = makeCorrectionExamWithQuestions([
-      makeMcqSingle(1, "b", { examId: "exam-real" }),
-      makeMcqMulti(2, ["a", "c"], { examId: "exam-real" }),
-      makeTrueFalse(3, [true, false, true], { examId: "exam-real" })
-    ])
-    mockEmptyResults()
-    const user = userEvent.setup()
-
-    renderCorrectionPage()
-
-    await user.click(screen.getByRole("button", { name: /Pernyataan 1 Benar untuk soal 3/i }))
-    await user.click(screen.getByRole("button", { name: /Pernyataan 2 Salah untuk soal 3/i }))
-    await user.click(screen.getByRole("button", { name: /Pernyataan 3 Benar untuk soal 3/i }))
-    const trueFalseRow = rowForButton(/Pernyataan 1 Benar untuk soal 3/i)
-    expect(within(trueFalseRow).getByText(/Benar/)).toBeInTheDocument()
-
-    await user.click(screen.getByRole("button", { name: /Pernyataan 2 Benar untuk soal 3/i }))
-    expect(within(trueFalseRow).getByText(/kunci:\s*B,\s*S,\s*B/i)).toBeInTheDocument()
-
-    await user.click(screen.getByRole("button", { name: /^Jawaban B untuk soal 1$/i }))
-    await user.click(screen.getByRole("button", { name: /^Jawaban A untuk soal 2$/i }))
-    await user.click(screen.getByRole("button", { name: /^Jawaban C untuk soal 2$/i }))
-    expect(scoreLine()).toMatch(/Nilai:\s*67\s*\/\s*100/)
-  })
-
-  it("flags an invalid legacy key instead of falling back to A", async () => {
-    mockRouteState.loaderData = makeCorrectionExamWithQuestions(
-      [
-        makeMcqSingle(1, "a", { examId: "exam-real" }),
-        makeMcqSingle(2, "b", { examId: "exam-real" })
-      ],
-      [
-        {
-          id: brandQuestionId("q-invalid-3"),
-          number: 3,
-          reason: "Kunci pilihan ganda kompleks tidak valid"
-        }
-      ]
-    )
-    mockEmptyResults()
-    const user = userEvent.setup()
-
-    renderCorrectionPage()
-
+  it("loads invalid legacy keys through the API and excludes them from scoring", async () => {
+    const invalid = { id: brandQuestionId("q-invalid-3"), number: 3, reason: "Kunci tidak valid" }
+    const { calls } = await open([makeMcqSingle(1, "a"), makeMcqSingle(2, "b")], [invalid])
+    expect(calls[0]?.query.get("includeInvalid")).toBe("true")
     expect(screen.getByRole("alert")).toHaveTextContent(/Kunci jawaban tidak valid untuk soal 3/i)
-    const invalidRow = screen.getByText("3.").closest("tr")
-    expect(invalidRow).not.toBeNull()
-    expect(within(invalidRow as HTMLElement).getByText(/Tidak dinilai/i)).toBeInTheDocument()
-
-    await user.click(screen.getByRole("button", { name: /^Jawaban A untuk soal 1$/i }))
-    expect(correctLine()).toMatch(/Benar:\s*1\s*\/\s*2/)
-    expect(scoreLine()).toMatch(/Nilai:\s*50\s*\/\s*100/)
+    expect(row(screen.getByText("3.")).getByText(/Tidak dinilai/i)).toBeInTheDocument()
+    press(answer("A", 1))
+    expectScore(1, 2, 50)
+    press(button(/Murid Berikutnya/i))
+    expect(row(screen.getByText("Murid 1")).getByText("50")).toBeInTheDocument()
   })
 
-  it("decodes invalidQuestions through the real exam response schema and loader, then flags and excludes them", async () => {
-    const exam = makeCorrectionExamWithQuestions(
-      [
-        makeMcqSingle(1, "a", { examId: "exam-real" }),
-        makeMcqSingle(2, "b", { examId: "exam-real" })
-      ],
-      [
-        {
-          id: brandQuestionId("q-invalid-3"),
-          number: 3,
-          reason: "Kunci pilihan ganda kompleks tidak valid"
-        }
-      ]
-    )
-    const wire = JSON.parse(JSON.stringify(Schema.encodeSync(ExamWithQuestionsSchema)(exam)))
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: () => Promise.resolve(wire)
-    })
-    vi.stubGlobal("fetch", fetchMock)
-
-    const decoded = await examsApi.getForCorrection("exam-real")
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/exams/exam-real?includeInvalid=true",
-      expect.objectContaining({ credentials: "include" })
-    )
-    expect(Either.isRight(decoded)).toBe(true)
-    if (Either.isLeft(decoded)) throw new Error("exam response failed to decode")
-    mockRouteState.loaderData = decoded.right
-    mockEmptyResults()
-    const user = userEvent.setup()
-
-    renderCorrectionPage()
-
-    expect(screen.getByRole("alert")).toHaveTextContent(/Kunci jawaban tidak valid untuk soal 3/i)
-    const invalidRow = screen.getByText("3.").closest("tr")
-    expect(invalidRow).not.toBeNull()
-    expect(within(invalidRow as HTMLElement).getByText(/Tidak dinilai/i)).toBeInTheDocument()
-
-    await user.click(screen.getByRole("button", { name: /^Jawaban A untuk soal 1$/i }))
-    expect(correctLine()).toMatch(/Benar:\s*1\s*\/\s*2/)
-    expect(scoreLine()).toMatch(/Nilai:\s*50\s*\/\s*100/)
-
-    await user.click(screen.getByRole("button", { name: /Murid Berikutnya/i }))
-    const rekapRow = screen.getByText("Murid 1").closest("tr")
-    expect(rekapRow).not.toBeNull()
-    expect(within(rekapRow as HTMLElement).getByText("50")).toBeInTheDocument()
-  })
-
-  it("toggles multi-select letters with keyboard shortcuts", async () => {
-    mockRouteState.loaderData = makeCorrectionExamWithQuestions([
-      makeMcqMulti(1, ["a", "c"], { examId: "exam-real" })
-    ])
-    mockEmptyResults()
-
-    renderCorrectionPage()
-    await waitFor(() => expect(mockResults).toHaveBeenCalled())
-
-    fireEvent.keyDown(document, { key: "a" })
-    fireEvent.keyDown(document, { key: "c" })
-
-    const row = rowForButton(/^Jawaban A untuk soal 1$/i)
-    expect(within(row).getByText(/Benar/)).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /^Jawaban A untuk soal 1$/i })).toHaveAttribute("aria-pressed", "true")
-    expect(screen.getByRole("button", { name: /^Jawaban C untuk soal 1$/i })).toHaveAttribute("aria-pressed", "true")
-  })
-
-  it("ignores A/B/C/D keyboard shortcuts on true/false questions", async () => {
-    mockRouteState.loaderData = makeCorrectionExamWithQuestions([
-      makeTrueFalse(1, [true, false, true], { examId: "exam-real" })
-    ])
-    mockEmptyResults()
-
-    renderCorrectionPage()
-    await waitFor(() => expect(mockResults).toHaveBeenCalled())
-
-    fireEvent.keyDown(document, { key: "a" })
-
-    const row = rowForButton(/Pernyataan 1 Benar untuk soal 1/i)
-    expect(within(row).queryByText(/Benar|Salah/)).not.toBeInTheDocument()
-  })
-
-  it("keeps keyboard shortcuts on the multi-select row last clicked", async () => {
-    mockRouteState.loaderData = makeCorrectionExamWithQuestions([
-      makeMcqMulti(1, ["a", "c"], { examId: "exam-real" }),
-      makeMcqMulti(2, ["b", "d"], { examId: "exam-real" })
-    ])
-    mockEmptyResults()
-    const user = userEvent.setup()
-
-    renderCorrectionPage()
-    await waitFor(() => expect(mockResults).toHaveBeenCalled())
-
-    await user.click(screen.getByRole("button", { name: /^Jawaban B untuk soal 2$/i }))
-    fireEvent.keyDown(document, { key: "d" })
-
-    const row = rowForButton(/^Jawaban B untuk soal 2$/i)
-    expect(within(row).getByText(/Benar/)).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: /^Jawaban A untuk soal 1$/i })).toHaveAttribute("aria-pressed", "false")
+  it("applies keyboard shortcuts to the active row and ignores them on true/false", async () => {
+    await open([makeTrueFalse(1), makeMcqMulti(2, ["a", "c"]), makeMcqMulti(3, ["b", "d"]), makeMcqSingle(4, "c")])
+    keys("a")
+    expect(row(statement(1, "Benar", 1)).queryByText(/Benar|Salah/)).toBeNull()
+    keys("Enter", "a", "c")
+    expect(answer("A", 2)).toHaveAttribute("aria-pressed", "true")
+    expect(answer("C", 2)).toHaveAttribute("aria-pressed", "true")
+    press(answer("B", 3))
+    keys("d")
+    expect(row(answer("B", 3)).getByText(/Benar/)).toBeInTheDocument()
+    expect(answer("D", 2)).toHaveAttribute("aria-pressed", "false")
+    keys("ArrowDown", "c")
+    expectScore(3, 4, 75)
   })
 })

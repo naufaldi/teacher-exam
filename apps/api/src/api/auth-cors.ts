@@ -53,6 +53,3 @@ export function applyCors(
     headers
   })
 }
-
-export const authPreflightResponse = corsPreflightResponse
-export const applyAuthCors = applyCors

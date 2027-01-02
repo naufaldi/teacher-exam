@@ -98,7 +98,7 @@ Each run writes a JSON report and a Markdown summary with the model, judge model
 
 ## Offline fixtures
 
-`apps/api/evals/fixtures/outputs.json` holds 239 synthetic questions with planted defects. `apps/api/evals/__test__/fixtures.test.ts` scores them in CI at no cost and checks the result against `docs/qa/generation-evals-baseline-fixture.json`. If an intended change to a scorer, to `question-quality-checks.ts` or to `exam-type-profile.ts` moves these scores, run `eval:offline` and copy the new `metrics` and `cases` into that baseline. The fixture baseline keeps scores only, so leave each case's `questions` empty.
+`apps/api/evals/fixtures/outputs.json` holds 239 synthetic questions with planted defects. `apps/api/evals/__test__/scoring.test.ts` scores them in CI at no cost and checks the result against `docs/qa/generation-evals-baseline-fixture.json`. If an intended change to a scorer, to `question-quality-checks.ts` or to `exam-type-profile.ts` moves these scores, run `eval:offline` and copy the new `metrics` and `cases` into that baseline. The fixture baseline keeps scores only, so leave each case's `questions` empty.
 
 ## Judge calibration
 
@@ -147,4 +147,4 @@ The result gives raw agreement and Cohen's kappa per criterion, plus each disagr
 
 ## Legacy scripts
 
-`qa:phase1` and `qa:samples` are legacy and print a notice when run. Use this suite instead.
+This suite replaced `qa:phase1` and `qa:samples`, which were removed.

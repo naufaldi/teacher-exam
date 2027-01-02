@@ -1,6 +1,7 @@
 /** GPT-5.4-style modular prompt sections (provider-agnostic). */
 import { phaseForGrade } from "@teacher-exam/shared"
 import { isGrade } from "./phase-prompt.js"
+import { TEACHER_PDF_SECTION } from "./source-page"
 
 /** Where a prompt's source material comes from; `topic` means only topic names are available. */
 export type GroundingMode = "default" | "pdf_guru" | "combine" | "topic"
@@ -8,19 +9,11 @@ export type GroundingMode = "default" | "pdf_guru" | "combine" | "topic"
 export function joinPromptSections(
   sections: ReadonlyArray<string | ReadonlyArray<string> | undefined>
 ): string {
-  const lines: Array<string> = []
-  for (const section of sections) {
-    if (section === undefined || section === "") continue
-    if (typeof section === "string") {
-      lines.push(section)
-      continue
-    }
-    for (const line of section) {
-      if (line !== "") lines.push(line)
-    }
-  }
-  return lines.join("\n")
+  return sections.flatMap((section) => section ?? []).filter((line) => line !== "").join("\n")
 }
+
+const bullets = (title: string, lines: ReadonlyArray<string>) =>
+  `# ${title}\n${lines.map((line) => `- ${line}`).join("\n")}`
 
 export function roleBlock(text: string): string {
   return `# Peran\n${text}`
@@ -31,7 +24,7 @@ export function goalBlock(text: string): string {
 }
 
 export function successCriteriaBlock(lines: ReadonlyArray<string>): string {
-  return `# Kriteria keberhasilan\n${lines.map((line) => `- ${line}`).join("\n")}`
+  return bullets("Kriteria keberhasilan", lines)
 }
 
 export function groundingBlock(mode: GroundingMode = "default"): string {
@@ -61,10 +54,14 @@ export function groundingBlock(mode: GroundingMode = "default"): string {
 export function groundingSections(mode: GroundingMode, material: string, grade: number): Array<string> {
   const text = material.trim()
   if (mode === "topic") return [groundingBlock(mode), `Topik: ${text}`]
-  if (mode === "pdf_guru") {
-    return [groundingBlock(mode), authorityOrderBlock(mode), ...(text !== "" ? [pdfMaterialBlock(text)] : [])]
-  }
-  return [groundingBlock(mode), authorityOrderBlock(mode), ...(text !== "" ? [corpusBlock(material, grade)] : [])]
+  const rules = [groundingBlock(mode), authorityOrderBlock(mode)]
+  if (text === "") return rules
+  return [
+    ...rules,
+    mode === "pdf_guru"
+      ? `--- KUTIPAN PDF MATERI GURU ---\n${text}\n--- AKHIR KUTIPAN PDF ---`
+      : corpusBlock(material, grade)
+  ]
 }
 
 /** General item-writing rules shared by generation and replacement. */
@@ -82,7 +79,6 @@ export function itemWritingBlock(): string {
 
 const READING_TEXT_HEADER = /^\*\*Teks bacaan:\*\* \|\s*$/
 const READING_TEXT_INDENT = "  "
-const TEACHER_PDF_MARKER = "--- Materi PDF Guru ---"
 
 /**
  * Drops the 2-space block-scalar indent under `**Teks bacaan:** |` before the corpus
@@ -94,7 +90,7 @@ function compactCorpusForPrompt(curriculumText: string): string {
   let inReadingText = false
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index] ?? ""
-    if (line === TEACHER_PDF_MARKER) break
+    if (line === TEACHER_PDF_SECTION) break
     if (READING_TEXT_HEADER.test(line)) {
       inReadingText = true
       continue
@@ -118,15 +114,7 @@ export function corpusBlock(curriculumText: string, grade?: number): string {
   ].join("\n")
 }
 
-export function pdfMaterialBlock(material: string): string {
-  return [
-    "--- KUTIPAN PDF MATERI GURU ---",
-    material,
-    "--- AKHIR KUTIPAN PDF ---"
-  ].join("\n")
-}
-
-export function authorityOrderBlock(sourceMode: "default" | "pdf_guru" | "combine" = "default"): string {
+function authorityOrderBlock(sourceMode: "default" | "pdf_guru" | "combine"): string {
   if (sourceMode === "pdf_guru") {
     return [
       "Authority order:",
@@ -173,7 +161,7 @@ export function verificationBlock(lines: ReadonlyArray<string>): string {
 }
 
 export function stopRulesBlock(lines: ReadonlyArray<string>): string {
-  return `# Aturan berhenti\n${lines.map((line) => `- ${line}`).join("\n")}`
+  return bullets("Aturan berhenti", lines)
 }
 
 export function personalityBlock(text: string): string {
@@ -181,7 +169,7 @@ export function personalityBlock(text: string): string {
 }
 
 export function formattingBlock(lines: ReadonlyArray<string>): string {
-  return `# Format\n${lines.map((line) => `- ${line}`).join("\n")}`
+  return bullets("Format", lines)
 }
 
 export function outputBlock(lines: ReadonlyArray<string>): string {

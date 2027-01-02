@@ -1,6 +1,6 @@
 import { generationJobs } from "@teacher-exam/db"
 import type { GenerateStreamResponse, JobStatus } from "@teacher-exam/shared"
-import { and, asc, desc, eq, inArray, isNotNull, lt } from "drizzle-orm"
+import { and, asc, desc, eq, inArray, lt } from "drizzle-orm"
 import { Effect } from "effect"
 import type { ApiDatabaseError } from "../api/errors/http"
 import { runDb } from "../api/lib/db-effect"
@@ -88,7 +88,7 @@ export function getGenerateStreamResponse(
       return null
     }
 
-    const jobRows = yield* runDb(
+    const [job] = yield* runDb(
       db
         .select()
         .from(generationJobs)
@@ -96,7 +96,6 @@ export function getGenerateStreamResponse(
         .orderBy(desc(generationJobs.createdAt))
         .limit(1)
     )
-    const job = jobRows[0]
     const questionsCount = exam.questions.length
     const targetCount = job?.questionsTarget ?? questionsCount
     const status: JobStatus = job?.status ?? (questionsCount > 0 ? "completed" : "failed")
@@ -124,13 +123,7 @@ export function reclaimStaleRunningJobs(
       db
         .select()
         .from(generationJobs)
-        .where(
-          and(
-            eq(generationJobs.status, "running"),
-            isNotNull(generationJobs.startedAt),
-            lt(generationJobs.startedAt, staleBefore)
-          )
-        )
+        .where(and(eq(generationJobs.status, "running"), lt(generationJobs.startedAt, staleBefore)))
     )
 
     let reclaimed = 0
@@ -168,7 +161,7 @@ export function listQueuedGenerationJobs(
 ): Effect.Effect<ReadonlyArray<{ id: string; examId: string }>, ApiDatabaseError, DbClient> {
   return Effect.gen(function*() {
     const db = yield* DbClient
-    const rows = yield* runDb(
+    return yield* runDb(
       db
         .select({ id: generationJobs.id, examId: generationJobs.examId })
         .from(generationJobs)
@@ -176,6 +169,5 @@ export function listQueuedGenerationJobs(
         .orderBy(asc(generationJobs.createdAt))
         .limit(limit)
     )
-    return rows
   })
 }

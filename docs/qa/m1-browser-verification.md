@@ -81,5 +81,5 @@ Restart `pnpm dev` after enabling `DEV_AUTH_*` / `VITE_DEV_AUTH` so API and Vite
 ## Notes
 
 - Prefer dev login for agent-browser F0–F8; Google OAuth still works when `DEV_AUTH_ENABLED` is unset.
-- API-only smoke: after dev login, use `pnpm --filter @teacher-exam/api qa:phase1` (auto dev-login cookie) or copy session into `QA_SESSION_COOKIE` for `qa-phase1-smoke.ts`.
+- Live AI smoke: run `pnpm --filter @teacher-exam/api qa:live-ai`, or use the [generation eval suite](generation-evals.md).
 - Vitest: run `pnpm test` in `apps/api` and `apps/web` after dev-auth changes.

@@ -20,43 +20,39 @@ import {
   REGENERATE_HINT_MAX
 } from "../../lib/review-config.js"
 
-export interface TolakRegenerateDialogProps {
-  open: boolean
-  questionNumber: number | null
-  question?: Question | null
-  initialInput?: RegenerateQuestionInput
+interface TolakRegenerateDialogProps {
+  replacing: { question: Question | null; input: RegenerateQuestionInput } | null
   onConfirm: (input: RegenerateQuestionInput) => void
   onClose: () => void
 }
 
 /** Collects a direction, question type and free-text hint before AI replaces one question. */
-export function TolakRegenerateDialog({ onClose, open, ...form }: TolakRegenerateDialogProps) {
-  const handleOpenChange = (next: boolean) => {
-    if (!next) onClose()
-  }
-
+export function TolakRegenerateDialog({ onClose, onConfirm, replacing }: TolakRegenerateDialogProps) {
   return (
-    <AlertDialog open={open} onOpenChange={handleOpenChange}>
+    <AlertDialog open={replacing !== null} onOpenChange={() => onClose()}>
       <AlertDialogContent
         className="w-[calc(100%-2rem)] max-w-md max-h-[90dvh] overflow-y-auto p-4 sm:p-6"
         data-testid="regenerate-dialog"
       >
-        <RegenerateForm {...form} />
+        <RegenerateForm
+          question={replacing?.question ?? null}
+          initialInput={replacing?.input ?? {}}
+          onConfirm={onConfirm}
+        />
       </AlertDialogContent>
     </AlertDialog>
   )
 }
 
-function RegenerateForm({
-  initialInput,
-  onConfirm,
-  question,
-  questionNumber
-}: Omit<TolakRegenerateDialogProps, "open" | "onClose">) {
+function RegenerateForm({ initialInput, onConfirm, question }: {
+  question: Question | null
+  initialInput: RegenerateQuestionInput
+  onConfirm: (input: RegenerateQuestionInput) => void
+}) {
   const originalType: QuestionType = question?.intendedType ?? question?._tag ?? "mcq_single"
-  const [hint, setHint] = useState(initialInput?.hint ?? "")
-  const [direction, setDirection] = useState<RegenerateDirection | undefined>(initialInput?.direction)
-  const [type, setType] = useState<QuestionType>(initialInput?.type ?? originalType)
+  const [hint, setHint] = useState(initialInput.hint ?? "")
+  const [direction, setDirection] = useState<RegenerateDirection | undefined>(initialInput.direction)
+  const [type, setType] = useState<QuestionType>(initialInput.type ?? originalType)
 
   const handleConfirm = () => {
     const trimmed = hint.trim()
@@ -71,7 +67,7 @@ function RegenerateForm({
     <>
       <AlertDialogHeader>
         <AlertDialogTitle>
-          Ganti {questionNumber !== null ? `soal #${questionNumber}` : "soal ini"}?
+          Ganti {question ? `soal #${question.number}` : "soal ini"}?
         </AlertDialogTitle>
         <AlertDialogDescription>
           AI akan membuat soal pengganti. Pilih arahan atau tulis petunjuk jika ingin mengarahkan AI.

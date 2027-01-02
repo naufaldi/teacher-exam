@@ -1,5 +1,4 @@
-import type { Question } from "@teacher-exam/shared"
-import { matchQuestion, questionCorrectLabel } from "../../lib/question-render.js"
+import { type Question, QUESTION_TYPE_LABELS, questionCorrectLabel } from "@teacher-exam/shared"
 import { MathText } from "../math-text.js"
 import { PaperFrame } from "./exam-sheet-sections.js"
 
@@ -11,19 +10,11 @@ type ExamTableSheet = {
 
 const CELL = "border border-black/40 px-2 py-1 text-left align-top"
 
-function typeLabel(q: Question): string {
-  return matchQuestion(q, {
-    mcq_single: () => "Pilihan ganda",
-    mcq_multi: () => "Pilihan ganda kompleks",
-    true_false: () => "Benar/Salah"
-  })
-}
-
 const TABLES = {
   kisi: {
     title: "KISI-KISI",
     headers: ["Tipe", "Level", "Topik"],
-    cells: (q: Question) => [typeLabel(q), q.difficulty ?? "", q.topic ?? ""]
+    cells: (q: Question) => [QUESTION_TYPE_LABELS[q._tag], q.difficulty ?? "", q.topic ?? ""]
   },
   kartu: {
     title: "KARTU SOAL",

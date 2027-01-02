@@ -16,7 +16,7 @@ export class SoalImageModel extends Context.Tag("SoalImageModel")<SoalImageModel
   readonly generateImage: (prompt: string) => Effect.Effect<{ readonly dataBase64: string }, ApiAiError>
 }>() {}
 
-export function generateGptImage(prompt: string, record?: RecordModelUsage): Effect.Effect<
+function generateGptImage(prompt: string, record?: RecordModelUsage): Effect.Effect<
   { readonly dataBase64: string },
   ApiAiError,
   HttpClient.HttpClient

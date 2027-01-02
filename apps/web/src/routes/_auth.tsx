@@ -8,13 +8,13 @@ import { getSessionForRoute } from "../lib/session-cache"
 import { useThrottle } from "../lib/use-throttle"
 
 const NAV_LINKS = [
-  { to: "/dashboard" as const, label: "Dashboard" },
-  { to: "/history" as const, label: "Riwayat" },
-  { to: "/bank-soal" as const, label: "Bank Soal" },
-  { to: "/templates" as const, label: "Template" },
-  { to: "/generate" as const, label: "Generate" },
-  { to: "/kelas" as const, label: "Kelas" },
-  { to: "/analytics" as const, label: "Analitik" }
+  { to: "/dashboard", label: "Dashboard" },
+  { to: "/history", label: "Riwayat" },
+  { to: "/bank-soal", label: "Bank Soal" },
+  { to: "/templates", label: "Template" },
+  { to: "/generate", label: "Generate" },
+  { to: "/kelas", label: "Kelas" },
+  { to: "/analytics", label: "Analitik" }
 ] as const
 
 type RouteUser = {
@@ -45,6 +45,15 @@ export const Route = createFileRoute("/_auth")({
   component: AuthLayout
 })
 
+/** Signs out and hard-redirects so the cleared cookie is observed past the in-memory session cache. */
+async function signOutTo(href: string) {
+  try {
+    await signOut()
+  } finally {
+    window.location.replace(href)
+  }
+}
+
 function AuthLayout() {
   const { user } = Route.useRouteContext()
   const [isLoggingOut, setIsLoggingOut] = useState(false)
@@ -56,35 +65,20 @@ function AuthLayout() {
     .join("")
 
   useEffect(() => {
-    setUnauthorizedHandler(() => {
-      void (async () => {
-        try {
-          await signOut()
-        } finally {
-          window.location.replace("/?reason=session_expired")
-        }
-      })()
-    })
+    setUnauthorizedHandler(() => void signOutTo("/?reason=session_expired"))
     return () => setUnauthorizedHandler(null)
   }, [])
 
   const handleLogout = useThrottle(async () => {
     if (isLoggingOut) return
     setIsLoggingOut(true)
-    try {
-      await signOut()
-    } finally {
-      // Hard redirect bypasses the TanStack Router + better-auth in-memory
-      // session cache so the cleared cookie is observed on the next load.
-      window.location.replace("/")
-    }
+    await signOutTo("/")
   })
 
   return (
     <div data-print-app-shell className="min-h-screen bg-bg-app">
       <nav className="sticky top-0 z-10 bg-bg-surface border-b border-border-default shadow-xs h-[56px]">
         <div className="max-w-[var(--container-app)] mx-auto px-6 h-full flex items-center">
-          {/* Brand */}
           <Link to="/dashboard" preload="intent" className="flex items-center gap-2.5 shrink-0">
             <img
               src="/assets/logo-mark.svg"
@@ -96,7 +90,6 @@ function AuthLayout() {
             </span>
           </Link>
 
-          {/* Nav links — hidden on small screens */}
           <div className="hidden md:flex items-center gap-1 ml-5">
             {NAV_LINKS.map(({ label, to }) => (
               <Link
@@ -113,16 +106,13 @@ function AuthLayout() {
             ))}
           </div>
 
-          {/* Right side */}
           <div className="ml-auto flex items-center gap-2">
-            {/* Help button */}
             <Button variant="ghost" size="icon" aria-label="Bantuan" asChild>
               <a href="/help/notasi-matematika" target="_blank" rel="noopener noreferrer">
                 <HelpCircle size={18} />
               </a>
             </Button>
 
-            {/* Teacher pill -> /profile */}
             <Link
               to="/profile"
               preload="intent"
@@ -167,7 +157,6 @@ function AuthLayout() {
               Akun
             </Link>
 
-            {/* Logout */}
             <button
               type="button"
               onClick={handleLogout}

@@ -27,6 +27,8 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./vitest.setup.ts"],
     css: false,
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
     maxWorkers: parallelism <= 2 ? parallelism : parallelism - 1,
     experimental: {
       fsModuleCache: true

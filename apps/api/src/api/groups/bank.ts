@@ -26,19 +26,17 @@ export const BankGroup = HttpApiGroup.make("bank")
     HttpApiEndpoint.patch("updateBankSheet")`/bank/sheets/${idParam}`
       .setPayload(UpdateBankSheetInputSchema)
       .addSuccess(BankSheetSchema)
-      .addError(ApiNotFound, { status: 404 })
-      .addError(ApiValidationError422, { status: 422 })
   )
   .add(
     HttpApiEndpoint.get("getBankSheet")`/bank/sheets/${idParam}`
       .addSuccess(BankSheetSchema)
-      .addError(ApiNotFound, { status: 404 })
   )
   .add(
     HttpApiEndpoint.post("useBankSheet", "/bank/use-sheet")
       .setPayload(UseBankSheetInputSchema)
       .addSuccess(UseBankSheetResponseSchema, { status: 201 })
-      .addError(ApiValidationError422, { status: 422 })
   )
+  .addError(ApiNotFound, { status: 404 })
+  .addError(ApiValidationError422, { status: 422 })
   .middleware(Authorization)
   .middleware(GlobalRateLimit)

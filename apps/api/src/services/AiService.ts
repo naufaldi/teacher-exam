@@ -2,15 +2,17 @@ import {
   type CurriculumValidationItem,
   CurriculumValidationItemSchema,
   type GeneratedQuestion,
-  GeneratedQuestionSchema
+  GeneratedQuestionSchema,
+  ValidationStatusSchema
 } from "@teacher-exam/shared"
 import type { Stream } from "effect"
 import { Duration, Effect, Either, Schedule, Schema } from "effect"
 import { AiGenerationError } from "../errors"
 import { logAiEvent } from "../lib/ai-log"
 import { traceAiService } from "../lib/ai-tracing"
-import { DEFAULT_DISCUSSION_MODEL, DEFAULT_MODEL } from "../lib/effect-ai/constants"
+import { AI_PROVIDER_DEFAULTS } from "../lib/effect-ai/constants"
 import {
+  type AiProvider,
   createModelLayersFromResolved,
   type ModelLayers,
   resolveAnthropicLayerConfig,
@@ -18,11 +20,8 @@ import {
   resolveMinimaxLayerConfig,
   resolveOpenAiLayerConfig
 } from "../lib/effect-ai/layers"
-import { buildPrompt } from "../lib/effect-ai/prompt"
+import { buildPrompt, type BuildPromptInput } from "../lib/effect-ai/prompt"
 import { runGenerateObject, runGenerateText, runStreamText } from "../lib/effect-ai/run"
-import { CURRICULUM_VALIDATION_OBJECT_NAME, GENERATED_QUESTIONS_OBJECT_NAME } from "../lib/effect-ai/schema-bridge"
-import { CurriculumValidationBatchSchema } from "../lib/effect-ai/schemas/curriculum-validation"
-import { GeneratedQuestionsBatchSchema } from "../lib/effect-ai/schemas/generated-questions"
 import {
   fromWireQuestions,
   WireQuestionsEnvelopeSchema,
@@ -31,14 +30,18 @@ import {
 import { type AiOperation, aiTimeoutMs } from "../lib/effect-ai/settings"
 import { stripCodeFence } from "../lib/normalize-ai-output"
 import { parseGeneratedQuestionsStrict } from "../lib/parse-generated-questions"
-import { assertAiProviderReady, readAiProvider } from "../lib/production-ai-config"
+import { assertAiProviderReady } from "../lib/production-ai-config"
 import { parseAiJsonArray } from "../lib/repair-ai-json"
 
 /** Extra attempts after a transient provider failure (429, 5xx, dropped connection). */
-export const AI_TRANSIENT_RETRIES = 2
-/** Upper bound of provider requests behind one structured AiService call. */
-export const MAX_REQUESTS_PER_STRUCTURED_CALL = 2 * (AI_TRANSIENT_RETRIES + 1)
+const AI_TRANSIENT_RETRIES = 2
 const DEFAULT_RETRY_BASE_MS = 1000
+
+const GeneratedQuestionsBatchSchema = Schema.Struct({ questions: Schema.Array(GeneratedQuestionSchema) })
+
+const CurriculumValidationBatchSchema = Schema.Struct({
+  items: Schema.Array(Schema.Struct({ number: Schema.Int, status: ValidationStatusSchema, reason: Schema.String }))
+})
 
 export interface GenerateInput {
   system: string
@@ -77,13 +80,12 @@ export interface AiService {
     input: ValidateCurriculumInput
   ) => Effect.Effect<ReadonlyArray<CurriculumValidationItem>, AiGenerationError>
   generatePlainText?: (input: DiscussionInput) => Effect.Effect<string, AiGenerationError>
-  generateDiscussion: (input: DiscussionInput) => Effect.Effect<string, AiGenerationError>
   streamDiscussion: (input: DiscussionInput) => Stream.Stream<string, AiGenerationError>
 }
 
 export interface AiServiceConfig {
   layers: ModelLayers
-  provider?: "anthropic" | "minimax" | "openai"
+  provider?: AiProvider
   baseURL?: string
   model?: string
   pdfModel?: string
@@ -91,31 +93,15 @@ export interface AiServiceConfig {
   retryBaseMs?: number
 }
 
-interface ResolvedAiModels {
-  generateModel: string
-  pdfModel: string
-  discussionModel: string
-  validationModel: string
-}
+type AiEffect<A> = Effect.Effect<A, AiGenerationError>
 
-function resolveModels(config: AiServiceConfig): ResolvedAiModels {
-  const generateModel = config.model ?? DEFAULT_MODEL
-  return {
-    generateModel,
-    pdfModel: config.pdfModel ?? generateModel,
-    discussionModel: config.discussionModel ?? DEFAULT_DISCUSSION_MODEL,
-    validationModel: config.discussionModel ?? DEFAULT_DISCUSSION_MODEL
-  }
-}
-
-function errorContext(config: AiServiceConfig): {
-  provider?: "anthropic" | "minimax" | "openai"
-  baseURL?: string
-} {
-  return {
-    ...(config.provider !== undefined ? { provider: config.provider } : {}),
-    ...(config.baseURL !== undefined ? { baseURL: config.baseURL } : {})
-  }
+interface StructuredCall<A, I extends Record<string, unknown>, B> {
+  slot: keyof ModelLayers
+  operation: AiOperation
+  objectName: string
+  schema: Schema.Schema<A, I, never>
+  fromObject: (value: A) => AiEffect<B>
+  fromText: (text: string) => AiEffect<B>
 }
 
 function parseCurriculumValidation(
@@ -142,285 +128,138 @@ function parseCurriculumValidation(
   })
 }
 
-function withTransientRetry<A>(
-  config: AiServiceConfig,
-  effect: Effect.Effect<A, AiGenerationError>
-): Effect.Effect<A, AiGenerationError> {
-  const schedule = Schedule.exponential(Duration.millis(config.retryBaseMs ?? DEFAULT_RETRY_BASE_MS)).pipe(
-    Schedule.intersect(Schedule.recurs(AI_TRANSIENT_RETRIES))
-  )
-  return effect.pipe(Effect.retry({ schedule, while: (error) => error.kind === "transient" }))
-}
-
-function withSchemaFallback<A>(
-  objectName: string,
-  structured: Effect.Effect<A, AiGenerationError>,
-  fallback: () => Effect.Effect<A, AiGenerationError>
-): Effect.Effect<A, AiGenerationError> {
-  return structured.pipe(
-    Effect.catchIf(
-      (error) => error.kind === "schema_rejected" || error.kind === "decode_failed",
-      (error) =>
-        Effect.gen(function*() {
-          logAiEvent("ai.structured.fallback", "warn", { objectName, reason: error.kind })
-          yield* Effect.annotateCurrentSpan("ai.fallback.reason", error.kind ?? "unknown")
-          return yield* fallback()
-        })
-    )
-  )
-}
-
-function callGenerateText(
-  config: AiServiceConfig,
-  models: ResolvedAiModels,
-  input: { system: string; user: string; pdfBytes?: Buffer },
-  slot: "text" | "pdf" | "discussion" | "validation",
-  operation: AiOperation
-): Effect.Effect<string, AiGenerationError> {
-  const modelLayer = config.layers[slot]
-  const model = slot === "discussion" || slot === "validation"
-    ? models.discussionModel
-    : input.pdfBytes !== undefined
-    ? models.pdfModel
-    : models.generateModel
-
-  return withTransientRetry(
-    config,
-    runGenerateText({
-      modelLayer,
-      prompt: buildPrompt(input),
-      model,
-      logEvent: "ai.languageModel.generateText",
-      errorContext: errorContext(config),
-      timeoutMs: aiTimeoutMs(operation)
-    })
-  )
-}
-
-function callGenerateObject<A, I extends Record<string, unknown>>(
-  config: AiServiceConfig,
-  models: ResolvedAiModels,
-  input: { system: string; user: string; pdfBytes?: Buffer },
-  slot: "text" | "pdf" | "discussion" | "validation",
-  schema: Schema.Schema<A, I, never>,
-  objectName: string,
-  operation: AiOperation
-): Effect.Effect<A, AiGenerationError> {
-  const modelLayer = config.layers[slot]
-  const model = slot === "discussion" || slot === "validation"
-    ? models.discussionModel
-    : input.pdfBytes !== undefined
-    ? models.pdfModel
-    : models.generateModel
-
-  return withTransientRetry(
-    config,
-    runGenerateObject({
-      modelLayer,
-      prompt: buildPrompt(input),
-      model,
-      logEvent: "ai.languageModel.generateObject",
-      errorContext: errorContext(config),
-      schema,
-      objectName,
-      timeoutMs: aiTimeoutMs(operation)
-    })
-  )
-}
-
-function callGenerateQuestions(
-  config: AiServiceConfig,
-  models: ResolvedAiModels,
-  input: GenerateRawInput,
-  operation: AiOperation
-): Effect.Effect<ReadonlyArray<unknown>, AiGenerationError> {
-  const slot = input.pdfBytes !== undefined ? "pdf" : "text"
-  const batch: Effect.Effect<{ readonly questions: ReadonlyArray<unknown> }, AiGenerationError> =
-    config.provider !== "openai"
-      ? callGenerateObject(
-        config,
-        models,
-        input,
-        slot,
-        GeneratedQuestionsBatchSchema,
-        GENERATED_QUESTIONS_OBJECT_NAME,
-        operation
-      )
-      : callGenerateObject(
-        config,
-        models,
-        input,
-        slot,
-        input.figures === false ? WireQuestionsNoFiguresEnvelopeSchema : WireQuestionsEnvelopeSchema,
-        GENERATED_QUESTIONS_OBJECT_NAME,
-        operation
-      )
-  return batch.pipe(Effect.map(({ questions }) => fromWireQuestions(questions)))
+function expectCount<A>(
+  items: AiEffect<ReadonlyArray<A>>,
+  expected: number,
+  noun: string
+): AiEffect<ReadonlyArray<A>> {
+  return items.pipe(Effect.filterOrFail(
+    (list) => list.length === expected,
+    (list) => new AiGenerationError({ cause: `Expected ${expected} ${noun}, got ${list.length}` })
+  ))
 }
 
 export function createAiService(config: AiServiceConfig): AiService {
-  const models = resolveModels(config)
+  const generateModel = config.model ?? AI_PROVIDER_DEFAULTS.anthropic.model
+  const pdfModel = config.pdfModel ?? generateModel
+  const discussionModel = config.discussionModel ?? AI_PROVIDER_DEFAULTS.anthropic.discussionModel
+  const errorContext = {
+    ...(config.provider !== undefined ? { provider: config.provider } : {}),
+    ...(config.baseURL !== undefined ? { baseURL: config.baseURL } : {})
+  }
+  const schedule = Schedule.exponential(Duration.millis(config.retryBaseMs ?? DEFAULT_RETRY_BASE_MS)).pipe(
+    Schedule.intersect(Schedule.recurs(AI_TRANSIENT_RETRIES))
+  )
 
-  const getDiscussionText = (input: DiscussionInput): Effect.Effect<string, AiGenerationError> =>
-    callGenerateText(config, models, input, "discussion", "discussion").pipe(
-      Effect.map((text) => stripCodeFence(text))
+  const retry = <A>(effect: AiEffect<A>): AiEffect<A> =>
+    effect.pipe(Effect.retry({ schedule, while: (error) => error.kind === "transient" }))
+
+  const modelFor = (input: BuildPromptInput) => input.pdfBytes !== undefined ? pdfModel : generateModel
+  const slotFor = (input: BuildPromptInput) => input.pdfBytes !== undefined ? "pdf" : "text"
+
+  const call = (input: BuildPromptInput, slot: keyof ModelLayers, operation: AiOperation, method: string) => ({
+    modelLayer: config.layers[slot],
+    prompt: buildPrompt(input),
+    model: slot === "discussion" || slot === "validation" ? discussionModel : modelFor(input),
+    logEvent: `ai.languageModel.${method}`,
+    errorContext,
+    timeoutMs: aiTimeoutMs(operation)
+  })
+
+  const text = (input: BuildPromptInput, slot: keyof ModelLayers, operation: AiOperation) =>
+    retry(runGenerateText(call(input, slot, operation, "generateText")))
+
+  /** Asks for structured output and falls back to plain text when the schema is rejected or the output undecodable. */
+  const structured = <A, I extends Record<string, unknown>, B>(
+    input: BuildPromptInput,
+    { fromObject, fromText, objectName, operation, schema, slot }: StructuredCall<A, I, B>
+  ): AiEffect<B> =>
+    retry(runGenerateObject({ ...call(input, slot, operation, "generateObject"), schema, objectName })).pipe(
+      Effect.andThen((value) => fromObject(value)),
+      Effect.catchIf(
+        (error) => error.kind === "schema_rejected" || error.kind === "decode_failed",
+        (error) =>
+          Effect.gen(function*() {
+            logAiEvent("ai.structured.fallback", "warn", { objectName, reason: error.kind })
+            yield* Effect.annotateCurrentSpan("ai.fallback.reason", error.kind ?? "unknown")
+            const raw = yield* text(input, slot, operation)
+            return yield* fromText(raw)
+          })
+      )
     )
 
-  const streamDiscussionText = (input: DiscussionInput): Stream.Stream<string, AiGenerationError> =>
-    runStreamText({
-      modelLayer: config.layers.discussion,
-      prompt: buildPrompt(input),
-      model: models.discussionModel,
-      logEvent: "ai.languageModel.streamText",
-      errorContext: errorContext(config),
-      timeoutMs: aiTimeoutMs("discussion")
-    })
+  const questions = <B>(
+    input: GenerateRawInput,
+    fromObject: (raw: ReadonlyArray<unknown>) => AiEffect<B>,
+    fromText: (raw: string) => AiEffect<B>
+  ): AiEffect<B> => {
+    const ask = <A extends { readonly questions: ReadonlyArray<unknown> }, I extends Record<string, unknown>>(
+      schema: Schema.Schema<A, I, never>
+    ) =>
+      structured(input, {
+        slot: slotFor(input),
+        operation: input.operation ?? "generate",
+        objectName: "exam_questions",
+        schema,
+        fromObject: (batch) => fromObject(fromWireQuestions(batch.questions)),
+        fromText
+      })
+    if (config.provider !== "openai") return ask(GeneratedQuestionsBatchSchema)
+    return ask(input.figures === false ? WireQuestionsNoFiguresEnvelopeSchema : WireQuestionsEnvelopeSchema)
+  }
 
   return {
     generateRaw(input) {
-      const operation = input.operation ?? "generate"
       if (input.plainText === true) {
-        const textSlot = operation === "validation" ? "validation" : input.pdfBytes !== undefined ? "pdf" : "text"
-        return callGenerateText(config, models, input, textSlot, operation)
+        const operation = input.operation ?? "generate"
+        return text(input, operation === "validation" ? "validation" : slotFor(input), operation)
       }
-      const slot = input.pdfBytes !== undefined ? "pdf" : "text"
-      return withSchemaFallback(
-        GENERATED_QUESTIONS_OBJECT_NAME,
-        callGenerateQuestions(config, models, input, operation).pipe(
-          Effect.map((questions) => JSON.stringify(questions))
-        ),
-        () => callGenerateText(config, models, input, slot, operation)
-      )
+      return questions(input, (raw) => Effect.succeed(JSON.stringify(raw)), (raw) => Effect.succeed(raw))
     },
 
     generate(input) {
       const { expectedCount } = input
-      const slot = input.pdfBytes !== undefined ? "pdf" : "text"
-      const generateModel = slot === "pdf" ? models.pdfModel : models.generateModel
-      const operation = input.operation ?? "generate"
-
-      return Effect.gen(function*() {
-        const questions = yield* withSchemaFallback(
-          GENERATED_QUESTIONS_OBJECT_NAME,
-          callGenerateQuestions(config, models, input, operation).pipe(
-            Effect.andThen((raw) =>
-              Schema.decodeUnknown(Schema.Array(GeneratedQuestionSchema))(raw).pipe(
-                Effect.mapError(() =>
-                  new AiGenerationError({ cause: "Structured output failed schema validation", kind: "decode_failed" })
-                )
-              )
+      const generated = questions<ReadonlyArray<GeneratedQuestion>>(
+        input,
+        (raw) =>
+          Schema.decodeUnknown(Schema.Array(GeneratedQuestionSchema))(raw).pipe(
+            Effect.mapError(() =>
+              new AiGenerationError({ cause: "Structured output failed schema validation", kind: "decode_failed" })
             )
           ),
-          () =>
-            Effect.gen(function*() {
-              const text = yield* callGenerateText(config, models, input, slot, operation)
-              return yield* parseGeneratedQuestionsStrict(text, expectedCount).pipe(
-                Effect.tapError((e) =>
-                  Effect.sync(() =>
-                    logAiEvent("ai.generate.parse", "warn", {
-                      model: generateModel,
-                      cause: String(e.cause)
-                    })
-                  )
-                )
+        (raw) =>
+          parseGeneratedQuestionsStrict(raw, expectedCount).pipe(
+            Effect.tapError((e) =>
+              Effect.sync(() =>
+                logAiEvent("ai.generate.parse", "warn", { model: modelFor(input), cause: String(e.cause) })
               )
-            })
-        )
-
-        if (questions.length !== expectedCount) {
-          return yield* Effect.fail(
-            new AiGenerationError({
-              cause: `Expected ${expectedCount} questions, got ${questions.length}`
-            })
+            )
           )
-        }
-        return questions
-      })
+      )
+      return expectCount(generated, expectedCount, "questions")
     },
 
     validateCurriculum({ expectedCount, system, user }) {
-      return Effect.gen(function*() {
-        const batch = yield* withSchemaFallback(
-          CURRICULUM_VALIDATION_OBJECT_NAME,
-          callGenerateObject(
-            config,
-            models,
-            { system, user },
-            "validation",
-            CurriculumValidationBatchSchema,
-            CURRICULUM_VALIDATION_OBJECT_NAME,
-            "validation"
-          ),
-          () =>
-            Effect.gen(function*() {
-              const text = yield* callGenerateText(
-                config,
-                models,
-                { system, user },
-                "validation",
-                "validation"
-              )
-              const items = yield* parseCurriculumValidation(text)
-              return { items: Array.from(items) }
-            })
-        )
-
-        if (batch.items.length !== expectedCount) {
-          return yield* Effect.fail(
-            new AiGenerationError({
-              cause: `Expected ${expectedCount} validation items, got ${batch.items.length}`
-            })
-          )
-        }
-        return batch.items
+      const validated = structured({ system, user }, {
+        slot: "validation",
+        operation: "validation",
+        objectName: "curriculum_validation",
+        schema: CurriculumValidationBatchSchema,
+        fromObject: (batch): AiEffect<ReadonlyArray<CurriculumValidationItem>> => Effect.succeed(batch.items),
+        fromText: (raw) => parseCurriculumValidation(raw)
       })
+      return expectCount(validated, expectedCount, "validation items")
     },
 
-    generatePlainText(input) {
-      return callGenerateText(config, models, input, "text", "image")
-    },
+    generatePlainText: (input) => text(input, "text", "image"),
 
-    generateDiscussion(input) {
-      return getDiscussionText(input)
-    },
-
-    streamDiscussion(input) {
-      return streamDiscussionText(input)
-    }
-  }
-}
-
-function wrapPdfAnthropicProxy(primary: AiService, getAnthropicService: () => AiService): AiService {
-  return {
-    ...primary,
-    generate(input) {
-      if (input.pdfBytes !== undefined) {
-        return getAnthropicService().generate(input)
-      }
-      return primary.generate(input)
-    },
-    generateRaw(input) {
-      if (input.pdfBytes !== undefined) {
-        return getAnthropicService().generateRaw(input)
-      }
-      return primary.generateRaw(input)
-    },
-    generateDiscussion(input) {
-      return primary.generateDiscussion(input)
-    },
-    validateCurriculum(input) {
-      return primary.validateCurriculum(input)
-    },
-    streamDiscussion(input) {
-      return primary.streamDiscussion(input)
-    }
+    streamDiscussion: (input) => runStreamText(call(input, "discussion", "discussion", "streamText"))
   }
 }
 
 function createAiServiceFromResolved(config: ResolvedModelLayerConfig): AiService {
-  const layers = createModelLayersFromResolved(config)
   return traceAiService(createAiService({
-    layers,
+    layers: createModelLayersFromResolved(config),
     provider: config.provider,
     ...(config.apiUrl !== undefined ? { baseURL: config.apiUrl } : {}),
     model: config.model,
@@ -430,27 +269,24 @@ function createAiServiceFromResolved(config: ResolvedModelLayerConfig): AiServic
 }
 
 export function createDefaultAiService(): AiService {
-  const provider = readAiProvider()
-  assertAiProviderReady()
+  const { provider } = assertAiProviderReady()
 
   if (provider === "openai") {
     return createAiServiceFromResolved(resolveOpenAiLayerConfig())
   }
 
   if (provider === "minimax") {
-    const minimaxConfig = resolveMinimaxLayerConfig()
-    const minimaxService = createAiServiceFromResolved(minimaxConfig)
-    let anthropicPdfService: AiService | undefined
-
-    const getAnthropicPdfService = (): AiService => {
-      if (anthropicPdfService !== undefined) {
-        return anthropicPdfService
-      }
-      anthropicPdfService = createAiServiceFromResolved(resolveAnthropicLayerConfig())
-      return anthropicPdfService
+    const primary = createAiServiceFromResolved(resolveMinimaxLayerConfig())
+    let anthropic: AiService | undefined
+    const serviceFor = (input: BuildPromptInput): AiService =>
+      input.pdfBytes === undefined
+        ? primary
+        : (anthropic ??= createAiServiceFromResolved(resolveAnthropicLayerConfig()))
+    return {
+      ...primary,
+      generate: (input) => serviceFor(input).generate(input),
+      generateRaw: (input) => serviceFor(input).generateRaw(input)
     }
-
-    return wrapPdfAnthropicProxy(minimaxService, getAnthropicPdfService)
   }
 
   return createAiServiceFromResolved(resolveAnthropicLayerConfig())

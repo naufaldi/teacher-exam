@@ -83,7 +83,7 @@ export async function resolveHostViaGoogleDns(hostname: string): Promise<Array<s
   return ips
 }
 
-export function fetchViaResolvedIp(
+function fetchViaResolvedIp(
   requestUrl: URL,
   ip: string,
   init?: RequestInit

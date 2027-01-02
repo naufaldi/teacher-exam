@@ -27,9 +27,6 @@ export const ExamSessionSchema = Schema.Struct({
 })
 export type ExamSession = typeof ExamSessionSchema.Type
 
-export const SessionSchema = ExamSessionSchema
-export type Session = ExamSession
-
 // ── Session student enrollment ─────────────────────────────
 export const SessionStudentSchema = Schema.Struct({
   id: Schema.String.pipe(Schema.brand("SessionStudentId")),
@@ -175,8 +172,6 @@ export const SubmitSessionResponseSchema = Schema.Struct({
   ok: Schema.Boolean
 })
 export type SubmitSessionResponse = typeof SubmitSessionResponseSchema.Type
-
-export type SessionListResponse = ReadonlyArray<ExamSession>
 
 // ── Teacher delivery views ─────────────────────────────────
 export const TeacherSessionSummarySchema = Schema.Struct({

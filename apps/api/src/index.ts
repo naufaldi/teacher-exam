@@ -1,13 +1,10 @@
 import * as HttpApiBuilder from "@effect/platform/HttpApiBuilder"
-import { Effect, ManagedRuntime } from "effect"
+import { ManagedRuntime } from "effect"
 import { createBridgeServer } from "./api/bridge/create-bridge-server"
-import { adjustGenerateResponseStatus } from "./api/lib/generate-response"
-import { sanitizePublicSessionDecodeError } from "./api/lib/public-session-decode-error"
-import { attachRateLimitHeaders } from "./api/lib/rate-limit-response"
+import { tracedApiHandler } from "./api/lib/generate-response"
 import { refreshTrustedProxyHosts } from "./api/middleware/ip-rate-limit"
 import { setAuthEffectRunner } from "./api/services/auth-service"
 import { databaseRuntime, disposeDatabase, startDatabase } from "./api/services/bootstrap-db"
-import { withHttpSpan } from "./api/telemetry"
 import { startBackgroundWorkers } from "./jobs/poll-workers"
 import { flushAiTraces } from "./lib/ai-tracing"
 import { initAuth } from "./lib/auth"
@@ -60,18 +57,7 @@ async function main() {
   const { server } = createBridgeServer({
     port,
     authHandler: withCredentialSignInGuard(getAuth().handler, nodeSignInClientKey),
-    httpApiHandler: async (request) => {
-      const url = new URL(request.url)
-      const response = await runtime.runPromise(
-        withHttpSpan(
-          request.method,
-          url.pathname,
-          Effect.promise(() => handler(request))
-        )
-      )
-      const withRateLimit = await attachRateLimitHeaders(response)
-      return adjustGenerateResponseStatus(request, await sanitizePublicSessionDecodeError(request, withRateLimit))
-    },
+    httpApiHandler: tracedApiHandler(handler, (effect) => runtime.runPromise(effect)),
     disposeHttpApi: dispose,
     onListen: () => {
       logInfo("listening", { port, url: `http://localhost:${port}`, pid: process.pid })

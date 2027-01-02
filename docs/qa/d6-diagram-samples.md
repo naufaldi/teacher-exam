@@ -1,6 +1,6 @@
 # D6 Diagram Geometry QA Checklist
 
-> **Legacy:** `qa:samples` is superseded by the [generation eval suite](generation-evals.md).
+> **Legacy:** `qa:samples` was removed and replaced by the [generation eval suite](generation-evals.md).
 
 ## Automated Fixture Run
 

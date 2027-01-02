@@ -1,29 +1,10 @@
-import type { Question, QuestionType } from "@teacher-exam/shared"
+import type { Question } from "@teacher-exam/shared"
 import { brandExamId, brandQuestionId, MAX_SHEET_QUESTIONS } from "@teacher-exam/shared"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  Button
-} from "@teacher-exam/ui"
-import { Match } from "effect"
+import { Button } from "@teacher-exam/ui"
 import { Plus } from "lucide-react"
 import type { QuestionCompose } from "../../hooks/use-question-compose.js"
 import { QuestionEditDialog } from "./question-edit-dialog.js"
-import type { EditState } from "./question-edit-dialog.state.js"
-
-const TYPE_OPTIONS: ReadonlyArray<{ type: QuestionType; label: string }> = [
-  { type: "mcq_single", label: "Pilihan ganda" },
-  { type: "mcq_multi", label: "Pilihan ganda kompleks" },
-  { type: "true_false", label: "Benar/Salah" }
-]
-
-const blankOptions = () => ({ a: "", b: "", c: "", d: "" })
+import { ReviewConfirmDialog } from "./review-confirm-dialog.js"
 
 function blankQuestion(examId: string, number: number, failed?: Question): Question {
   return {
@@ -32,7 +13,7 @@ function blankQuestion(examId: string, number: number, failed?: Question): Quest
     examId: brandExamId(examId),
     number,
     text: "",
-    options: blankOptions(),
+    options: { a: "", b: "", c: "", d: "" },
     correct: "a",
     topic: failed?.topic ?? null,
     difficulty: failed?.difficulty ?? null,
@@ -42,42 +23,6 @@ function blankQuestion(examId: string, number: number, failed?: Question): Quest
     ...(failed?.image ? { image: failed.image } : {}),
     createdAt: failed?.createdAt ?? ""
   }
-}
-
-function switchType(state: EditState, type: QuestionType): EditState {
-  const { text } = state
-  const options = "options" in state ? state.options : blankOptions()
-  return Match.value(type).pipe(
-    Match.when("mcq_single", (): EditState => ({ _tag: "mcq_single", text, options, correct: "a" })),
-    Match.when("mcq_multi", (): EditState => ({ _tag: "mcq_multi", text, options, correct: [] })),
-    Match.when("true_false", (): EditState => ({
-      _tag: "true_false",
-      text,
-      statements: [0, 1, 2].map(() => ({ text: "", answer: true }))
-    })),
-    Match.exhaustive
-  )
-}
-
-function TypePicker({ onChange, state }: { state: EditState; onChange: (state: EditState) => void }) {
-  return (
-    <div role="group" aria-label="Jenis soal" className="flex flex-wrap gap-2">
-      {TYPE_OPTIONS.map(({ label, type }) => (
-        <Button
-          key={type}
-          type="button"
-          size="sm"
-          variant={state._tag === type ? "primary" : "secondary"}
-          aria-pressed={state._tag === type}
-          onClick={() => {
-            if (type !== state._tag) onChange(switchType(state, type))
-          }}
-        >
-          {label}
-        </Button>
-      ))}
-    </div>
-  )
 }
 
 /** "Tambah soal" action below the question list, with the editor and delete confirmation it shares. */
@@ -120,46 +65,24 @@ export function QuestionComposePanel({ compose }: { compose: QuestionCompose }) 
       {editor !== null ?
         (
           <QuestionEditDialog
-            open
             question={editor.question}
             subject={compose.subject}
             onClose={closeEditor}
             onSave={(question) => void compose.save(question)}
-            compose={{
-              title: editor.title,
-              saving: busy,
-              typePicker: (state, onChange) => <TypePicker state={state} onChange={onChange} />
-            }}
+            compose={{ title: editor.title, saving: busy }}
           />
         ) :
         null}
 
-      <AlertDialog
+      <ReviewConfirmDialog
         open={dialog.kind === "delete"}
-        onOpenChange={(open: boolean) => {
-          if (!open) compose.close()
-        }}
-      >
-        <AlertDialogContent className="max-w-md">
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              Hapus soal {dialog.kind === "delete" ? dialog.question.number : ""}?
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              Soal ini dihapus permanen dan nomor soal berikutnya akan disesuaikan.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Batal</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-danger-solid hover:bg-danger-solid/90 text-white"
-              onClick={() => void compose.confirmDelete()}
-            >
-              Hapus soal
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        title={`Hapus soal ${dialog.kind === "delete" ? dialog.question.number : ""}?`}
+        description="Soal ini dihapus permanen dan nomor soal berikutnya akan disesuaikan."
+        action="Hapus soal"
+        danger
+        onConfirm={() => void compose.confirmDelete()}
+        onClose={compose.close}
+      />
     </div>
   )
 }

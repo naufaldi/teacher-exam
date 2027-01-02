@@ -16,8 +16,6 @@ import {
   verificationBlock
 } from "./prompt-blocks.js"
 
-export type { BuiltPrompt }
-
 export interface BuildValidatorInput {
   exam: {
     subject: string

@@ -33,28 +33,24 @@ export const ClassesGroup = HttpApiGroup.make("classes")
     HttpApiEndpoint.patch("updateClass")`/classes/${idParam}`
       .setPayload(UpdateClassInputSchema)
       .addSuccess(ClassSchema)
-      .addError(ApiNotFound, { status: 404 })
   )
   .add(
     HttpApiEndpoint.del("deleteClass")`/classes/${idParam}`
       .addSuccess(Schema.Void)
-      .addError(ApiNotFound, { status: 404 })
   )
   .add(
     HttpApiEndpoint.get("listStudents")`/classes/${idParam}/students`
       .addSuccess(Schema.Array(StudentSchema))
-      .addError(ApiNotFound, { status: 404 })
   )
   .add(
     HttpApiEndpoint.post("bulkCreateStudents")`/classes/${idParam}/students`
       .setPayload(BulkCreateStudentsInputSchema)
       .addSuccess(Schema.Array(StudentSchema), { status: 201 })
-      .addError(ApiNotFound, { status: 404 })
   )
   .add(
     HttpApiEndpoint.del("removeStudent")`/classes/${idParam}/students/${studentIdParam}`
       .addSuccess(Schema.Void)
-      .addError(ApiNotFound, { status: 404 })
   )
+  .addError(ApiNotFound, { status: 404 })
   .middleware(Authorization)
   .middleware(GlobalRateLimit)

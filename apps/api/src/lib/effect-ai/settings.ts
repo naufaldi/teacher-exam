@@ -10,7 +10,7 @@ export const AI_TIMEOUT_DEFAULTS_MS: Readonly<Record<AiOperation, number>> = {
 }
 
 /** Default cap on one whole generation, retries and repairs included. */
-export const AI_GENERATION_BUDGET_DEFAULT_MS = 480_000
+const AI_GENERATION_BUDGET_DEFAULT_MS = 480_000
 
 /** Reads a positive integer setting from the environment. */
 export function readPositiveInt(env: NodeJS.ProcessEnv, key: string): number | undefined {

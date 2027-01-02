@@ -1,7 +1,6 @@
 import { createFileRoute, Link, useNavigate, useRouter } from "@tanstack/react-router"
-import type { Grade } from "@teacher-exam/shared"
-import { displayExamTitle } from "@teacher-exam/shared"
-import { Badge, Button, useToast } from "@teacher-exam/ui"
+import { displayExamTitle, type Grade } from "@teacher-exam/shared"
+import { Badge, Button } from "@teacher-exam/ui"
 import {
   ArrowRight,
   BarChart3,
@@ -15,7 +14,7 @@ import {
   PrinterIcon,
   Sparkles
 } from "lucide-react"
-import { useMemo } from "react"
+import { type ReactNode, useMemo } from "react"
 import { CurriculumTipsCard } from "../components/dashboard/curriculum-tips-card.js"
 import { MiniPaperPreview } from "../components/dashboard/mini-paper-preview.js"
 import { StatSummary } from "../components/dashboard/stat-summary.js"
@@ -26,27 +25,28 @@ import {
   useSheetPreview,
   useSheetTableHandlers
 } from "../components/sheet/index.js"
+import { useToastAction } from "../hooks/use-action.js"
 import { useDuplicateExam } from "../hooks/use-duplicate-exam.js"
-import { api, ApiError, unwrapApiEither } from "../lib/api.js"
+import { api, unwrapApiEither } from "../lib/api.js"
 import {
   formatAcademicPeriod,
-  formatGradeSpan,
   generateCardDescription,
   heroCurriculumParagraph,
-  readyGradeSpan,
+  readyGradeLabel,
   readySubjectMetas,
   resolveTipsContext
 } from "../lib/dashboard-copy.js"
 import { formatDate, formatTodayLong, getGreetingTime } from "../lib/dashboard-format.js"
-import { computeStats, computeWeeklyActivity, getRecentSheets } from "../lib/dashboard-selectors.js"
+import { computeStats, computeWeeklyActivity } from "../lib/dashboard-selectors.js"
 import { DELIVERY_ENABLED, KOREKSI_DISABLED_TITLE, KOREKSI_ENABLED } from "../lib/feature-flags.js"
+import { serverErrorOr } from "../lib/server-error.js"
 
 export const Route = createFileRoute("/_auth/dashboard")({
   loader: async () => {
     const [examsResult, catalogResult] = await Promise.all([api.exams.list(), api.curriculum.catalog()])
     const exams = unwrapApiEither(examsResult)
     const catalog = unwrapApiEither(catalogResult)
-    const lastExam = getRecentSheets(exams, 1)[0] ?? null
+    const lastExam = exams[0]
     const tipsContext = resolveTipsContext(
       catalog,
       lastExam?.subject
@@ -61,86 +61,73 @@ export const Route = createFileRoute("/_auth/dashboard")({
   component: DashboardPage
 })
 
-// ── Action card data (static, hoisted) ───────────────────────────────────────
+type ActionCard = {
+  to: "/generate" | "/history" | "/bank-soal" | "/templates" | null
+  iconClass: string
+  ctaColor?: string
+  icon: typeof Sparkles
+  title: string
+  description: string | null
+  cta?: string
+  cardBg?: string
+}
 
-const ACTION_CARDS = [
+const ACTION_CARDS: ReadonlyArray<ActionCard> = [
   {
-    id: "generate",
-    to: "/generate" as const,
-    variant: "primary" as const,
-    iconBg: "bg-primary-600",
-    iconColor: "text-white",
+    to: "/generate",
+    iconClass: "bg-primary-600 text-white",
     ctaColor: "text-primary-700",
     icon: Sparkles,
     title: "Generate Lembar (AI)",
-    description: null as string | null,
+    description: null,
     cta: "Mulai generate",
-    kbd: "G",
-    cardBg: "bg-gradient-to-b from-white to-primary-50 border-primary-100",
-    disabled: false
+    cardBg: "bg-gradient-to-b from-white to-primary-50 border-primary-100"
   },
   {
-    id: "history",
-    to: "/history" as const,
-    variant: "secondary" as const,
-    iconBg: "bg-secondary-50",
-    iconColor: "text-secondary-700",
+    to: "/history",
+    iconClass: "bg-secondary-50 text-secondary-700",
     ctaColor: "text-secondary-700",
     icon: FolderOpen,
     title: "Riwayat Ujian",
     description: "Lihat lembar tersimpan. Cetak ulang, duplikat, atau buka koreksi cepat untuk ujian yang sudah final.",
-    cta: "Buka riwayat",
-    kbd: null,
-    cardBg: "bg-bg-surface border-border-default",
-    disabled: false
+    cta: "Buka riwayat"
   },
   {
-    id: "bank-soal",
-    to: "/bank-soal" as const,
-    variant: "secondary" as const,
-    iconBg: "bg-info-bg",
-    iconColor: "text-info-fg",
+    to: "/bank-soal",
+    iconClass: "bg-info-bg text-info-fg",
     ctaColor: "text-info-fg",
     icon: BookOpen,
     title: "Bank Soal",
     description:
       "Soal dari generate otomatis tersimpan di bank dan otomatis tampil di Bank Publik untuk dipakai guru lain.",
-    cta: "Buka bank soal",
-    kbd: null,
-    cardBg: "bg-bg-surface border-border-default",
-    disabled: false
+    cta: "Buka bank soal"
   },
   {
-    id: "templates",
-    to: "/templates" as const,
-    variant: "secondary" as const,
-    iconBg: "bg-accent-50",
-    iconColor: "text-accent-700",
+    to: "/templates",
+    iconClass: "bg-accent-50 text-accent-700",
     ctaColor: "text-accent-700",
     icon: Copy,
     title: "Template",
     description: "Simpan konfigurasi generate (mapel, kelas, topik, komposisi) dan jalankan ulang dalam satu klik.",
-    cta: "Buka template",
-    kbd: null,
-    cardBg: "bg-bg-surface border-border-default",
-    disabled: false
+    cta: "Buka template"
   },
   {
-    id: "review",
-    to: "/dashboard" as const,
-    variant: "accent" as const,
-    iconBg: "bg-accent-50",
-    iconColor: "text-accent-700",
-    ctaColor: "text-accent-700",
+    to: null,
+    iconClass: "bg-accent-50 text-accent-700",
     icon: CheckSquare,
     title: "Koreksi Cepat",
-    description: "Input jawaban murid, skor dihitung otomatis terhadap kunci. Rekap kelas per sesi siap dicetak.",
-    cta: "Mulai koreksi",
-    kbd: null,
-    cardBg: "bg-bg-surface border-border-default",
-    disabled: true
+    description: "Input jawaban murid, skor dihitung otomatis terhadap kunci. Rekap kelas per sesi siap dicetak."
   }
-] as const
+]
+
+function Meta({ children, label }: { label: string; children: ReactNode }) {
+  return (
+    <span>
+      <span className="text-text-tertiary mr-1">{label}:</span>
+      {children}
+    </span>
+  )
+}
 
 function DashboardSkeleton() {
   return (
@@ -175,59 +162,44 @@ function DashboardError({ error }: { error: Error }) {
   )
 }
 
-// ── Component ─────────────────────────────────────────────────────────────────
-
 function DashboardPage() {
   const { user } = Route.useRouteContext()
   const { catalog, exams, tips } = Route.useLoaderData()
   const navigate = useNavigate()
   const router = useRouter()
-  const { toast } = useToast()
+  const action = useToastAction()
   const duplicate = useDuplicateExam()
   const sheetPreview = useSheetPreview()
 
-  async function handleDelete(id: string) {
-    try {
-      unwrapApiEither(await api.exams.remove(id))
-      toast({ variant: "success", title: "Lembar berhasil dihapus" })
-      await router.invalidate()
-    } catch (err: unknown) {
-      const message = err instanceof ApiError ? err.message : "Gagal menghapus lembar"
-      toast({ variant: "error", title: message })
-    }
-  }
-
   const stats = useMemo(() => computeStats(exams), [exams])
   const weekly = useMemo(() => computeWeeklyActivity(exams, new Date()), [exams])
-  const recent = useMemo(() => getRecentSheets(exams, 5), [exams])
-  const recentRows = useMemo(() => recent.map((exam) => examToSheetRow(exam)), [recent])
-  const lastExam = recent[0] ?? null
-  const subjectBadges = useMemo(() => readySubjectMetas(catalog), [catalog])
-  const gradeSpanLabel = useMemo(() => formatGradeSpan(readyGradeSpan(catalog)), [catalog])
-  const generateDescription = useMemo(() => generateCardDescription(catalog), [catalog])
+  const recent = useMemo(() => exams.slice(0, 5).map((exam) => examToSheetRow(exam)), [exams])
+  const lastExam = exams[0]
+  const lastRow = recent[0]
+  const isFinal = lastExam?.status === "final"
 
   const sheetHandlers = useSheetTableHandlers({
-    onPreview: sheetPreview.openPreview,
-    onDuplicate: (row) => {
+    preview: sheetPreview.openPreview,
+    duplicate: (row) => {
       const exam = exams.find((e) => e.id === row.id)
-      if (exam) {
-        duplicate.openFor(exam)
-      }
+      if (exam) duplicate.openFor(exam)
     },
-    onDelete: handleDelete
+    delete: ({ id }) =>
+      void action.run(() => api.exams.remove(id), {
+        success: "Lembar berhasil dihapus",
+        error: serverErrorOr("Gagal menghapus lembar"),
+        onSuccess: () => router.invalidate()
+      })
   })
 
   const firstName = user.name.split(" ")[0] ?? user.name
-  const greeting = getGreetingTime()
 
   return (
     <div className="space-y-10">
-      {/* ── Section 1: Hero — Greeting + Stats ──────────────────────────── */}
       <section
         className="grid grid-cols-1 lg:grid-cols-[1.3fr_1fr] gap-6 items-stretch animate-fade-up-stagger"
         style={{ "--index": 0 } as React.CSSProperties}
       >
-        {/* Greeting card */}
         <div className="relative overflow-hidden rounded-lg border border-border-default bg-white p-7">
           <div
             className="pointer-events-none absolute inset-0"
@@ -242,7 +214,7 @@ function DashboardPage() {
             </div>
 
             <h1 className="text-h1 font-bold text-text-primary mt-2 mb-1.5">
-              Selamat {greeting}, {firstName}!
+              Selamat {getGreetingTime()}, {firstName}!
             </h1>
 
             <p className="text-body text-text-secondary max-w-[560px]">
@@ -252,9 +224,9 @@ function DashboardPage() {
             <div className="mt-5 flex flex-wrap gap-2">
               <Badge variant="pill">
                 <span className="w-1.5 h-1.5 rounded-full bg-primary-600 inline-block" />
-                Kurikulum Merdeka · {gradeSpanLabel}
+                Kurikulum Merdeka · {readyGradeLabel(catalog)}
               </Badge>
-              {subjectBadges.map((subject) => (
+              {readySubjectMetas(catalog).map((subject) => (
                 <Badge key={subject.value} variant={subject.badgeVariant}>
                   {subject.label}
                 </Badge>
@@ -274,11 +246,9 @@ function DashboardPage() {
           />
         </div>
 
-        {/* Stats card */}
-        <StatSummary stats={stats} weeklyActivity={weekly.days} weeklyUniqueSheetCount={weekly.uniqueSheetCount} />
+        <StatSummary stats={stats} weekly={weekly} />
       </section>
 
-      {/* ── Section 2: Primary Actions ──────────────────────────────────── */}
       <section
         className="animate-fade-up-stagger"
         style={{ "--index": 1 } as React.CSSProperties}
@@ -291,9 +261,12 @@ function DashboardPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
           {ACTION_CARDS.map((card) => {
             const Icon = card.icon
+            const primary = card.to === "/generate"
+            const disabled = card.to === null
+            const cardBg = card.cardBg ?? "bg-bg-surface border-border-default"
             const cardContent = (
               <>
-                {card.variant === "primary" ?
+                {primary ?
                   (
                     <div
                       className="pointer-events-none absolute -right-10 -top-10 w-40 h-40"
@@ -306,11 +279,11 @@ function DashboardPage() {
 
                 <div className="flex items-start justify-between mb-4">
                   <div
-                    className={`w-11 h-11 rounded-[12px] flex items-center justify-center ${card.iconBg} ${card.iconColor}`}
+                    className={`w-11 h-11 rounded-[12px] flex items-center justify-center ${card.iconClass}`}
                   >
                     <Icon size={22} />
                   </div>
-                  {card.disabled ?
+                  {disabled ?
                     (
                       <span className="text-[10px] font-semibold tracking-wider uppercase px-2 py-0.5 rounded-full bg-kertas-100 text-text-tertiary border border-border-default">
                         Segera hadir
@@ -321,26 +294,26 @@ function DashboardPage() {
 
                 <h3 className="text-h3 font-semibold text-text-primary mb-1">
                   {card.title}
-                  {card.kbd ?
+                  {primary ?
                     (
                       <kbd className="ml-2 font-mono text-[11px] px-1.5 py-0.5 bg-white border border-border-default rounded-xs text-text-secondary align-middle">
-                        {card.kbd}
+                        G
                       </kbd>
                     ) :
                     null}
                 </h3>
 
                 <p className="text-body-sm text-text-secondary leading-relaxed m-0 max-w-[42ch]">
-                  {card.description ?? (card.id === "generate" ? generateDescription : "")}
+                  {card.description ?? generateCardDescription(catalog)}
                 </p>
 
                 <span
                   className={`mt-5 inline-flex items-center gap-1.5 text-body-sm font-semibold ${
-                    card.disabled ? "text-text-tertiary" : card.ctaColor
+                    disabled ? "text-text-tertiary" : card.ctaColor
                   }`}
                 >
-                  {card.disabled ? "Belum tersedia" : card.cta}
-                  {card.disabled ? null : (
+                  {disabled ? "Belum tersedia" : card.cta}
+                  {disabled ? null : (
                     <ArrowRight
                       size={14}
                       className="transition-transform duration-[180ms] group-hover:translate-x-1"
@@ -350,11 +323,11 @@ function DashboardPage() {
               </>
             )
 
-            if (card.disabled) {
+            if (card.to === null) {
               return (
                 <div
-                  key={card.id}
-                  className={`relative flex flex-col p-6 rounded-md border overflow-hidden opacity-60 cursor-not-allowed select-none ${card.cardBg}`}
+                  key={card.title}
+                  className={`relative flex flex-col p-6 rounded-md border overflow-hidden opacity-60 cursor-not-allowed select-none ${cardBg}`}
                   aria-disabled="true"
                 >
                   {cardContent}
@@ -364,9 +337,9 @@ function DashboardPage() {
 
             return (
               <Link
-                key={card.id}
+                key={card.title}
                 to={card.to}
-                className={`group relative flex flex-col p-6 rounded-md border overflow-hidden cursor-pointer transition-all duration-[180ms] hover:-translate-y-0.5 hover:shadow-md hover:border-primary-200 ${card.cardBg}`}
+                className={`group relative flex flex-col p-6 rounded-md border overflow-hidden cursor-pointer transition-all duration-[180ms] hover:-translate-y-0.5 hover:shadow-md hover:border-primary-200 ${cardBg}`}
               >
                 {cardContent}
               </Link>
@@ -375,12 +348,10 @@ function DashboardPage() {
         </div>
       </section>
 
-      {/* ── Section 3: Last Sheet + Curriculum Tips ──────────────────────── */}
       <section
         className="grid grid-cols-1 lg:grid-cols-[1.5fr_1fr] gap-6 animate-fade-up-stagger"
         style={{ "--index": 2 } as React.CSSProperties}
       >
-        {/* Last exam card */}
         <div className="bg-bg-surface border border-border-default rounded-md p-6">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-caption font-semibold tracking-wider uppercase text-text-tertiary m-0">
@@ -394,7 +365,7 @@ function DashboardPage() {
             </Link>
           </div>
 
-          {lastExam ?
+          {lastExam && lastRow ?
             (
               <div className="flex gap-5 p-4 bg-kertas-50 border border-border-default rounded-sm">
                 <div className="w-[140px] shrink-0 hidden sm:block">
@@ -407,40 +378,29 @@ function DashboardPage() {
                   </h4>
 
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-body-sm text-text-secondary mb-3">
-                    <span>
-                      <span className="text-text-tertiary mr-1">Topik:</span>
-                      {lastExam.topics.join(", ")}
-                    </span>
-                    <span>
-                      <span className="text-text-tertiary mr-1">Dibuat:</span>
-                      {formatDate(lastExam.createdAt)}
-                    </span>
+                    <Meta label="Topik">{lastExam.topics.join(", ")}</Meta>
+                    <Meta label="Dibuat">{formatDate(lastExam.createdAt)}</Meta>
                     {lastExam.durationMinutes !== null ?
-                      (
-                        <span>
-                          <span className="text-text-tertiary mr-1">Durasi:</span>
-                          {lastExam.durationMinutes} menit
-                        </span>
-                      ) :
+                      <Meta label="Durasi">{lastExam.durationMinutes} menit</Meta> :
                       null}
                   </div>
 
                   <div className="flex items-center gap-2 flex-wrap">
-                    <Badge variant={lastExam.status === "final" ? "success" : "warning"}>
+                    <Badge variant={isFinal ? "success" : "warning"}>
                       <span className="w-1.5 h-1.5 rounded-full bg-current inline-block" />
-                      {lastExam.status === "final" ? "Final" : "Draft"}
+                      {isFinal ? "Final" : "Draft"}
                     </Badge>
-                    {lastExam.status === "final" ? <Badge variant="secondary">Siap cetak</Badge> : null}
+                    {isFinal ? <Badge variant="secondary">Siap cetak</Badge> : null}
                   </div>
 
                   <p className="text-body-sm text-text-secondary m-0 mt-3 leading-snug">
-                    {lastExam.status === "final"
+                    {isFinal
                       ? "Semua soal siap. Unduh atau cetak soal dan lembar jawaban dalam satu file untuk siswa. Kunci jawaban diunduh atau dicetak terpisah."
                       : "Lembar ini masih draft. Selesaikan review sebelum mengunduh atau mencetaknya."}
                   </p>
 
                   <div className="flex gap-2 flex-wrap mt-4">
-                    {lastExam.status === "final" ?
+                    {isFinal ?
                       (
                         <>
                           <Button
@@ -456,11 +416,7 @@ function DashboardPage() {
                             size="sm"
                             disabled={!KOREKSI_ENABLED}
                             title={KOREKSI_ENABLED ? undefined : KOREKSI_DISABLED_TITLE}
-                            onClick={() =>
-                              void navigate({
-                                to: "/correction/$examId",
-                                params: { examId: lastExam.id }
-                              })}
+                            onClick={() => sheetHandlers.correction?.(lastRow)}
                           >
                             <CheckSquare size={13} />
                             Koreksi
@@ -469,11 +425,7 @@ function DashboardPage() {
                             <Button
                               variant="secondary"
                               size="sm"
-                              onClick={() =>
-                                void navigate({
-                                  to: "/ujian-online/$examId",
-                                  params: { examId: lastExam.id }
-                                })}
+                              onClick={() => sheetHandlers["online-exam"]?.(lastRow)}
                             >
                               <MonitorPlay size={13} />
                               Ujian online
@@ -499,11 +451,7 @@ function DashboardPage() {
                         <Button
                           variant="primary"
                           size="sm"
-                          onClick={() =>
-                            void navigate({
-                              to: "/review",
-                              search: { examId: lastExam.id, mode: lastExam.reviewMode }
-                            })}
+                          onClick={() => sheetHandlers.edit?.(lastRow)}
                         >
                           <Pencil size={13} />
                           Edit
@@ -528,11 +476,9 @@ function DashboardPage() {
             )}
         </div>
 
-        {/* Curriculum tips */}
         <CurriculumTipsCard tips={tips} />
       </section>
 
-      {/* ── Section 4: History Table ─────────────────────────────────────── */}
       <section
         className="animate-fade-up-stagger"
         style={{ "--index": 3 } as React.CSSProperties}
@@ -545,28 +491,24 @@ function DashboardPage() {
         </div>
 
         {recent.length > 0 ?
-          <SheetTable variant="dashboard-recent" rows={recentRows} handlers={sheetHandlers} /> :
+          (
+            <>
+              <SheetTable variant="dashboard-recent" rows={recent} handlers={sheetHandlers} />
+              <div className="flex items-center justify-between px-5 py-3.5 bg-kertas-50 border border-t border-border-default rounded-b-md -mt-px">
+                <span className="text-body-sm text-text-tertiary">
+                  Tampilkan {recent.length} dari {stats.totalSheets} lembar
+                </span>
+                <Link to="/history" className="text-body-sm font-semibold text-primary-700 hover:underline">
+                  Lihat semua riwayat →
+                </Link>
+              </div>
+            </>
+          ) :
           (
             <div className="py-8 text-center text-text-tertiary text-body-sm border border-border-default rounded-md bg-bg-surface">
               Belum ada riwayat ujian.
             </div>
           )}
-
-        {recent.length > 0 ?
-          (
-            <div className="flex items-center justify-between px-5 py-3.5 bg-kertas-50 border border-t border-border-default rounded-b-md -mt-px">
-              <span className="text-body-sm text-text-tertiary">
-                Tampilkan {recent.length} dari {stats.totalSheets} lembar
-              </span>
-              <Link
-                to="/history"
-                className="text-body-sm font-semibold text-primary-700 hover:underline"
-              >
-                Lihat semua riwayat →
-              </Link>
-            </div>
-          ) :
-          null}
       </section>
 
       <ExamListDialogs duplicate={duplicate} sheetPreview={sheetPreview} />

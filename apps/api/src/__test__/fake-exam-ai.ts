@@ -1,4 +1,6 @@
 import type { GeneratedQuestion, QuestionDifficulty, QuestionType } from "@teacher-exam/shared"
+import { Effect, Stream } from "effect"
+import type { AiService } from "../services/AiService"
 
 type Slot = { nomor: number; jenis: QuestionType; kesulitan: QuestionDifficulty; topik: string }
 export type ExamParams = {
@@ -56,4 +58,33 @@ export function fakeExamReply(user: string, seedOffset = 0): Array<GeneratedQues
     topik: topics[i % topics.length] ?? ""
   }))
   return slots.map((slot, i) => fakeQuestion(slot, seedOffset + i + 1))
+}
+
+/** AiService fake that answers exam prompts with the requested mix; override any method. */
+export function fakeAi(overrides: Partial<AiService> = {}): AiService {
+  let seed = 0
+  return {
+    generate: ({ expectedCount }) =>
+      Effect.succeed(
+        Array.from(
+          { length: expectedCount },
+          (_, i) =>
+            fakeQuestion({ nomor: i + 1, jenis: "mcq_single", kesulitan: "sedang", topik: "Energi" }, ++seed + 100)
+        )
+      ),
+    generateRaw: ({ plainText, user }) => {
+      if (plainText) return Effect.succeed("[]")
+      seed += 100
+      return Effect.succeed(JSON.stringify(fakeExamReply(user, seed)))
+    },
+    validateCurriculum: ({ expectedCount }) =>
+      Effect.succeed(
+        Array.from(
+          { length: expectedCount },
+          (_, i) => ({ number: i + 1, status: "valid" as const, reason: "Sesuai CP." })
+        )
+      ),
+    streamDiscussion: () => Stream.succeed("Pembahasan"),
+    ...overrides
+  } as AiService
 }

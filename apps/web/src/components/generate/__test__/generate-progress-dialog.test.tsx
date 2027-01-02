@@ -1,78 +1,53 @@
-import { render, screen } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
-import { GenerateProgressDialog } from "../generate-progress-dialog"
+import { Progress } from "@teacher-exam/ui"
+import { fireEvent, render, screen } from "@testing-library/react"
+import { expect, it, vi } from "vitest"
+import { GenerateProgressDialog } from "../generate-progress-dialog.js"
+import { TopicMultiSelect } from "../topic-multi-select.js"
 
-describe("GenerateProgressDialog", () => {
-  it("uses the selected phase in progress copy", () => {
-    render(<GenerateProgressDialog open progress={5} totalSoal={20} phaseLabel="Fase A" />)
+it.each([
+  [0, "0% selesai", 0, 0],
+  [55, "55% selesai", 15, 1],
+  [99, "Menunggu AI…", 30, 3],
+  [100, "Menyiapkan halaman review...", 30, 4]
+])("shows generation progress at %i%%", (progress, status, count, done) => {
+  render(<GenerateProgressDialog open progress={progress} totalSoal={30} phaseLabel="Fase A" />)
+  const dialog = screen.getByRole("dialog")
+  expect(dialog).toHaveTextContent("CP Fase A")
+  expect(dialog).toHaveTextContent(status)
+  expect(dialog).toHaveTextContent(`Soal ${count} / 30 dibuat`)
+  expect(screen.getByRole("progressbar", { name: "Membuat lembar ujian Anda" })).toHaveAttribute(
+    "aria-valuenow",
+    String(progress)
+  )
+  expect(dialog.querySelectorAll(".line-through")).toHaveLength(done)
+})
 
-    expect(screen.getByRole("dialog")).toHaveTextContent("CP Fase A")
-    expect(screen.getByRole("dialog")).not.toHaveTextContent("Fase C")
-  })
+it("leaves unknown progress unannounced", () => {
+  render(<Progress value={null} />)
+  expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow")
+})
 
-  it("uses the requested totalSoal in the generated-question counter", () => {
-    render(<GenerateProgressDialog open progress={95} totalSoal={30} />)
+it("does not claim curriculum analysis for PDF-only generation (#233)", () => {
+  render(<GenerateProgressDialog open progress={5} totalSoal={20} phaseLabel="Fase C" sourceMode="pdf_guru" />)
+  const dialog = screen.getByRole("dialog")
+  expect(dialog).toHaveTextContent("Menganalisis materi PDF")
+  expect(dialog).not.toHaveTextContent(/Capaian Pembelajaran|CP Fase/)
+})
 
-    expect(screen.getByRole("dialog")).toHaveTextContent(/Soal\s+30\s+\/\s+30 dibuat/)
-  })
-
-  it("shows completion state at progress=100 instead of overtime message", () => {
-    render(<GenerateProgressDialog open progress={100} totalSoal={20} />)
-
-    expect(screen.getByText("Menyiapkan halaman review...")).toBeInTheDocument()
-    expect(screen.queryByText(/Menunggu AI/)).not.toBeInTheDocument()
-  })
-
-  it("shows overtime message at progress=99", () => {
-    render(<GenerateProgressDialog open progress={99} totalSoal={20} />)
-
-    expect(screen.getByText(/Menunggu AI/)).toBeInTheDocument()
-    expect(screen.queryByText("Menyiapkan halaman review...")).not.toBeInTheDocument()
-  })
-
-  it("marks all steps as done at progress=100", () => {
-    render(<GenerateProgressDialog open progress={100} totalSoal={20} />)
-
-    const steps = screen.getAllByRole("listitem")
-    expect(steps).toHaveLength(4)
-    for (const step of steps) {
-      const status = step.firstElementChild as HTMLElement | null
-      const label = step.lastElementChild as HTMLElement | null
-      expect(status).toHaveClass("bg-success-solid")
-      expect(label).toHaveClass("line-through")
-      const icon = status?.querySelector("svg")
-      expect(icon).not.toBeNull()
-      expect(icon).toBeVisible()
-    }
-  })
-
-  it("does not mark steps as done before completion", () => {
-    render(<GenerateProgressDialog open progress={5} totalSoal={20} />)
-
-    const steps = screen.getAllByRole("listitem")
-    expect(steps).toHaveLength(4)
-    for (const step of steps) {
-      const status = step.firstElementChild as HTMLElement | null
-      const label = step.lastElementChild as HTMLElement | null
-      expect(status).not.toHaveClass("bg-success-solid")
-      expect(label).not.toHaveClass("line-through")
-    }
-  })
-
-  it("pdf_guru mode does not claim CP analysis (#233)", () => {
-    render(
-      <GenerateProgressDialog
-        open
-        progress={5}
-        totalSoal={20}
-        phaseLabel="Fase C"
-        sourceMode="pdf_guru"
-      />
-    )
-
-    const dialog = screen.getByRole("dialog")
-    expect(dialog).not.toHaveTextContent(/Capaian Pembelajaran/i)
-    expect(dialog).not.toHaveTextContent(/menganalisis.*CP/i)
-    expect(dialog).toHaveTextContent(/Menganalisis materi PDF/i)
-  })
+it("removes topics and enforces the topic limit", () => {
+  const onChange = vi.fn()
+  render(
+    <TopicMultiSelect
+      options={["Puisi", "Cerpen", "Pantun"]}
+      selected={["Puisi", "Cerpen"]}
+      maxItems={2}
+      onChange={onChange}
+    />
+  )
+  fireEvent.click(screen.getByLabelText("Hapus topik: Puisi"))
+  fireEvent.click(screen.getByRole("combobox"))
+  expect(screen.getByText("Maksimal 2 topik dipilih.")).toBeInTheDocument()
+  fireEvent.click(screen.getByText("Pantun"))
+  fireEvent.click(screen.getByRole("option", { name: "Cerpen" }))
+  expect(onChange.mock.calls).toEqual([[["Cerpen"]], [["Puisi"]]])
 })

@@ -1,5 +1,4 @@
 import { useNavigate } from "@tanstack/react-router"
-import type { ExamWithQuestions } from "@teacher-exam/shared"
 import {
   Button,
   Dialog,
@@ -9,8 +8,9 @@ import {
   DialogTitle,
   LoadingSpinner
 } from "@teacher-exam/ui"
-import { lazy, Suspense, useEffect, useState } from "react"
-import { api, unwrapApiEither } from "../../lib/api.js"
+import { lazy, Suspense } from "react"
+import { useApiData } from "../../hooks/use-api-data.js"
+import { api } from "../../lib/api.js"
 
 const loadQuestions = () => import("./sheet-preview-questions.js")
 const SheetPreviewQuestions = lazy(() => loadQuestions().then((mod) => ({ default: mod.SheetPreviewQuestions })))
@@ -23,90 +23,54 @@ const loadingFallback = (
 
 interface SheetPreviewDialogProps {
   examId: string | null
-  title?: string
-  open: boolean
+  title?: string | undefined
   onClose: () => void
   showPrintFooter?: boolean
 }
 
-function SheetPreviewDialog({
-  examId,
-  onClose,
-  open,
-  showPrintFooter = true,
-  title
-}: SheetPreviewDialogProps) {
+/** Modal preview of a sheet's accepted questions; open while `examId` is set. */
+export function SheetPreviewDialog({ examId, onClose, showPrintFooter = true, title }: SheetPreviewDialogProps) {
   const navigate = useNavigate()
-  const [exam, setExam] = useState<ExamWithQuestions | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!open || !examId) {
-      setExam(null)
-      setError(null)
-      return
-    }
-
-    let active = true
-    setLoading(true)
-    setError(null)
-    loadQuestions().catch(() => undefined)
-    void api.exams
-      .get(examId)
-      .then((result) => {
-        if (active) setExam(unwrapApiEither(result))
-      })
-      .catch((err: unknown) => {
-        if (active) setError(err instanceof Error ? err.message : "Gagal memuat lembar")
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
-    return () => {
-      active = false
-    }
-  }, [open, examId])
-
+  const { data: exam, error, loading } = useApiData(
+    examId ?
+      () => {
+        loadQuestions().catch(() => undefined)
+        return api.exams.get(examId)
+      } :
+      null,
+    { key: examId ?? "" }
+  )
   const acceptedQuestions = exam?.questions.filter((q) => q.status === "accepted") ?? []
 
-  function handleOpenPrintPage() {
-    if (!examId) return
-    onClose()
-    void navigate({ to: "/preview", search: { examId } })
-  }
-
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open={examId !== null} onOpenChange={(next) => !next && onClose()}>
       <DialogContent aria-describedby={undefined} className="max-w-3xl max-h-[85vh] overflow-y-auto flex flex-col">
         <DialogHeader>
-          <DialogTitle>{title ?? exam?.title ?? "Pratinjau lembar"}</DialogTitle>
+          <DialogTitle>{title || exam?.title || "Pratinjau lembar"}</DialogTitle>
         </DialogHeader>
-        {loading ? loadingFallback : null}
-        {!loading && error ?
-          <p className="text-body-sm text-danger-700">{error}</p> :
-          null}
-        {!loading && !error && acceptedQuestions.length === 0 ?
-          (
-            <p className="text-body-sm text-text-tertiary py-8 text-center">
-              Belum ada soal diterima.
-            </p>
-          ) :
-          null}
-        {!loading && !error && acceptedQuestions.length > 0 ?
-          (
-            <Suspense fallback={loadingFallback}>
-              <SheetPreviewQuestions questions={acceptedQuestions} />
-            </Suspense>
-          ) :
-          null}
+        {loading ? loadingFallback : error ? <p className="text-body-sm text-danger-700">{error}</p> : (
+          acceptedQuestions.length === 0 ?
+            <p className="text-body-sm text-text-tertiary py-8 text-center">Belum ada soal diterima.</p> :
+            (
+              <Suspense fallback={loadingFallback}>
+                <SheetPreviewQuestions questions={acceptedQuestions} />
+              </Suspense>
+            )
+        )}
         <DialogFooter className="gap-2 sm:gap-2 pt-4 border-t border-border-default mt-4">
           <Button variant="secondary" size="md" onClick={onClose}>
             Tutup
           </Button>
           {showPrintFooter && examId ?
             (
-              <Button variant="primary" size="md" onClick={handleOpenPrintPage}>
+              <Button
+                variant="primary"
+                size="md"
+                onClick={() => {
+                  onClose()
+                  void navigate({ to: "/preview", search: { examId } })
+                }}
+              >
                 Buka halaman cetak
               </Button>
             ) :
@@ -116,5 +80,3 @@ function SheetPreviewDialog({
     </Dialog>
   )
 }
-
-export { SheetPreviewDialog }

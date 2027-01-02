@@ -1,6 +1,6 @@
 # M1 Phase 1 QA sampling (issue #33)
 
-> **Legacy:** `qa:phase1` is superseded by the [generation eval suite](generation-evals.md).
+> **Legacy:** `qa:phase1` was removed and replaced by the [generation eval suite](generation-evals.md).
 
 Target: **50 samples × 4 combos = 200** generations, **≥90% pass** per combo without heavy edit.
 
@@ -28,7 +28,7 @@ pnpm --filter @teacher-exam/api qa:phase1
 
 Report: [`docs/qa/reports/phase1-live-50.md`](reports/phase1-live-50.md) · JSON: [`phase1-live-50.json`](reports/phase1-live-50.json)
 
-Validator: [`apps/api/src/lib/phase1-qa-validator.ts`](../../apps/api/src/lib/phase1-qa-validator.ts)
+Validator: `apps/api/src/lib/phase1-qa-validator.ts` (removed)
 
 ## Batch results
 
@@ -44,8 +44,6 @@ Validator: [`apps/api/src/lib/phase1-qa-validator.ts`](../../apps/api/src/lib/ph
 ## Smoke (dev)
 
 ```bash
-cd apps/api && node --env-file-if-exists=../../.env --import tsx/esm scripts/qa-phase1-smoke.ts
-# or
 pnpm --filter @teacher-exam/api qa:phase1 -- --count 5
 ```
 

@@ -1,7 +1,7 @@
 import { Button } from "@teacher-exam/ui"
 import type { ChangeEvent } from "react"
 
-type SoalImageControlsProps = {
+export type SoalImageControlsProps = {
   busy: boolean
   hasImage: boolean
   onDrawSvg: () => void

@@ -1,18 +1,12 @@
-import type { ReactNode } from "react"
-
-interface BarData {
-  day: string
-  count: number
-  variant?: "default" | "secondary"
-}
+import type { WeeklyActivityDay } from "../../lib/dashboard-selectors.js"
 
 interface ActivityBarChartProps {
-  data: ReadonlyArray<BarData>
-  emptyHint?: ReactNode
-  totalLabel?: ReactNode
+  data: ReadonlyArray<WeeklyActivityDay>
+  emptyHint: string | undefined
+  totalLabel: string
 }
 
-function ActivityBarChart({ data, emptyHint, totalLabel }: ActivityBarChartProps) {
+export function ActivityBarChart({ data, emptyHint, totalLabel }: ActivityBarChartProps) {
   const max = Math.max(...data.map((d) => d.count), 1)
 
   return (
@@ -21,7 +15,7 @@ function ActivityBarChart({ data, emptyHint, totalLabel }: ActivityBarChartProps
         <span>
           Aktivitas <span className="font-semibold text-text-secondary">7 hari terakhir (lembar disentuh)</span>
         </span>
-        {totalLabel ? <span>{totalLabel}</span> : null}
+        <span>{totalLabel}</span>
       </div>
       <div className="flex items-end gap-1.5 h-12">
         {data.map((bar, i) => {
@@ -53,5 +47,3 @@ function ActivityBarChart({ data, emptyHint, totalLabel }: ActivityBarChartProps
     </div>
   )
 }
-
-export { ActivityBarChart }

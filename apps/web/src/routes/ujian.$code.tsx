@@ -4,6 +4,7 @@ import { Button, Card } from "@teacher-exam/ui"
 import { Either, Match } from "effect"
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react"
 import { MathText } from "../components/math-text.js"
+import { useApiData } from "../hooks/use-api-data.js"
 import type { ApiClientFailure } from "../lib/api-errors.js"
 import { api } from "../lib/api.js"
 
@@ -82,8 +83,10 @@ function NoticeCard({ children, title }: { title: string; children: ReactNode })
 
 function UjianTakeExamPage() {
   const { code } = Route.useParams()
-  const [detail, setDetail] = useState<SessionDetailResponse | null>(null)
-  const [loadError, setLoadError] = useState<string | null>(null)
+  const { data: detail, error: loadError, reload: reloadDetail } = useApiData(
+    () => api.sessions.public.get(code),
+    { key: code }
+  )
   const [attempt, setAttempt] = useState<SessionAttempt | null>(null)
   const [resuming, setResuming] = useState(() => readStoredToken(code) !== null)
   const [name, setName] = useState("")
@@ -104,22 +107,6 @@ function UjianTakeExamPage() {
   answersRef.current = answers
 
   const [detailTick, setDetailTick] = useState(0)
-
-  useEffect(() => {
-    let cancelled = false
-    api.sessions.public.get(code).then((result) => {
-      if (cancelled) return
-      if (Either.isLeft(result)) {
-        setLoadError("Sesi tidak ditemukan.")
-        return
-      }
-      setDetail(result.right)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [code, detailTick])
-
   const opensAtMs = detail === null ? null : Date.parse(detail.opensAt)
   const awaitingQuestions = detail !== null && detail.questions.length === 0
   useEffect(() => {
@@ -128,10 +115,11 @@ function UjianTakeExamPage() {
     const delay = untilOpen > 0 ? untilOpen + 250 : 5_000
     const id = window.setTimeout(() => {
       setNowMs(Date.now())
+      void reloadDetail()
       setDetailTick((tick) => tick + 1)
     }, delay)
     return () => window.clearTimeout(id)
-  }, [opensAtMs, awaitingQuestions, detailTick])
+  }, [opensAtMs, awaitingQuestions, detailTick, reloadDetail])
 
   const adoptAttempt = useCallback((next: SessionAttempt) => {
     storeToken(code, next.token)
@@ -289,10 +277,10 @@ function UjianTakeExamPage() {
     )
   }
 
-  if (loadError) {
+  if (loadError !== null) {
     return (
       <NoticeCard title="Sesi tidak ditemukan">
-        <p className="text-body-sm text-text-secondary">{loadError}</p>
+        <p className="text-body-sm text-text-secondary">Sesi tidak ditemukan.</p>
       </NoticeCard>
     )
   }

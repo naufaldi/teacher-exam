@@ -1,269 +1,122 @@
-import { render, screen, waitFor } from "@testing-library/react"
-import userEvent from "@testing-library/user-event"
-import type { ReactElement, ReactNode } from "react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { fireEvent, screen, waitFor } from "@testing-library/react"
+import { describe, expect, it, vi } from "vitest"
+import { apiError, button, deferred, type FakeApi, mockApi, renderRoute } from "../../__test__/render-route.js"
+import { api, apiFetchEither } from "../../lib/api.js"
+import { Route } from "../_auth.js"
+import { expectLocation } from "./pages-fixtures.js"
 
-import { clearSessionCache } from "../../lib/api/cache"
-import { Route } from "../_auth"
+const SESSION = "GET /api/auth/get-session"
+const SIGN_OUT = "POST /api/auth/sign-out"
+const LIST = "GET /api/exams"
+const CATALOG = "GET /api/curriculum/catalog"
 
-const {
-  mockGetSession,
-  mockNavigate,
-  mockSetUnauthorizedHandler,
-  mockSignOut,
-  mockUser
-} = vi.hoisted(() => ({
-  mockGetSession: vi.fn(),
-  mockSignOut: vi.fn<() => Promise<void>>(),
-  mockNavigate: vi.fn<(opts: unknown) => Promise<void>>(),
-  mockSetUnauthorizedHandler: vi.fn(),
-  mockUser: {
-    id: "u1",
-    name: "Budi Santoso",
-    email: "budi@example.com",
-    image: null as string | null,
-    profileCompleted: true as boolean,
-    role: "teacher" as string
-  }
-}))
-
-vi.mock("../../lib/auth-client", () => ({
-  authClient: { getSession: mockGetSession },
-  signOut: mockSignOut
-}))
-
-vi.mock("../../lib/api", () => ({
-  setUnauthorizedHandler: mockSetUnauthorizedHandler
-}))
-
-vi.mock("@tanstack/react-router", () => ({
-  createFileRoute: () => (config: Record<string, unknown>) => ({
-    options: config,
-    useRouteContext: () => ({ user: mockUser })
-  }),
-  redirect: (opts: Record<string, unknown>) => {
-    const err = new Error("redirect") as Error & Record<string, unknown>
-    err.isRedirect = true
-    Object.assign(err, opts)
-    throw err
-  },
-  Outlet: () => null,
-  Link: ({
-    children,
-    className,
-    to
-  }: {
-    children: ReactNode
-    to?: unknown
-    className?: string
-    activeProps?: unknown
-  }) => (
-    <a href={typeof to === "string" ? to : "#"} className={className}>
-      {children}
-    </a>
-  ),
-  useNavigate: () => mockNavigate
-}))
-
-type BeforeLoadFn = (args: { location: { pathname: string } }) => Promise<unknown>
-type AuthComponent = () => ReactElement
-
-const beforeLoad = (Route as unknown as { options: { beforeLoad: BeforeLoadFn } })
-  .options.beforeLoad
-const AuthLayout = (Route as unknown as { options: { component: AuthComponent } })
-  .options.component
-
-const locationReplaceSpy = vi.fn<(url: string) => void>()
-
-beforeEach(() => {
-  vi.clearAllMocks()
-  clearSessionCache()
-  vi.stubGlobal("fetch", vi.fn(async () => new Response("[]")))
-  mockSignOut.mockResolvedValue(undefined)
-  mockNavigate.mockResolvedValue(undefined)
-  mockUser.profileCompleted = true
-  mockUser.role = "teacher"
-  mockUser.image = null
-  locationReplaceSpy.mockReset()
-  Object.defineProperty(window, "location", {
-    configurable: true,
-    value: { replace: locationReplaceSpy }
-  })
+const signedIn = (user: Record<string, unknown> = {}) => ({
+  user: { id: "u1", name: "Budi Santoso", email: "budi@example.com", image: null, profileCompleted: true, ...user },
+  session: { id: "s1" }
 })
-
-describe("_auth.beforeLoad", () => {
-  it("sends a signed-out visitor of /admin to the admin sign-in page", async () => {
-    mockGetSession.mockResolvedValue(null)
-    let caught: (Error & Record<string, unknown>) | undefined
-    try {
-      await beforeLoad({ location: { pathname: "/admin" } })
-    } catch (e) {
-      caught = e as Error & Record<string, unknown>
-    }
-    expect(caught?.["to"]).toBe("/masuk-admin")
-  })
-
-  it("redirects to / with session_expired when no session", async () => {
-    mockGetSession.mockResolvedValue(null)
-    let caught: (Error & Record<string, unknown>) | undefined
-    try {
-      await beforeLoad({ location: { pathname: "/dashboard" } })
-    } catch (e) {
-      caught = e as Error & Record<string, unknown>
-    }
-    expect(caught).toBeDefined()
-    expect(caught?.["to"]).toBe("/")
-    expect(caught?.["search"]).toEqual({ reason: "session_expired" })
-  })
-
-  it("redirects to /onboarding when profile is incomplete", async () => {
-    mockGetSession.mockResolvedValue({
-      data: { user: { ...mockUser, profileCompleted: false } }
-    })
-    let caught: (Error & Record<string, unknown>) | undefined
-    try {
-      await beforeLoad({ location: { pathname: "/dashboard" } })
-    } catch (e) {
-      caught = e as Error & Record<string, unknown>
-    }
-    expect(caught).toBeDefined()
-    expect(caught?.["to"]).toBe("/onboarding")
-  })
-
-  it("does not redirect when already on /onboarding with incomplete profile", async () => {
-    const user = { ...mockUser, profileCompleted: false }
-    mockGetSession.mockResolvedValue({ data: { user } })
-    const result = (await beforeLoad({ location: { pathname: "/onboarding" } })) as {
-      user: typeof user
-    }
-    expect(result.user).toEqual(user)
-  })
-
-  it("returns user context when session is valid", async () => {
-    mockGetSession.mockResolvedValue({ data: { user: mockUser } })
-    const result = (await beforeLoad({ location: { pathname: "/dashboard" } })) as {
-      user: typeof mockUser
-    }
-    expect(result.user).toEqual(mockUser)
-  })
+const routes = (session: unknown, extra: FakeApi = {}) => ({
+  [SESSION]: session,
+  [SIGN_OUT]: { success: true },
+  [LIST]: [],
+  [CATALOG]: [],
+  ...extra
 })
+const open = (url: string, session: unknown, extra: FakeApi = {}) => renderRoute(Route, url, routes(session, extra))
+const visit = (pathname: string) =>
+  (Route.options.beforeLoad as unknown as (ctx: unknown) => Promise<unknown>)({ location: { pathname } })
+const link = (name: string) => screen.getByRole("link", { name })
 
-describe("AuthLayout", () => {
-  it("names the product Ujian Sekolah in the signed-in shell", () => {
-    render(<AuthLayout />)
+function stubReplace() {
+  const replace = vi.fn()
+  vi.stubGlobal("location", { ...window.location, replace })
+  return replace
+}
 
-    expect(screen.getByRole("link", { name: "Ujian Sekolah" })).toHaveAttribute(
-      "href",
-      "/dashboard"
-    )
+describe("signed-in layout", () => {
+  it.each([
+    ["/admin", null, "/masuk-admin"],
+    ["/dashboard", null, "/?reason=session_expired"],
+    ["/dashboard", signedIn({ profileCompleted: false }), "/onboarding"]
+  ])("redirects %s when access is refused (%#)", async (url, session, href) => {
+    const { router, sent } = await open(url, session)
+    await expectLocation(router, href)
+    if (url === "/dashboard") {
+      await api.exams.list()
+      expect(sent(LIST)).toHaveLength(2)
+    }
   })
 
-  it("renders the user name and computed initials", () => {
-    render(<AuthLayout />)
+  it("lets an incomplete profile open onboarding", async () => {
+    await open("/onboarding", signedIn({ profileCompleted: false }))
     expect(screen.getByText("Budi Santoso")).toBeInTheDocument()
+  })
+
+  it("starts dashboard requests during the session check and reuses the session", async () => {
+    const pending = deferred()
+    const { calls, sent } = mockApi(routes(pending.handler))
+    const loading = visit("/dashboard")
+    expect(calls.map((call) => call.route)).toEqual(expect.arrayContaining([LIST, CATALOG]))
+    pending.resolve(signedIn())
+    await expect(loading).resolves.toMatchObject({ user: { id: "u1" } })
+    await api.exams.list()
+    await visit("/kelas")
+    expect(sent(LIST)).toHaveLength(1)
+    expect(sent(SESSION)).toHaveLength(1)
+  })
+
+  it("shows teacher navigation and preloads links on intent", async () => {
+    const { calls, router } = await open("/history", signedIn())
+    const preload = vi.spyOn(router, "preloadRoute")
     expect(screen.getByText("BS")).toBeInTheDocument()
+    expect(screen.queryByText("Admin")).toBeNull()
+    expect(calls).toHaveLength(1)
+    const links = {
+      "Ujian Sekolah": "/dashboard",
+      Dashboard: "/dashboard",
+      Riwayat: "/history",
+      "Bank Soal": "/bank-soal",
+      Template: "/templates",
+      Generate: "/generate",
+      Kelas: "/kelas",
+      Analitik: "/analytics",
+      "Kebijakan privasi": "/privacy"
+    }
+    for (const [name, href] of Object.entries(links)) expect(link(name)).toHaveAttribute("href", href)
+    expect(link("Bantuan")).toMatchObject({ target: "_blank", rel: "noopener noreferrer" })
+    expect(link("Bantuan")).toHaveAttribute("href", "/help/notasi-matematika")
+
+    for (const name of ["Ujian Sekolah", "Dashboard", "Riwayat"]) fireEvent.focus(link(name))
+    await waitFor(() => expect(preload).toHaveBeenCalledTimes(3))
+    fireEvent.click(link("Ujian Sekolah"))
+    await expectLocation(router, "/dashboard")
   })
 
-  it("renders all primary navigation links including wip pages", () => {
-    render(<AuthLayout />)
-    expect(screen.getByRole("link", { name: "Dashboard" })).toHaveAttribute(
-      "href",
-      "/dashboard"
-    )
-    expect(screen.getByRole("link", { name: "Riwayat" })).toHaveAttribute(
-      "href",
-      "/history"
-    )
-    expect(screen.getByRole("link", { name: "Bank Soal" })).toHaveAttribute(
-      "href",
-      "/bank-soal"
-    )
-    expect(screen.getByRole("link", { name: "Template" })).toHaveAttribute(
-      "href",
-      "/templates"
-    )
-    expect(screen.getByRole("link", { name: "Generate" })).toHaveAttribute(
-      "href",
-      "/generate"
-    )
-    expect(screen.getByRole("link", { name: "Kelas" })).toHaveAttribute("href", "/kelas")
-    expect(screen.getByRole("link", { name: "Analitik" })).toHaveAttribute("href", "/analytics")
+  it("shows the Admin link to the super admin", async () => {
+    await open("/history", signedIn({ role: "super_admin", image: "https://example.com/a.png" }))
+    expect(link("Admin")).toHaveAttribute("href", "/admin")
+    expect(screen.getByAltText("Budi Santoso")).toBeInTheDocument()
   })
 
-  it("shows the Admin link only to the super admin", () => {
-    const { unmount } = render(<AuthLayout />)
-    expect(screen.queryByRole("link", { name: "Admin" })).not.toBeInTheDocument()
+  it("signs out once and reloads the home page", async () => {
+    const pending = deferred()
+    const { sent } = await open("/history", signedIn(), { [SIGN_OUT]: pending.handler })
+    const replace = stubReplace()
+    const logout = button("Keluar")
+    fireEvent.click(logout)
+    fireEvent.click(logout)
+    expect(logout).toBeDisabled()
+    pending.resolve({ success: true })
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/"))
+    expect(sent(SIGN_OUT)).toHaveLength(1)
+  })
+
+  it("signs out on a 401 only while mounted", async () => {
+    const { sent, unmount } = await open("/history", signedIn(), { [LIST]: apiError(401) })
+    const replace = stubReplace()
+    await apiFetchEither("/exams")
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/?reason=session_expired"))
     unmount()
-
-    mockUser.role = "super_admin"
-    render(<AuthLayout />)
-    expect(screen.getByRole("link", { name: "Admin" })).toHaveAttribute("href", "/admin")
-  })
-
-  it("links the privacy page from the footer", () => {
-    render(<AuthLayout />)
-
-    expect(screen.getByRole("link", { name: "Kebijakan privasi" })).toHaveAttribute(
-      "href",
-      "/privacy"
-    )
-  })
-
-  it("links help button to notasi matematika guide in a new tab", () => {
-    render(<AuthLayout />)
-    const help = screen.getByRole("link", { name: "Bantuan" })
-    expect(help).toHaveAttribute("href", "/help/notasi-matematika")
-    expect(help).toHaveAttribute("target", "_blank")
-    expect(help).toHaveAttribute("rel", "noopener noreferrer")
-  })
-
-  it("signs out and navigates home when \"Keluar\" is clicked", async () => {
-    const user = userEvent.setup()
-    render(<AuthLayout />)
-
-    const logoutBtn = screen.getByRole("button", { name: /keluar/i })
-    await user.click(logoutBtn)
-
-    await waitFor(() => expect(mockSignOut).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(locationReplaceSpy).toHaveBeenCalledWith("/"))
-  })
-
-  it("disables the logout button while sign-out is in flight", async () => {
-    let resolveSignOut: () => void = () => {}
-    mockSignOut.mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          resolveSignOut = resolve
-        })
-    )
-
-    const user = userEvent.setup()
-    render(<AuthLayout />)
-    const logoutBtn = screen.getByRole("button", { name: /keluar/i })
-
-    await user.click(logoutBtn)
-
-    expect(logoutBtn).toBeDisabled()
-
-    resolveSignOut()
-    await waitFor(() => expect(locationReplaceSpy).toHaveBeenCalled())
-  })
-
-  it("throttles rapid double-clicks on logout", async () => {
-    const user = userEvent.setup()
-    render(<AuthLayout />)
-    const logoutBtn = screen.getByRole("button", { name: /keluar/i })
-
-    await user.click(logoutBtn)
-    await user.click(logoutBtn)
-
-    await waitFor(() => expect(mockSignOut).toHaveBeenCalledTimes(1))
-  })
-
-  it("clears the unauthorized handler on unmount", () => {
-    const { unmount } = render(<AuthLayout />)
-    expect(mockSetUnauthorizedHandler).toHaveBeenLastCalledWith(expect.any(Function))
-    unmount()
-    expect(mockSetUnauthorizedHandler).toHaveBeenLastCalledWith(null)
+    await apiFetchEither("/exams")
+    expect(sent(SIGN_OUT)).toHaveLength(1)
   })
 })

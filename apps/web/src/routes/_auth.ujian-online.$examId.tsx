@@ -1,12 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router"
-import type {
-  ClassEntity,
-  ExamWithQuestions,
-  SessionMonitorResponse,
-  SessionStatus,
-  SessionStudentState,
-  TeacherSessionSummary
-} from "@teacher-exam/shared"
+import type { ExamWithQuestions, SessionStatus, SessionStudentState, TeacherSessionSummary } from "@teacher-exam/shared"
 import { resolveExamSubjectLabel } from "@teacher-exam/shared"
 import {
   Badge,
@@ -28,10 +21,12 @@ import {
   TableRow,
   useToast
 } from "@teacher-exam/ui"
-import { Either, Match } from "effect"
+import { Match } from "effect"
 import { ArrowLeft, BarChart3, CheckSquare, Copy, Lock, RefreshCw } from "lucide-react"
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { ComingSoonPage } from "../components/coming-soon-page.js"
+import { fixedError, useAction, useToastAction } from "../hooks/use-action.js"
+import { useApiData } from "../hooks/use-api-data.js"
 import type { ApiClientFailure } from "../lib/api-errors.js"
 import { api, unwrapApiEither } from "../lib/api.js"
 import { DELIVERY_ENABLED } from "../lib/feature-flags.js"
@@ -112,33 +107,21 @@ function StudentStateLabel({ state }: { state: SessionStudentState }) {
   )
 }
 
-function failureMessage(failure: ApiClientFailure, fallback: string): string {
+function scheduleError(err: unknown): string {
+  const failure = err as ApiClientFailure
   return failure._tag === "ApiClientError" && failure.status === 400 && failure.message.length < 120
     ? failure.message
-    : fallback
+    : "Gagal menjadwalkan sesi. Coba lagi."
 }
 
 function OnlineExamPage() {
   const exam = Route.useLoaderData()
   const { toast } = useToast()
-  const [sessions, setSessions] = useState<ReadonlyArray<TeacherSessionSummary> | null>(null)
-  const [loadError, setLoadError] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-
-  const loadSessions = useCallback(async () => {
-    const result = await api.sessions.listByExam(exam.id)
-    if (Either.isLeft(result)) {
-      setLoadError(true)
-      return
-    }
-    setLoadError(false)
-    setSessions(result.right)
-    setSelectedId((current) => current ?? result.right[0]?.id ?? null)
-  }, [exam.id])
-
-  useEffect(() => {
-    void loadSessions()
-  }, [loadSessions])
+  const { data: sessions, error: loadError, reload: loadSessions } = useApiData(
+    () => api.sessions.listByExam(exam.id),
+    { key: exam.id, onLoad: (list) => setSelectedId((current) => current ?? list[0]?.id ?? null) }
+  )
 
   const subjectLabel = resolveExamSubjectLabel(exam)
   const selected = sessions?.find((s) => s.id === selectedId) ?? null
@@ -182,7 +165,7 @@ function OnlineExamPage() {
             />
             <section className="space-y-3" aria-labelledby="session-list-heading">
               <h2 id="session-list-heading" className="text-h4 font-semibold text-text-primary">Sesi</h2>
-              {loadError ?
+              {loadError !== null ?
                 (
                   <div className="flex items-center gap-3 text-body-sm text-text-secondary">
                     Gagal memuat sesi.
@@ -228,29 +211,17 @@ function OnlineExamPage() {
 }
 
 function BankNotice({ exam }: { exam: ExamWithQuestions }) {
-  const { toast } = useToast()
-  const [isPublic, setIsPublic] = useState<boolean | null>(null)
+  const { data: sheet } = useApiData(() => api.bank.getSheet(exam.id), { key: exam.id })
   const [hidden, setHidden] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const { pending: busy, run } = useToastAction()
 
-  useEffect(() => {
-    void api.bank.getSheet(exam.id).then((result) => {
-      setIsPublic(Either.isRight(result) ? result.right.isPublic : false)
+  const hide = () =>
+    run(() => api.bank.updateSheet(exam.id, { isPublic: false }), {
+      error: fixedError("Gagal menyembunyikan lembar"),
+      onSuccess: () => setHidden(true)
     })
-  }, [exam.id])
 
-  async function hide() {
-    setBusy(true)
-    const result = await api.bank.updateSheet(exam.id, { isPublic: false })
-    setBusy(false)
-    if (Either.isLeft(result)) {
-      toast({ title: "Gagal menyembunyikan lembar", variant: "error" })
-      return
-    }
-    setHidden(true)
-  }
-
-  if (isPublic !== true && !hidden) return null
+  if (sheet?.isPublic !== true && !hidden) return null
 
   if (hidden) {
     return (
@@ -283,23 +254,16 @@ function ScheduleForm({
   exam: ExamWithQuestions
   onScheduled: (session: { id: string; sessionCode: string }) => void
 }) {
-  const [classes, setClasses] = useState<ReadonlyArray<ClassEntity> | null>(null)
   const [classId, setClassId] = useState("")
   const [window_, setWindow] = useState(() => defaultWindow(new Date()))
   const [duration, setDuration] = useState(String(exam.durationMinutes ?? 60))
-  const [error, setError] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
-
-  useEffect(() => {
-    void api.classes.list().then((result) => {
-      if (Either.isLeft(result)) {
-        setClasses([])
-        return
-      }
-      setClasses(result.right)
-      if (result.right.length === 1) setClassId(result.right[0]!.id)
-    })
-  }, [])
+  const { error, pending: saving, run, setError } = useAction(scheduleError)
+  const { data, loading } = useApiData(() => api.classes.list(), {
+    onLoad: (list) => {
+      if (list.length === 1) setClassId(list[0]!.id)
+    }
+  })
+  const classes = loading ? null : data ?? []
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
@@ -313,20 +277,19 @@ function ScheduleForm({
     }
     if (closes.getTime() <= opens.getTime()) return setError("Waktu tutup harus setelah waktu buka.")
     if (!Number.isInteger(minutes) || minutes < 1) return setError("Durasi minimal 1 menit.")
-    setSaving(true)
-    const result = await api.sessions.create(exam.id, {
-      classId: classId as never,
-      opensAt: opens.toISOString(),
-      closesAt: closes.toISOString(),
-      durationMinutes: minutes
-    })
-    setSaving(false)
-    if (Either.isLeft(result)) {
-      setError(failureMessage(result.left, "Gagal menjadwalkan sesi. Coba lagi."))
-      return
-    }
-    setWindow(defaultWindow(new Date()))
-    onScheduled(result.right)
+    await run(
+      () =>
+        api.sessions.create(exam.id, {
+          classId: classId as never,
+          opensAt: opens.toISOString(),
+          closesAt: closes.toISOString(),
+          durationMinutes: minutes
+        }),
+      (session) => {
+        setWindow(defaultWindow(new Date()))
+        onScheduled(session)
+      }
+    )
   }
 
   if (classes === null) return <LoadingSpinner message="Memuat kelas..." />
@@ -485,25 +448,9 @@ function MonitorPanel({
   session: TeacherSessionSummary
   onChanged: () => void
 }) {
-  const { toast } = useToast()
-  const [data, setData] = useState<SessionMonitorResponse | null>(null)
-  const [failed, setFailed] = useState(false)
-  const [busy, setBusy] = useState<"close" | "grade" | null>(null)
+  const { data, error, reload: load } = useApiData(() => api.sessions.monitor(session.id))
+  const { pending, pendingKey: busy, run } = useToastAction<"close" | "grade">()
   const [confirmClose, setConfirmClose] = useState(false)
-
-  const load = useCallback(async () => {
-    const result = await api.sessions.monitor(session.id)
-    if (Either.isLeft(result)) {
-      setFailed(true)
-      return
-    }
-    setFailed(false)
-    setData(result.right)
-  }, [session.id])
-
-  useEffect(() => {
-    void load()
-  }, [load])
 
   const status = data?.session.effectiveStatus ?? session.effectiveStatus
   useEffect(() => {
@@ -512,31 +459,27 @@ function MonitorPanel({
     return () => window.clearInterval(id)
   }, [status, load])
 
-  async function closeSession() {
-    setBusy("close")
-    const result = await api.sessions.close(session.id)
-    setBusy(null)
-    setConfirmClose(false)
-    if (Either.isLeft(result)) {
-      toast({ title: "Gagal menutup sesi", variant: "error" })
-      return
-    }
+  const refresh = async () => {
     await load()
     onChanged()
   }
 
-  async function grade() {
-    setBusy("grade")
-    const result = await api.results.gradeSession(session.id)
-    setBusy(null)
-    if (Either.isLeft(result)) {
-      toast({ title: "Gagal menilai jawaban", variant: "error" })
-      return
-    }
-    toast({ title: "Penilaian selesai", description: `${result.right.gradedCount} jawaban dinilai` })
-    await load()
-    onChanged()
+  async function closeSession() {
+    await run(() => api.sessions.close(session.id), {
+      key: "close",
+      error: fixedError("Gagal menutup sesi"),
+      onSuccess: () => void refresh()
+    })
+    setConfirmClose(false)
   }
+
+  const grade = () =>
+    run(() => api.results.gradeSession(session.id), {
+      key: "grade",
+      error: fixedError("Gagal menilai jawaban"),
+      success: (result) => ({ title: "Penilaian selesai", description: `${result.gradedCount} jawaban dinilai` }),
+      onSuccess: refresh
+    })
 
   const students = data?.students ?? []
   const gradable = students.some((s) =>
@@ -566,7 +509,7 @@ function MonitorPanel({
               (
                 <>
                   <Button variant="secondary" size="sm" onClick={() => setConfirmClose(false)}>Batal</Button>
-                  <Button size="sm" disabled={busy !== null} onClick={() => void closeSession()}>
+                  <Button size="sm" disabled={pending} onClick={() => void closeSession()}>
                     {busy === "close" ? "Menutup…" : "Ya, tutup sekarang"}
                   </Button>
                 </>
@@ -577,7 +520,7 @@ function MonitorPanel({
                 </Button>
               ) :
             null}
-          <Button size="sm" disabled={busy !== null || !gradable} onClick={() => void grade()}>
+          <Button size="sm" disabled={pending || !gradable} onClick={() => void grade()}>
             {busy === "grade" ? "Menilai…" : "Nilai jawaban"}
           </Button>
         </div>
@@ -590,7 +533,7 @@ function MonitorPanel({
         ) :
         null}
 
-      {failed && data === null ?
+      {error !== null && data === null ?
         <p className="text-body-sm text-text-secondary">Gagal memuat data sesi.</p> :
         data === null ?
         <LoadingSpinner message="Memuat peserta..." /> :

@@ -1,44 +1,24 @@
-import { academicYearFor } from "@teacher-exam/shared"
+import { academicYearFor, type Exam } from "@teacher-exam/shared"
 import { CalendarDays, FolderOpen } from "lucide-react"
+import { formatTodayLong } from "../../lib/dashboard-format.js"
+import { computeStats } from "../../lib/dashboard-selectors.js"
 
-interface SummaryItem {
-  label: string
-  value: number | string
-  hint?: string
-}
-
-interface HistoryHeaderProps {
-  total: number
-  finalCount: number
-  draftCount: number
-  thisMonthCount: number
-}
-
-function formatMonthYear(today: Date): string {
-  return today.toLocaleDateString("id-ID", { month: "long", year: "numeric" })
-}
-
-function formatTodayLong(today: Date): string {
-  return today.toLocaleDateString("id-ID", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    year: "numeric"
-  })
-}
-
-function HistoryHeader({
-  draftCount,
-  finalCount,
-  thisMonthCount,
-  total
-}: HistoryHeaderProps) {
+export function HistoryHeader({ exams }: { exams: ReadonlyArray<Exam> }) {
   const today = new Date()
-  const summary: ReadonlyArray<SummaryItem> = [
-    { label: "Total lembar", value: total },
+  const { draftCount, finalCount, totalSheets } = computeStats(exams)
+  const thisMonthCount = exams.filter((exam) => {
+    const d = new Date(exam.createdAt)
+    return d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth()
+  }).length
+  const summary: Array<{ label: string; value: number; hint?: string }> = [
+    { label: "Total lembar", value: totalSheets },
     { label: "Sudah final", value: finalCount },
     { label: "Masih draft", value: draftCount },
-    { label: "Bulan ini", value: thisMonthCount, hint: formatMonthYear(today) }
+    {
+      label: "Bulan ini",
+      value: thisMonthCount,
+      hint: today.toLocaleDateString("id-ID", { month: "long", year: "numeric" })
+    }
   ]
 
   return (
@@ -68,7 +48,7 @@ function HistoryHeader({
 
           <div className="mt-5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-pill bg-kertas-100 border border-border-default text-caption text-text-secondary">
             <CalendarDays size={11} />
-            {formatTodayLong(today)}
+            {formatTodayLong()}
           </div>
         </div>
 
@@ -92,5 +72,3 @@ function HistoryHeader({
     </div>
   )
 }
-
-export { HistoryHeader }

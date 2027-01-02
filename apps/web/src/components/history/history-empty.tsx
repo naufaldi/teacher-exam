@@ -3,11 +3,11 @@ import { FolderOpen, Sparkles } from "lucide-react"
 
 interface HistoryEmptyProps {
   variant: "no-match" | "truly-empty"
-  onReset?: () => void
-  onGenerate?: () => void
+  onReset: () => void
+  onGenerate: () => void
 }
 
-function HistoryEmpty({ onGenerate, onReset, variant }: HistoryEmptyProps) {
+export function HistoryEmpty({ onGenerate, onReset, variant }: HistoryEmptyProps) {
   const isNoMatch = variant === "no-match"
 
   return (
@@ -30,25 +30,20 @@ function HistoryEmpty({ onGenerate, onReset, variant }: HistoryEmptyProps) {
         </p>
 
         <div className="mt-6 inline-flex gap-2">
-          {isNoMatch && onReset ?
+          {isNoMatch ?
             (
               <Button variant="secondary" size="md" onClick={onReset}>
                 Reset filter
               </Button>
             ) :
-            null}
-          {!isNoMatch && onGenerate ?
             (
               <Button variant="primary" size="md" onClick={onGenerate}>
                 <Sparkles size={14} />
                 Generate lembar pertama
               </Button>
-            ) :
-            null}
+            )}
         </div>
       </div>
     </div>
   )
 }
-
-export { HistoryEmpty }

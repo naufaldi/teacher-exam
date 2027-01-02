@@ -6,11 +6,11 @@ import type {
   QuestionType,
   RegenerateDirection
 } from "@teacher-exam/shared"
-import type { Composition } from "./exam-type-profile"
-import { resolveDifficultyDist, resolveExamGuidance } from "./exam-type-profile"
-import type { PlannedSlot } from "./generation-plan"
+import { type Composition, resolveDifficultyDist, resolveExamGuidance } from "./exam-type-profile"
+import { type PlannedSlot, typeCounts } from "./generation-plan"
 import { buildMatematikaLatexPromptRules } from "./matematika-latex-prompt.js"
-import { resolveKnownSubjectKey, serializeQuestionForPrompt } from "./pembahasan-prompt.js"
+import { serializeQuestionForPrompt } from "./pembahasan-prompt.js"
+import { resolveKnownSubjectKey } from "./pembahasan-subject-rules.js"
 import { gradeAppropriatenessRules, phaseRoleCopyForGrade } from "./phase-prompt.js"
 import {
   goalBlock,
@@ -26,6 +26,7 @@ import {
   successCriteriaBlock,
   verificationBlock
 } from "./prompt-blocks.js"
+import { TYPE_LABELS } from "./question-quality-checks"
 import { isMatematikaSubjectLabel, supportsFigures } from "./should-validate-latex.js"
 
 export interface BuildPromptInput {
@@ -131,29 +132,23 @@ function promptSubject(examSubject: ExamSubject | undefined, label: string): Exa
   return resolveKnownSubjectKey(label)
 }
 
-const BAB_TOPIC_PATTERN = /^Bab \d+:/
-
-export function isBabTopic(topic: string): boolean {
-  return BAB_TOPIC_PATTERN.test(topic.trim())
-}
+const generatorRole = (grade: number) =>
+  roleBlock(`Anda adalah generator soal ulangan SD untuk Kurikulum Merdeka ${phaseRoleCopyForGrade(grade)}.`)
 
 function buildTopicsInstruction(topics: ReadonlyArray<string>, totalSoal: number): string {
-  const allBabTopics = topics.length > 0 && topics.every((topic) => isBabTopic(topic))
+  const allBabTopics = topics.length > 0 && topics.every((topic) => /^Bab \d+:/.test(topic.trim()))
+  const perTopic = Math.round(totalSoal / topics.length)
 
   if (allBabTopics && topics.length === 1) {
     return "Hanya gunakan konten dari Bab yang dipilih. Jangan mengambil materi dari Bab lain di korpus."
   }
 
   if (allBabTopics && topics.length > 1) {
-    return `Distribusikan soal secara merata di antara semua Bab yang dipilih (sekitar ${
-      Math.round(totalSoal / topics.length)
-    } soal per Bab). Setiap soal harus berasal dari salah satu Bab yang dipilih saja dan mencantumkan nama Bab-nya di field "topic".`
+    return `Distribusikan soal secara merata di antara semua Bab yang dipilih (sekitar ${perTopic} soal per Bab). Setiap soal harus berasal dari salah satu Bab yang dipilih saja dan mencantumkan nama Bab-nya di field "topic".`
   }
 
   if (topics.length > 1) {
-    return `Distribusikan soal secara merata di antara semua topik (sekitar ${
-      Math.round(totalSoal / topics.length)
-    } soal per topik). Setiap soal harus mencantumkan nama topiknya di field "topic".`
+    return `Distribusikan soal secara merata di antara semua topik (sekitar ${perTopic} soal per topik). Setiap soal harus mencantumkan nama topiknya di field "topic".`
   }
 
   return "Topik bersifat directive (fokus utama), bukan filter — Anda boleh mengambil konteks dari bab manapun di korpus selama relevan dengan topik."
@@ -212,7 +207,7 @@ function buildQuestionShapeOutputLines(
   totalSoal: number,
   subject: ExamSubject | null,
   figures: boolean,
-  types: ReadonlyArray<QuestionType> = ["mcq_single", "mcq_multi", "true_false"]
+  types: ReadonlyArray<QuestionType> = TYPES
 ): ReadonlyArray<string> {
   return [
     "Skema setiap soal (field \"_tag\" menentukan jenis):",
@@ -223,12 +218,17 @@ function buildQuestionShapeOutputLines(
   ]
 }
 
+const TYPES: ReadonlyArray<QuestionType> = ["mcq_single", "mcq_multi", "true_false"]
+
 function countBy<K extends string>(
   slots: ReadonlyArray<PlannedSlot>,
   pick: (slot: PlannedSlot) => K,
   keys: ReadonlyArray<K>
-) {
-  return Object.fromEntries(keys.map((key) => [key, slots.filter((slot) => pick(slot) === key).length]))
+): Record<K, number> {
+  return Object.fromEntries(keys.map((key) => [key, slots.filter((slot) => pick(slot) === key).length])) as Record<
+    K,
+    number
+  >
 }
 
 export function buildExamPrompt(input: BuildPromptInput): BuiltPrompt {
@@ -243,23 +243,14 @@ export function buildExamPrompt(input: BuildPromptInput): BuiltPrompt {
   const subject = promptSubject(input.examSubject, input.subjectLabel)
   const figures = supportsFigures(input.examSubject, input.subjectLabel)
 
-  const planned = plan !== undefined
-    ? countBy(plan, (slot) => slot.type, ["mcq_single", "mcq_multi", "true_false"])
-    : undefined
-  const comp = planned !== undefined
-    ? {
-      mcqSingle: planned["mcq_single"] ?? 0,
-      mcqMulti: planned["mcq_multi"] ?? 0,
-      trueFalse: planned["true_false"] ?? 0
-    }
-    : input.composition ?? { mcqSingle: input.totalSoal, mcqMulti: 0, trueFalse: 0 }
+  const comp = plan !== undefined
+    ? countBy(plan, (slot) => slot.type, TYPES)
+    : typeCounts(input.composition ?? { mcqSingle: input.totalSoal, mcqMulti: 0, trueFalse: 0 })
 
   const sourceMode = input.sourceMode ?? "default"
   const material = sourceMode === "pdf_guru" && input.pdfAttached === true ? "" : input.curriculumText
   const system = joinPromptSections([
-    roleBlock(
-      `Anda adalah generator soal ulangan SD untuk Kurikulum Merdeka ${phaseRoleCopyForGrade(input.grade)}.`
-    ),
+    generatorRole(input.grade),
     goalBlock(
       `Hasilkan tepat ${input.totalSoal} soal sesuai composition_soal, distribusi kesulitan, dan level kognitif jenis lembar ini.`
     ),
@@ -299,10 +290,7 @@ export function buildExamPrompt(input: BuildPromptInput): BuiltPrompt {
     ? "Ikuti rencana_soal: setiap nomor memakai jenis, kesulitan, dan topik yang tercantum."
     : buildTopicsInstruction(input.topics, input.totalSoal)
 
-  const typeParts: Array<string> = []
-  if (comp.mcqSingle > 0) typeParts.push(`${comp.mcqSingle} soal pilihan ganda`)
-  if (comp.mcqMulti > 0) typeParts.push(`${comp.mcqMulti} soal pilihan ganda kompleks`)
-  if (comp.trueFalse > 0) typeParts.push(`${comp.trueFalse} soal benar/salah`)
+  const typeParts = TYPES.filter((type) => comp[type] > 0).map((type) => `${comp[type]} soal ${TYPE_LABELS[type]}`)
   const compositionSentence = `Buatkan satu lembar berisi ${
     typeParts.join(", ")
   } (total ${input.totalSoal} soal) berdasarkan parameter berikut.`
@@ -315,18 +303,10 @@ export function buildExamPrompt(input: BuildPromptInput): BuiltPrompt {
     jumlah_soal: input.totalSoal,
     distribusi_kesulitan: dist,
     level_kognitif: profile.cognitiveLevels,
-    composition_soal: {
-      mcq_single: comp.mcqSingle,
-      mcq_multi: comp.mcqMulti,
-      true_false: comp.trueFalse
-    }
+    composition_soal: comp
   }
-  if (input.classContext && input.classContext.trim() !== "") {
-    params["konteks_guru"] = input.classContext.trim()
-  }
-  if (input.exampleQuestions && input.exampleQuestions.trim() !== "") {
-    params["contoh_soal"] = input.exampleQuestions.trim()
-  }
+  if (input.classContext?.trim()) params["konteks_guru"] = input.classContext.trim()
+  if (input.exampleQuestions?.trim()) params["contoh_soal"] = input.exampleQuestions.trim()
   if (plan !== undefined) {
     params["rencana_soal"] = plan.map((slot) => ({
       nomor: slot.number,
@@ -375,9 +355,7 @@ export function buildRegeneratePrompt(input: BuildRegeneratePromptInput): BuiltP
   const guidance = input.examType !== undefined ? resolveExamGuidance(input.examType, input.grade, 1) : undefined
 
   const system = joinPromptSections([
-    roleBlock(
-      `Anda adalah generator soal ulangan SD untuk Kurikulum Merdeka ${phaseRoleCopyForGrade(input.grade)}.`
-    ),
+    generatorRole(input.grade),
     goalBlock(`Hasilkan tepat 1 soal ${type} pengganti yang berbeda dari soal yang ada.`),
     successCriteriaBlock([
       `JSON valid berisi tepat 1 objek ${type} pada "questions".`,
@@ -418,11 +396,7 @@ export function buildRegeneratePrompt(input: BuildRegeneratePromptInput): BuiltP
   if (input.classContext?.trim()) userPayload["konteks_guru"] = input.classContext.trim()
   if (input.original !== undefined) userPayload["soal_asal"] = serializeQuestionForPrompt(input.original)
   if (input.direction !== undefined) userPayload["arahan"] = DIRECTIONS[input.direction]
-  if (input.hint !== undefined && input.hint.trim() !== "") {
-    userPayload["petunjuk_guru"] = input.hint.trim()
-  }
+  if (input.hint?.trim()) userPayload["petunjuk_guru"] = input.hint.trim()
 
-  const user = JSON.stringify(userPayload)
-
-  return { system, user }
+  return { system, user: JSON.stringify(userPayload) }
 }

@@ -1,10 +1,12 @@
-import { Effect, Layer } from "effect"
-import { makeSqliteD1Fixture } from "../../../__test__/sqlite-d1-fixture"
+import { Effect } from "effect"
+import type { TestApp } from "../../../__test__/sqlite-test-app"
 import { CurriculumServiceLive } from "../../../api/services/curriculum-service"
-import { chunkPdfPages } from "../chunk-text"
-import { buildCorpusChunkRows } from "../index-corpus"
+import { indexMarkdownBabs } from "../../../curriculum/bab-index"
+import { chunkPdfPages, type TextChunk } from "../chunk-text"
+import { buildBabChunkRows } from "../index-corpus"
 import { resolveRetrievalContext } from "../retrieval-service"
-import { type ChunkFilters, rankDocumentChunks, type RetrievalChunk } from "../search-chunks"
+import { searchTerms } from "../select-chunks"
+import { makeWordRanking } from "../word-ranking"
 import {
   bookAsPdf,
   CORPUS_QUERIES,
@@ -41,82 +43,74 @@ function bookOf(doc: string) {
 }
 
 /** Runs every labelled query through the ranker and through the full retrieval path. */
-export async function measureRecall(): Promise<Array<Measurement>> {
-  const fixture = makeSqliteD1Fixture()
-  const layer = Layer.merge(fixture.layer, CurriculumServiceLive)
-  const insert = fixture.store.prepare(
+export async function measureRecall(app: TestApp): Promise<Array<Measurement>> {
+  const insert = app.store.prepare(
     "INSERT INTO document_chunks (id,doc_id,source,content,metadata) VALUES (?,?,'teacher_pdf',?,?)"
   )
   const pdfQueries = [...PDF_QUERIES, ...MODULE_QUERIES]
+  const chunks = new Map<string, ReadonlyArray<TextChunk>>()
   const pdfPages = new Map([...new Set(pdfQueries.map((query) => query.doc))].map((doc) => {
     const pages = doc === MODULE_DOC ? moduleAsPdf() : bookAsPdf(doc)
-    fixture.store.prepare(
-      "INSERT INTO pdf_uploads (id,user_id,file_name,file_size,storage_key,status) VALUES (?,'teacher','m.pdf',1,?,'ready')"
-    ).run(doc, doc)
-    chunkPdfPages(pages).forEach((chunk, index) =>
-      insert.run(`${doc}-${index}`, doc, chunk.content, JSON.stringify(chunk.metadata))
-    )
+    app.seed.pdfUpload({ id: doc })
+    const cut = chunkPdfPages(pages)
+    chunks.set(doc, cut)
+    cut.forEach((chunk, index) => insert.run(`${doc}-${index}`, doc, chunk.content, JSON.stringify(chunk.metadata)))
     return [doc, pages.map((page) => ({ page: page.page, text: normalize(page.text) }))]
   }))
-
-  const insertCorpus = fixture.store.prepare(
-    "INSERT INTO document_chunks (id,doc_id,source,content,metadata) VALUES (?,?,'corpus',?,?)"
-  )
   for (const doc of new Set(CORPUS_QUERIES.map((query) => query.doc))) {
     const { grade, subject } = bookOf(doc)
-    fixture.store.transaction(() =>
-      buildCorpusChunkRows(subject, grade, readBook(doc)).forEach((row, index) =>
-        insertCorpus.run(`${doc}-${index}`, row.docId, row.content, JSON.stringify(row.metadata))
-      )
-    )()
+    chunks.set(doc, indexMarkdownBabs(readBook(doc)).flatMap((bab) => buildBabChunkRows(subject, grade, bab)))
   }
 
-  const tops = new Map<LabelledQuery, ReadonlyArray<RetrievalChunk>>()
-  const rankAll = async (queries: ReadonlyArray<LabelledQuery>, filtersFor: (doc: string) => ChunkFilters) => {
-    for (const doc of new Set(queries.map((query) => query.doc))) {
-      const group = queries.filter((query) => query.doc === doc)
-      const joined = group.map((query) => query.topics.filter((topic) => !/^Bab \d/.test(topic)).join(" "))
-      const ranked = await Effect.runPromise(
-        rankDocumentChunks(filtersFor(doc), joined, K).pipe(Effect.provide(layer))
-      )
-      group.forEach((query, index) => tops.set(query, ranked.perQuery[index] ?? []))
+  const tops = new Map<LabelledQuery, ReadonlyArray<TextChunk>>()
+  for (const [doc, candidates] of chunks) {
+    const group = [...CORPUS_QUERIES, ...pdfQueries].filter((query) => query.doc === doc)
+    const ranking = makeWordRanking(
+      group.map((query) => searchTerms(query.topics.filter((topic) => !/^Bab \d/.test(topic)).join(" ")))
+    )
+    for (const chunk of candidates) ranking.add(chunk.content)
+    ranking.scores().forEach((scores, index) => {
+      const order = candidates.map((_, i) => i).sort((a, b) => (scores[b] ?? 0) - (scores[a] ?? 0))
+      tops.set(group[index]!, order.slice(0, K).map((i) => candidates[i]!))
+    })
+  }
+  const resolve = (input: Parameters<typeof resolveRetrievalContext>[0]) =>
+    app.run(
+      resolveRetrievalContext({ ...input, questionCount: QUESTIONS }).pipe(Effect.provide(CurriculumServiceLive))
+    )
+
+  const measure = async (
+    source: Measurement["source"],
+    query: LabelledQuery,
+    input: Parameters<typeof resolveRetrievalContext>[0],
+    score: (text: string, top?: ReadonlyArray<TextChunk>) => number
+  ): Promise<Measurement> => {
+    const { curriculumText: context, summary } = await resolve(input)
+    return {
+      source,
+      kind: query.kind,
+      query: query.topics.join(" | "),
+      recallAtK: score("", tops.get(query) ?? []),
+      contextRecall: score(context),
+      chars: context.length,
+      lowRelevance: summary.status === "low_relevance"
     }
   }
-  await rankAll(CORPUS_QUERIES, (doc) => {
-    const { grade, subject } = bookOf(doc)
-    return { source: "corpus", docIds: [`corpus:${subject}:${grade}`] }
-  })
-  await rankAll(pdfQueries, (doc) => ({ source: "teacher_pdf", docIds: [doc], ownerUserId: "teacher" }))
-  const resolve = (input: Parameters<typeof resolveRetrievalContext>[0]) =>
-    Effect.runPromise(resolveRetrievalContext({ ...input, questionCount: QUESTIONS }).pipe(Effect.provide(layer)))
 
   const results: Array<Measurement> = []
   for (const query of CORPUS_QUERIES) {
-    const book = bookOf(query.doc)
-    const { curriculumText: context, summary } = await resolve({
-      userId: "teacher",
-      sourceMode: "default",
-      ...book,
-      topics: query.topics
-    })
-    const top = normalize((tops.get(query) ?? []).map((chunk) => chunk.content).join("\n"))
-    results.push({
-      source: "corpus",
-      kind: query.kind,
-      query: query.topics.join(" | "),
-      recallAtK: share(query.targets.map((target) => found(target, top))),
-      contextRecall: share(query.targets.map((target) => found(target, normalize(context)))),
-      chars: context.length,
-      lowRelevance: summary.status === "low_relevance"
-    })
+    const input = { userId: "teacher", sourceMode: "default", ...bookOf(query.doc), topics: query.topics } as const
+    results.push(
+      await measure("corpus", query, input, (context, top) => {
+        const text = normalize(top ? top.map((chunk) => chunk.content).join("\n") : context)
+        return share(query.targets.map((target) => found(target, text)))
+      })
+    )
   }
   for (const query of pdfQueries) {
     const pages = pdfPages.get(query.doc) ?? []
     const expected = query.targets.map((target) => pages.filter((page) => found(target, page.text)).map((p) => p.page))
-    const recall = (got: ReadonlyArray<number>) =>
-      share(expected.map((want) => want.some((page) => got.includes(page))))
-    const top = tops.get(query) ?? []
-    const { curriculumText: context, summary } = await resolve({
+    const input = {
       userId: "teacher",
       sourceMode: "pdf_guru",
       subject: "",
@@ -124,18 +118,16 @@ export async function measureRecall(): Promise<Array<Measurement>> {
       topics: query.topics,
       freeTopic: query.topics.length === 1 ? query.topics[0] : undefined,
       pdfUploadId: query.doc
-    })
-    results.push({
-      source: "pdf",
-      kind: query.kind,
-      query: query.topics.join(" | "),
-      recallAtK: recall(top.map((chunk) => Number(chunk.metadata["page"]))),
-      contextRecall: recall([...context.matchAll(/\[hal\. (\d+)\]/g)].map((match) => Number(match[1]))),
-      chars: context.length,
-      lowRelevance: summary.status === "low_relevance"
-    })
+    } as const
+    results.push(
+      await measure("pdf", query, input, (context, top) => {
+        const got = top
+          ? top.map((chunk) => Number(chunk.metadata["page"]))
+          : [...context.matchAll(/\[hal\. (\d+)\]/g)].map((match) => Number(match[1]))
+        return share(expected.map((want) => want.some((page) => got.includes(page))))
+      })
+    )
   }
-  fixture.close()
   return results
 }
 
@@ -161,17 +153,8 @@ export function report(results: ReadonlyArray<Measurement>): string {
       )
       if (group.length === 0) continue
       const s = summarize(group)
-      rows.push(
-        [
-          source,
-          kind,
-          s.queries,
-          s.recallAtK.toFixed(3),
-          s.contextRecall.toFixed(3),
-          s.chars,
-          s.lowRelevance.toFixed(3)
-        ].join(" | ")
-      )
+      const cells = [s.queries, s.recallAtK.toFixed(3), s.contextRecall.toFixed(3), s.chars, s.lowRelevance.toFixed(3)]
+      rows.push([source, kind, ...cells].join(" | "))
     }
   }
   return rows.join("\n")

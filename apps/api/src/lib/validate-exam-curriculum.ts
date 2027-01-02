@@ -1,46 +1,22 @@
-import type { SqlClient } from "@effect/sql/SqlClient"
 import { exams, questions } from "@teacher-exam/db"
 import { resolveExamSubjectLabel } from "@teacher-exam/shared"
-import type { ExamWithQuestions } from "@teacher-exam/shared"
 import { eq } from "drizzle-orm"
 import { Effect } from "effect"
-import type { ApiDatabaseError } from "../api/errors/http"
-import { runDb } from "../api/lib/db-effect"
 import { writeBatch } from "../api/lib/write-batch"
-import type { CurriculumReadError, CurriculumService } from "../api/services/curriculum-service"
 import { DbClient } from "../api/services/db"
 import type { AiService } from "../services/AiService"
 import { validateQuestionBatch } from "../services/ValidatorService"
 import { logAiEvent } from "./ai-log"
 import { resolveExamGrounding } from "./exam-grounding"
-import { fetchExamWithQuestions } from "./exams-query"
-import { rowToQuestion } from "./question-mapper"
+import { fetchExamWithQuestions, fetchQuestions, findOwnedExam } from "./exams-query"
 
-export function validateExamCurriculum(
-  examId: string,
-  userId: string,
-  aiService: AiService
-): Effect.Effect<
-  ExamWithQuestions | null,
-  ApiDatabaseError | CurriculumReadError,
-  DbClient | SqlClient | CurriculumService
-> {
+export function validateExamCurriculum(examId: string, aiService: AiService) {
   return Effect.gen(function*() {
     const t0 = Date.now()
     const db = yield* DbClient
-
-    const examRows = yield* runDb(
-      db.select().from(exams).where(eq(exams.id, examId)).limit(1)
-    )
-
-    const examRow = examRows[0]
-    if (!examRow || examRow.userId !== userId) return null
-
-    const questionRows = yield* runDb(
-      db.select().from(questions).where(eq(questions.examId, examId)).orderBy(questions.number)
-    )
-
-    const dbQuestions = questionRows.map((q) => rowToQuestion(q))
+    const examRow = yield* findOwnedExam(examId)
+    if (!examRow) return null
+    const dbQuestions = yield* fetchQuestions(examId)
     const questionsForCurriculum = dbQuestions.filter((q) => q.generationFailed !== true)
 
     if (questionsForCurriculum.length === 0) {

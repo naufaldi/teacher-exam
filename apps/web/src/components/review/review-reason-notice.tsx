@@ -2,13 +2,8 @@ import type { Question } from "@teacher-exam/shared"
 import { Button } from "@teacher-exam/ui"
 import { AlertTriangle, Wand2 } from "lucide-react"
 import { REGENERATE_HINT_MAX } from "../../lib/review-config.js"
-import { needsCurriculumReview } from "./curriculum-validation-badge.js"
-
-export interface ReviewReasonNoticeProps {
-  question: Question
-  disabled: boolean
-  onFix: (hint: string) => void
-}
+import { needsCurriculumReview } from "../../lib/review-selectors.js"
+import type { ReviewQuestions } from "./use-review-questions.js"
 
 function reviewReason(question: Question): string {
   const reason = question.validationReason?.trim() ?? ""
@@ -19,7 +14,7 @@ function reviewReason(question: Question): string {
 }
 
 /** Shows inline why a question needs review, with a one-tap action to replace it using that reason. */
-export function ReviewReasonNotice({ disabled, onFix, question }: ReviewReasonNoticeProps) {
+export function ReviewReasonNotice({ question, review }: { question: Question; review: ReviewQuestions }) {
   if (question.generationFailed === true || !needsCurriculumReview(question.validationStatus)) return null
   const reason = reviewReason(question)
   const tone = question.validationStatus === "invalid"
@@ -39,8 +34,8 @@ export function ReviewReasonNotice({ disabled, onFix, question }: ReviewReasonNo
         size="sm"
         variant="secondary"
         className="h-auto min-h-8 py-1 whitespace-normal text-left bg-bg-surface"
-        disabled={disabled}
-        onClick={() => onFix(reason.slice(0, REGENERATE_HINT_MAX))}
+        disabled={review.isRegenerating}
+        onClick={() => review.fix(question, reason.slice(0, REGENERATE_HINT_MAX))}
         data-testid={`fix-question-${question.number}`}
       >
         <Wand2 className="h-3.5 w-3.5 mr-1.5 shrink-0" aria-hidden />

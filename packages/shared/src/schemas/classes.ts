@@ -87,9 +87,6 @@ export const BulkCreateStudentsInputSchema = Schema.Struct({
 })
 export type BulkCreateStudentsInput = typeof BulkCreateStudentsInputSchema.Type
 
-export type ClassListResponse = ReadonlyArray<ClassEntity | ClassWithStudents>
-export type StudentListResponse = ReadonlyArray<StudentEntity>
-
 // ── URL params ─────────────────────────────────────────────
 export const ListClassesUrlParamsSchema = Schema.Struct({
   withStudents: Schema.optional(Schema.BooleanFromString)

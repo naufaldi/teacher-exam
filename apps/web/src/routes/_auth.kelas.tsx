@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
-import type { ClassEntity, CreateClassInput, Semester } from "@teacher-exam/shared"
-import { CreateClassInputSchema, isCompleteClassTemplate } from "@teacher-exam/shared"
+import type { ClassEntity } from "@teacher-exam/shared"
+import { isCompleteClassTemplate } from "@teacher-exam/shared"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,484 +12,82 @@ import {
   AlertDialogTitle,
   Button,
   EmptyState,
-  Input,
-  Label,
   LoadingSpinner,
-  PageHeader,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Textarea,
-  useToast
+  PageHeader
 } from "@teacher-exam/ui"
-import { Either, Schema } from "effect"
 import { Plus, Trash2, Users } from "lucide-react"
-import { useEffect, useState } from "react"
-import { api, unwrapApiEither } from "../lib/api.js"
+import { useState } from "react"
+import { ClassTemplateFields, useClassTemplateForm } from "../components/kelas/class-template-fields.js"
+import { useToastAction } from "../hooks/use-action.js"
+import { useApiData } from "../hooks/use-api-data.js"
+import { api } from "../lib/api.js"
+import { classTemplateForm } from "../lib/class-template.js"
 
 export const Route = createFileRoute("/_auth/kelas")({
   component: KelasPage
 })
 
-type ClassTemplateForm = {
-  name: string
-  schoolName: string
-  academicYear: string
-  semester: Semester | ""
-  defaultExamType: CreateClassInput["defaultExamType"]
-  defaultExamDate: string
-  defaultDurationMinutes: string
-  defaultInstructions: string
-}
-
-const SEMESTER_OPTIONS: ReadonlyArray<{ value: Semester; label: string }> = [
-  { value: "ganjil", label: "Ganjil" },
-  { value: "genap", label: "Genap" }
-]
-
-type TemplateFieldErrors = {
-  name?: string
-  schoolName?: string
-  academicYear?: string
-  defaultExamType?: string
-}
-
-const EXAM_TYPE_OPTIONS: ReadonlyArray<{
-  value: ClassTemplateForm["defaultExamType"]
-  label: string
-}> = [
-  { value: "latihan", label: "Latihan Soal" },
-  { value: "formatif", label: "Ulangan Harian" },
-  { value: "sts", label: "UTS · Sumatif Tengah Semester" },
-  { value: "sas", label: "UAS · Sumatif Akhir Semester" },
-  { value: "tka", label: "TKA" }
-]
-
-function makeEmptyForm(): ClassTemplateForm {
-  return {
-    name: "",
-    schoolName: "",
-    academicYear: "",
-    semester: "",
-    defaultExamType: "formatif",
-    defaultExamDate: "",
-    defaultDurationMinutes: "",
-    defaultInstructions: ""
-  }
-}
-
-function formFromClass(cls: ClassEntity): ClassTemplateForm {
-  return {
-    name: cls.name,
-    schoolName: cls.schoolName ?? "",
-    academicYear: cls.academicYear ?? "",
-    semester: cls.semester ?? "",
-    defaultExamType: cls.defaultExamType ?? "formatif",
-    defaultExamDate: cls.defaultExamDate ?? "",
-    defaultDurationMinutes: cls.defaultDurationMinutes !== null
-      ? String(cls.defaultDurationMinutes)
-      : "",
-    defaultInstructions: cls.defaultInstructions ?? ""
-  }
-}
-
-function buildClassPayload(form: ClassTemplateForm): Record<string, unknown> {
-  const payload: Record<string, unknown> = {
-    name: form.name,
-    schoolName: form.schoolName,
-    academicYear: form.academicYear,
-    defaultExamType: form.defaultExamType
-  }
-  if (form.semester === "ganjil" || form.semester === "genap") {
-    payload["semester"] = form.semester
-  }
-  const examDate = form.defaultExamDate.trim()
-  if (examDate.length > 0) {
-    payload["defaultExamDate"] = examDate
-  }
-  const durationRaw = form.defaultDurationMinutes.trim()
-  if (durationRaw.length > 0) {
-    const duration = Number(durationRaw)
-    if (Number.isInteger(duration)) {
-      payload["defaultDurationMinutes"] = duration
-    }
-  }
-  const instructions = form.defaultInstructions.trim()
-  if (instructions.length > 0) {
-    payload["defaultInstructions"] = instructions
-  }
-  return payload
-}
-
-function parseErrorMessage(error: unknown, fallback: string): string {
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "message" in error &&
-    typeof (error as { message: unknown }).message === "string" &&
-    (error as { message: string }).message.length > 0
-  ) {
-    return (error as { message: string }).message
-  }
-  return fallback
-}
-
-function firstIssueMessage(error: unknown, fallback: string): string {
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "issue" in error &&
-    typeof (error as { issue: unknown }).issue === "object" &&
-    (error as { issue: unknown }).issue !== null
-  ) {
-    const issue = (error as { issue: { message?: unknown } }).issue
-    if (typeof issue.message === "string" && issue.message.length > 0) {
-      return issue.message
-    }
-  }
-  return parseErrorMessage(error, fallback)
-}
-
-function validateTemplateForm(
-  form: ClassTemplateForm
-): Either.Either<CreateClassInput, TemplateFieldErrors> {
-  const payload = buildClassPayload(form)
-  const decoded = Schema.decodeUnknownEither(CreateClassInputSchema)(payload)
-  if (Either.isRight(decoded)) {
-    return Either.right(decoded.right)
-  }
-
-  const errors: TemplateFieldErrors = {}
-  const nameResult = Schema.decodeUnknownEither(CreateClassInputSchema.fields.name)(form.name)
-  if (Either.isLeft(nameResult)) {
-    errors.name = firstIssueMessage(nameResult.left, "Wajib diisi")
-  }
-  const schoolResult = Schema.decodeUnknownEither(CreateClassInputSchema.fields.schoolName)(
-    form.schoolName
-  )
-  if (Either.isLeft(schoolResult)) {
-    errors.schoolName = firstIssueMessage(schoolResult.left, "Wajib diisi")
-  }
-  const yearResult = Schema.decodeUnknownEither(CreateClassInputSchema.fields.academicYear)(
-    form.academicYear
-  )
-  if (Either.isLeft(yearResult)) {
-    errors.academicYear = firstIssueMessage(
-      yearResult.left,
-      "Tahun pelajaran harus berformat YYYY/YYYY"
-    )
-  }
-  const examTypeResult = Schema.decodeUnknownEither(CreateClassInputSchema.fields.defaultExamType)(
-    form.defaultExamType
-  )
-  if (Either.isLeft(examTypeResult)) {
-    errors.defaultExamType = firstIssueMessage(examTypeResult.left, "Wajib diisi")
-  }
-  if (
-    errors.name === undefined &&
-    errors.schoolName === undefined &&
-    errors.academicYear === undefined &&
-    errors.defaultExamType === undefined
-  ) {
-    errors.name = "Wajib diisi"
-  }
-  return Either.left(errors)
-}
-
-function TemplateTextField({
-  autoComplete,
-  error,
-  errorId,
-  id,
-  label,
-  onChange,
-  placeholder,
-  value
-}: {
-  autoComplete?: string | undefined
-  error?: string | undefined
-  errorId?: string | undefined
-  id: string
-  label: string
-  onChange: (value: string) => void
-  placeholder?: string | undefined
-  value: string
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        {...(autoComplete === undefined ? {} : { autoComplete })}
-        {...(placeholder === undefined ? {} : { placeholder })}
-        {...(errorId === undefined ? {} : {
-          "aria-invalid": error !== undefined,
-          "aria-describedby": error !== undefined ? errorId : undefined
-        })}
-      />
-      {error === undefined || errorId === undefined ?
-        null :
-        (
-          <p id={errorId} className="text-caption text-danger-600" role="alert">
-            {error}
-          </p>
-        )}
-    </div>
-  )
-}
-
-function TemplateSemesterSelect({
-  id,
-  label,
-  onChange,
-  value
-}: {
-  id: string
-  label: string
-  onChange: (value: Semester) => void
-  value: Semester | ""
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Select
-        value={value}
-        onValueChange={(next) => onChange(next as Semester)}
-      >
-        <SelectTrigger id={id}>
-          <SelectValue placeholder="Pilih semester" />
-        </SelectTrigger>
-        <SelectContent>
-          {SEMESTER_OPTIONS.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
-  )
-}
-
-function TemplateExamTypeSelect({
-  error,
-  id,
-  label,
-  onChange,
-  value
-}: {
-  error: string | undefined
-  id: string
-  label: string
-  onChange: (value: ClassTemplateForm["defaultExamType"]) => void
-  value: ClassTemplateForm["defaultExamType"]
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Select
-        value={value}
-        onValueChange={(next) => onChange(next as ClassTemplateForm["defaultExamType"])}
-      >
-        <SelectTrigger id={id} aria-invalid={error !== undefined}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {EXAM_TYPE_OPTIONS.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {error === undefined ? null : <p className="text-caption text-danger-600" role="alert">{error}</p>}
-    </div>
-  )
-}
-
-function TemplateDurationField({
-  id,
-  label,
-  onChange,
-  value
-}: {
-  id: string
-  label: string
-  onChange: (value: string) => void
-  value: string
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        type="number"
-        min={1}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="60"
-      />
-    </div>
-  )
-}
-
-function TemplateExamDateField({
-  id,
-  label,
-  onChange,
-  value
-}: {
-  id: string
-  label: string
-  onChange: (value: string) => void
-  value: string
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        type="date"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </div>
-  )
-}
-
-function TemplateInstructionsField({
-  className = "space-y-1.5",
-  id,
-  label,
-  onChange,
-  value
-}: {
-  className?: string
-  id: string
-  label: string
-  onChange: (value: string) => void
-  value: string
-}) {
-  return (
-    <div className={className}>
-      <Label htmlFor={id}>{label}</Label>
-      <Textarea
-        id={id}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="Kerjakan dengan teliti."
-        rows={3}
-      />
-    </div>
-  )
-}
-
 function KelasPage() {
-  return <KelasPageImpl />
-}
-
-function KelasPageImpl() {
-  const { toast } = useToast()
-  const [classes, setClasses] = useState<ReadonlyArray<ClassEntity>>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [createForm, setCreateForm] = useState<ClassTemplateForm>(() => makeEmptyForm())
-  const [createErrors, setCreateErrors] = useState<TemplateFieldErrors>({})
-
+  const { data, error, loading, reload, update } = useApiData(() => api.classes.list())
+  const classes: ReadonlyArray<ClassEntity> = data ?? []
+  const createForm = useClassTemplateForm()
+  const editForm = useClassTemplateForm()
+  const save = useToastAction<"save">()
+  const remove = useToastAction()
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [editForm, setEditForm] = useState<ClassTemplateForm>(() => makeEmptyForm())
-  const [editErrors, setEditErrors] = useState<TemplateFieldErrors>({})
-  const [savingTemplate, setSavingTemplate] = useState(false)
   const [pendingDeleteClass, setPendingDeleteClass] = useState<ClassEntity | null>(null)
-  const [deletingClass, setDeletingClass] = useState(false)
-  const updateCreate = (patch: Partial<ClassTemplateForm>) => setCreateForm((prev) => ({ ...prev, ...patch }))
-  const updateEdit = (patch: Partial<ClassTemplateForm>) => setEditForm((prev) => ({ ...prev, ...patch }))
 
-  useEffect(() => {
-    void loadClasses()
-  }, [])
-
-  async function loadClasses() {
-    try {
-      const list = unwrapApiEither(await api.classes.list())
-      setClasses(list as ReadonlyArray<ClassEntity>)
-      setError(null)
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Gagal memuat kelas")
-    } finally {
-      setLoading(false)
-    }
+  function validated(form: ReturnType<typeof useClassTemplateForm>) {
+    const payload = form.validate()
+    if (payload === null) save.fail("Lengkapi template kelas")
+    return payload
   }
 
   async function handleCreateClass(event: React.FormEvent) {
     event.preventDefault()
-    const validated = validateTemplateForm(createForm)
-    if (Either.isLeft(validated)) {
-      setCreateErrors(validated.left)
-      toast({ variant: "error", title: "Lengkapi template kelas" })
-      return
-    }
-    setCreateErrors({})
-    try {
-      const created = unwrapApiEither(await api.classes.create(validated.right))
-      setClasses((prev) => [created, ...prev])
-      setCreateForm(makeEmptyForm())
-      toast({ variant: "success", title: "Kelas ditambahkan" })
-    } catch (err: unknown) {
-      toast({ variant: "error", title: err instanceof Error ? err.message : "Gagal menambah kelas" })
-    }
+    const payload = validated(createForm)
+    if (payload === null) return
+    await save.run(() => api.classes.create(payload), {
+      success: "Kelas ditambahkan",
+      error: "Gagal menambah kelas",
+      onSuccess: (created) => {
+        update((prev) => [created, ...prev])
+        createForm.reset()
+      }
+    })
   }
 
   function selectClass(cls: ClassEntity) {
     setSelectedId(cls.id)
-    setEditForm(formFromClass(cls))
-    setEditErrors({})
+    editForm.reset(classTemplateForm(cls))
   }
 
-  async function handleSaveTemplate() {
-    if (!selectedId) return
-    const validated = validateTemplateForm(editForm)
-    if (Either.isLeft(validated)) {
-      setEditErrors(validated.left)
-      toast({ variant: "error", title: "Lengkapi template kelas" })
-      return
-    }
-    setEditErrors({})
-    setSavingTemplate(true)
-    try {
-      const updated = unwrapApiEither(await api.classes.update(selectedId, validated.right))
-      setClasses((prev) => prev.map((cls) => cls.id === updated.id ? updated : cls))
-      setEditForm(formFromClass(updated))
-      toast({ variant: "success", title: "Template kelas disimpan" })
-    } catch (err: unknown) {
-      toast({ variant: "error", title: err instanceof Error ? err.message : "Gagal menyimpan template" })
-    } finally {
-      setSavingTemplate(false)
-    }
+  async function handleSaveTemplate(id: string) {
+    const payload = validated(editForm)
+    if (payload === null) return
+    await save.run(() => api.classes.update(id, payload), {
+      key: "save",
+      success: "Template kelas disimpan",
+      error: "Gagal menyimpan template",
+      onSuccess: (updated) => {
+        update((prev) => prev.map((cls) => cls.id === updated.id ? updated : cls))
+        editForm.reset(classTemplateForm(updated))
+      }
+    })
   }
 
   async function confirmDeleteClass() {
     if (!pendingDeleteClass) return
-    setDeletingClass(true)
-    try {
-      unwrapApiEither(await api.classes.remove(pendingDeleteClass.id))
-      setClasses((prev) => prev.filter((c) => c.id !== pendingDeleteClass.id))
-      if (selectedId === pendingDeleteClass.id) {
-        setSelectedId(null)
-        setEditForm(makeEmptyForm())
-        setEditErrors({})
+    const { id } = pendingDeleteClass
+    await remove.run(() => api.classes.remove(id), {
+      success: "Kelas dihapus",
+      error: "Gagal menghapus kelas",
+      onSuccess: () => {
+        update((prev) => prev.filter((c) => c.id !== id))
+        setSelectedId((current) => (current === id ? null : current))
+        setPendingDeleteClass(null)
       }
-      setPendingDeleteClass(null)
-      toast({ variant: "success", title: "Kelas dihapus" })
-    } catch (err: unknown) {
-      toast({ variant: "error", title: err instanceof Error ? err.message : "Gagal menghapus kelas" })
-    } finally {
-      setDeletingClass(false)
-    }
+    })
   }
 
   if (loading) {
@@ -504,7 +102,7 @@ function KelasPageImpl() {
     return (
       <div className="py-20 text-center space-y-3">
         <p className="text-body text-danger-700">{error}</p>
-        <Button variant="secondary" size="sm" onClick={() => void loadClasses()}>
+        <Button variant="secondary" size="sm" onClick={() => void reload()}>
           Coba lagi
         </Button>
       </div>
@@ -528,69 +126,7 @@ function KelasPageImpl() {
             className="rounded-lg border border-border-default bg-bg-surface p-4 space-y-3"
             noValidate
           >
-            <TemplateTextField
-              id="class-name"
-              label="Nama kelas"
-              value={createForm.name}
-              onChange={(value) => updateCreate({ name: value })}
-              placeholder="mis. Kelas 5A"
-              autoComplete="off"
-              error={createErrors.name}
-              errorId="class-name-error"
-            />
-            <TemplateTextField
-              id="class-school"
-              label="Nama Sekolah"
-              value={createForm.schoolName}
-              onChange={(value) => updateCreate({ schoolName: value })}
-              placeholder="SD Negeri ..."
-              error={createErrors.schoolName}
-              errorId="class-school-error"
-            />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <TemplateTextField
-                id="class-year"
-                label="Tahun Pelajaran"
-                value={createForm.academicYear}
-                onChange={(value) => updateCreate({ academicYear: value })}
-                placeholder="2025/2026"
-                error={createErrors.academicYear}
-                errorId="class-year-error"
-              />
-              <TemplateSemesterSelect
-                id="class-semester"
-                label="Semester"
-                value={createForm.semester}
-                onChange={(value) => updateCreate({ semester: value })}
-              />
-            </div>
-            <TemplateExamTypeSelect
-              id="class-exam-type"
-              label="Jenis Ujian"
-              value={createForm.defaultExamType}
-              onChange={(value) => updateCreate({ defaultExamType: value })}
-              error={createErrors.defaultExamType}
-            />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <TemplateDurationField
-                id="class-duration"
-                label="Durasi default (menit)"
-                value={createForm.defaultDurationMinutes}
-                onChange={(value) => updateCreate({ defaultDurationMinutes: value })}
-              />
-              <TemplateExamDateField
-                id="class-exam-date"
-                label="Tanggal ujian default"
-                value={createForm.defaultExamDate}
-                onChange={(value) => updateCreate({ defaultExamDate: value })}
-              />
-            </div>
-            <TemplateInstructionsField
-              id="class-instructions"
-              label="Petunjuk default"
-              value={createForm.defaultInstructions}
-              onChange={(value) => updateCreate({ defaultInstructions: value })}
-            />
+            <ClassTemplateFields form={createForm} mode="create" />
             <Button type="submit" size="sm" className="w-full">
               <Plus size={14} />
               Tambah kelas
@@ -675,10 +211,10 @@ function KelasPageImpl() {
                     </div>
                     <Button
                       size="sm"
-                      onClick={() => void handleSaveTemplate()}
-                      disabled={savingTemplate}
+                      onClick={() => void handleSaveTemplate(selected.id)}
+                      disabled={save.pendingKey === "save"}
                     >
-                      {savingTemplate ? "Menyimpan..." : "Simpan template"}
+                      {save.pendingKey === "save" ? "Menyimpan..." : "Simpan template"}
                     </Button>
                   </div>
                   {selectedIncomplete ?
@@ -693,65 +229,7 @@ function KelasPageImpl() {
                       </div>
                     ) :
                     null}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <TemplateTextField
-                      id="edit-class-name"
-                      label="Nama kelas template"
-                      value={editForm.name}
-                      onChange={(value) => updateEdit({ name: value })}
-                      error={editErrors.name}
-                      errorId="edit-class-name-error"
-                    />
-                    <TemplateTextField
-                      id="edit-school-name"
-                      label="Nama sekolah template"
-                      value={editForm.schoolName}
-                      onChange={(value) => updateEdit({ schoolName: value })}
-                      error={editErrors.schoolName}
-                      errorId="edit-school-name-error"
-                    />
-                    <TemplateTextField
-                      id="edit-academic-year"
-                      label="Tahun pelajaran default"
-                      value={editForm.academicYear}
-                      onChange={(value) => updateEdit({ academicYear: value })}
-                      placeholder="2025/2026"
-                      error={editErrors.academicYear}
-                      errorId="edit-academic-year-error"
-                    />
-                    <TemplateSemesterSelect
-                      id="edit-semester"
-                      label="Semester template"
-                      value={editForm.semester}
-                      onChange={(value) => updateEdit({ semester: value })}
-                    />
-                    <TemplateExamTypeSelect
-                      id="edit-exam-type"
-                      label="Jenis ujian template"
-                      value={editForm.defaultExamType}
-                      onChange={(value) => updateEdit({ defaultExamType: value })}
-                      error={editErrors.defaultExamType}
-                    />
-                    <TemplateDurationField
-                      id="edit-duration"
-                      label="Durasi default template"
-                      value={editForm.defaultDurationMinutes}
-                      onChange={(value) => updateEdit({ defaultDurationMinutes: value })}
-                    />
-                    <TemplateExamDateField
-                      id="edit-exam-date"
-                      label="Tanggal ujian default"
-                      value={editForm.defaultExamDate}
-                      onChange={(value) => updateEdit({ defaultExamDate: value })}
-                    />
-                    <TemplateInstructionsField
-                      className="space-y-1.5 md:col-span-2"
-                      id="edit-instructions"
-                      label="Petunjuk default template"
-                      value={editForm.defaultInstructions}
-                      onChange={(value) => updateEdit({ defaultInstructions: value })}
-                    />
-                  </div>
+                  <ClassTemplateFields form={editForm} mode="edit" />
                 </div>
 
                 <EmptyState
@@ -776,16 +254,16 @@ function KelasPageImpl() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletingClass}>Batal</AlertDialogCancel>
+            <AlertDialogCancel disabled={remove.pending}>Batal</AlertDialogCancel>
             <AlertDialogAction
               onClick={(e) => {
                 e.preventDefault()
                 void confirmDeleteClass()
               }}
-              disabled={deletingClass}
+              disabled={remove.pending}
               className="bg-danger-600 text-white hover:bg-danger-700"
             >
-              {deletingClass ? "Menghapus…" : "Ya, hapus"}
+              {remove.pending ? "Menghapus…" : "Ya, hapus"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

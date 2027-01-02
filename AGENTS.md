@@ -21,6 +21,8 @@ pnpm 10.34.10 + Turborepo monorepo. Node >= 22.19 required.
 | Dev all (parallel) | `pnpm dev` |
 | Build all | `pnpm build` |
 | Type-check all | `pnpm type-check` |
+| Browser e2e suite | `pnpm e2e` (local database and fake AI, see `docs/qa/testing-strategy.md`) |
+| Find unused exports | `pnpm check:unused` |
 | Generate migration | `pnpm db:generate` |
 | Run migration | `pnpm db:migrate` (required after pulling new `exam_subject` enum values, e.g. Matematika) |
 | DB studio | `cd packages/db && pnpm drizzle-kit studio` |
@@ -88,9 +90,9 @@ Optional with defaults: `API_PORT` (3000), `WEB_PORT` (5173)
 
 ## Testing & TDD (Mandatory)
 
-Every new feature, bugfix, or behavior change follows **Test-Driven Development**. Read `~/.agents/skills/test-driven-development/SKILL.md` before writing code.
+Every new feature, bugfix, or behavior change follows **Test-Driven Development** at the level of observable behavior. Read `~/.agents/skills/test-driven-development/SKILL.md` before writing code.
 
-**Iron rule:** No production code without a failing test first. Cycle: **RED** (write failing test) → verify it fails for the right reason → **GREEN** (minimal code to pass) → verify it passes → **REFACTOR** (keep green).
+**Iron rule:** No new behavior without a failing test first. A refactor that keeps behavior relies on existing tests that passed before the change. Cycle: **RED** (write failing test) → verify it fails for the right reason → **GREEN** (minimal code to pass) → verify it passes → **REFACTOR** (keep green).
 
 ### Test Runner
 
@@ -101,22 +103,27 @@ Every new feature, bugfix, or behavior change follows **Test-Driven Development*
 
 ### File Location Convention
 
-Tests live in a `__test__/` folder next to the code they cover (mirrored per module, frontend and backend):
+Tests live in a `__test__/` folder next to the code they cover. Prefer one suite per feature over one file per module:
 
 | Package | Source | Test |
 |---------|--------|------|
 | `apps/web` | `src/routes/_auth.dashboard.tsx` | `src/routes/__test__/_auth.dashboard.test.tsx` |
 | `apps/web` | `src/lib/api.ts` | `src/lib/__test__/api.test.ts` |
-| `apps/api` | `src/routes/exams.ts` | `src/routes/__test__/exams.test.ts` |
-| `apps/api` | `src/layers/AppLayer.ts` | `src/layers/__test__/AppLayer.test.ts` |
-| `apps/api` | `src/middleware/auth.ts` | `src/middleware/__test__/auth.test.ts` |
+| `apps/api` | `src/api/handlers/exams.ts` | `src/routes/__test__/exams.test.ts` |
+| `apps/api` | `src/services/AiService.ts` | `src/services/__test__/AiService.test.ts` |
+| `apps/api` | `src/api/middleware/rate-limit.ts` | `src/api/middleware/__test__/rate-limit.test.ts` |
 | `packages/*` | `src/<area>/<file>.ts` | `src/<area>/__test__/<file>.test.ts` |
 
 Exclude `**/__test__/**` from production `tsconfig` `include` (or add to `exclude`).
 
 ### Coverage Expectation
 
-Every new function, route, hook, component, or `Layer` ships with at least one test that was observed failing first. Bug fixes ship with a regression test that reproduced the bug before the fix.
+Every behavior change ships with at least one test that was observed failing first. Bug fixes ship with a regression test that reproduced the bug before the fix. Helpers, wrappers and plain schemas need no test of their own when a feature suite covers them.
+
+- Test through the public surface: HTTP for the API, rendered pages for the web. Keep unit tests for logic with many edge cases (grading, deadlines, parsing, diagrams, rate limits).
+- API tests use the real SQLite harness in `apps/api/src/__test__/sqlite-test-app.ts`. Do not add mocked-database tests.
+- Use scenarios for flows and `it.each` tables for input variations. Avoid tests that grep source text, repeat schema literals or pin exact prompt wording.
+- Strategy: `docs/qa/testing-strategy.md`. Feature map and behaviors that must stay covered: `docs/qa/behavior-suite.md`.
 
 ### Effect-TS Testing Note
 
@@ -287,11 +294,11 @@ These rules are enforceable across `apps/api`, `apps/web`, `packages/shared`, an
 3. **MUST NOT** import or use `flow` from `effect/Function`. Compose with explicit lambdas or `pipe`.
 4. **MUST** use `Effect.gen(function* () { ... })` whenever a pipeline has 3+ steps or any branching. **MUST NOT** chain nested `Effect.flatMap` / `Effect.andThen` calls when a generator is clearer.
 5. **MUST** use `pipe(value, op1, op2)` or `value.pipe(op1, op2)` for short (≤2 step) transformations.
-6. **MUST** model all domain errors with `Data.TaggedError('Name')<{ ... }>`. **MUST NOT** `throw` inside an `Effect` or return `Promise.reject` from Effect-bearing code.
+6. **MUST** model domain errors with `Data.TaggedError('Name')<{ ... }>`. Code that serves a single HttpApi group may fail with the HTTP errors in `apps/api/src/api/errors/http.ts` directly. **MUST NOT** `throw` inside an `Effect` or return `Promise.reject` from Effect-bearing code.
 7. **MUST** discriminate tagged unions with `Match.value(x).pipe(Match.tag(...), Match.exhaustive)`. **MUST NOT** use `switch` on `_tag` without exhaustiveness enforcement.
 8. **MUST** validate every external input/output with Effect Schema. **MUST NOT** install or import Zod, Yup, Valibot, io-ts, or any other validator.
 9. **MUST** define the Schema first, then derive the type via `type X = typeof XSchema.Type`, and export both.
-10. **MUST** declare services with `Context.Tag` and provide them via `Layer.succeed` / `Layer.effect`, composed inside `apps/api/src/layers/AppLayer.ts`.
+10. **MUST** declare services that have alternative implementations or cross an I/O boundary (`DbClient`, `AuthService`, `AiClient`, `ObjectStorage`, `ExportService`) with `Context.Tag` and provide them via `Layer.succeed` / `Layer.effect`, composed inside `apps/api/src/layers/`. Database-backed endpoints owned by one group run their queries in the handler with `apps/api/src/api/lib/route-kit.ts`; logic shared by several endpoints is a plain function.
 11. **MUST** brand all new entity primary-key schemas via `Schema.String.pipe(Schema.brand('XId'))`.
 12. **MUST** use the platform-specific `runMain` (`NodeRuntime.runMain`, `BrowserRuntime.runMain`) for any standalone long-running Effect program. The HttpApi bridge entrypoint is exempt because it owns the Node HTTP request lifecycle.
 
@@ -305,6 +312,7 @@ Production and CI pin **`effect@3.22.6`** (see root `package.json` `pnpm.overrid
 |-------|---------|----------|
 | HTTP responses | `Schema.TaggedError` + `HttpApiSchema.annotations({ status })` | `apps/api/src/api/errors/http.ts` |
 | Domain / services | `Data.TaggedError` | `apps/api/src/errors/`, service modules |
+| Single-group endpoint logic | HTTP errors directly | `apps/api/src/api/handlers/`, `apps/api/src/api/lib/route-kit.ts` |
 
 ### Import policy
 

@@ -1,14 +1,14 @@
-import type { CreateQuestionInput, ExamWithQuestions, Question } from "@teacher-exam/shared"
+import type { ExamWithQuestions, Question } from "@teacher-exam/shared"
 import { useToast } from "@teacher-exam/ui"
 import { Either } from "effect"
 import { type Dispatch, type RefObject, type SetStateAction, useRef, useState } from "react"
+import { draftContent, draftOf } from "../components/review/question-edit-dialog.state.js"
 import { type ApiClientFailure, clientErrorMessage } from "../lib/api-errors.js"
 import { api } from "../lib/api.js"
 import { questionComposeApi } from "../lib/api/question-compose.js"
 import { examDraftStore, useExamDraft } from "../lib/exam-draft-store.js"
-import { matchQuestion } from "../lib/question-render.js"
 import type { QuestionStatus } from "../lib/review-config.js"
-import { fastModeStatus } from "../lib/review-selectors.js"
+import { seedStatus } from "../lib/review-selectors.js"
 
 export type ComposeDialog =
   | { kind: "closed" }
@@ -19,22 +19,14 @@ export type ComposeDialog =
 export type MoveDirection = -1 | 1
 
 interface UseQuestionComposeOptions {
-  exam: ExamWithQuestions | undefined
+  exam: ExamWithQuestions
   mode: "fast" | "slow"
   locked: boolean
   filtered: boolean
   setStatuses: Dispatch<SetStateAction<Record<string, QuestionStatus>>>
-  setFailedRegen: Dispatch<SetStateAction<Set<string>>>
+  setFailedRegen: Dispatch<SetStateAction<ReadonlySet<string>>>
   snapshots: RefObject<Record<string, Question>>
   onWritten: () => void
-}
-
-function toInput(question: Question): CreateQuestionInput {
-  return matchQuestion<CreateQuestionInput>(question, {
-    mcq_single: ({ correct, options, text }) => ({ _tag: "mcq_single", text, options, correct }),
-    mcq_multi: ({ correct, options, text }) => ({ _tag: "mcq_multi", text, options, correct }),
-    true_false: ({ statements, text }) => ({ _tag: "true_false", text, statements })
-  })
 }
 
 function isStale(error: ApiClientFailure): boolean {
@@ -58,19 +50,15 @@ export function useQuestionCompose({
   const [busy, setBusy] = useState(false)
   const [announcement, setAnnouncement] = useState("")
   const inFlight = useRef(false)
-  const examId = exam?.id ?? ""
-  const enabled = exam?.status === "draft" && exam.userId !== undefined
+  const examId = exam.id
+  const enabled = exam.status === "draft" && exam.userId !== undefined
 
   const apply = (next: ReadonlyArray<Question>, writtenId?: string) => {
     const failedQuestionNumbers = next.filter((q) => q.generationFailed === true).map((q) => q.number)
     examDraftStore.setQuestions([...next])
     examDraftStore.setGenerationState({ generationIncomplete: failedQuestionNumbers.length > 0, failedQuestionNumbers })
     setStatuses((prev) =>
-      Object.fromEntries(next.map((q): [string, QuestionStatus] => {
-        if (q.id === writtenId) return [q.id, "accepted"]
-        const seeded = mode === "fast" ? fastModeStatus(q) : q.status
-        return [q.id, prev[q.id] ?? seeded]
-      }))
+      Object.fromEntries(next.map((q) => [q.id, q.id === writtenId ? "accepted" : prev[q.id] ?? seedStatus(q, mode)]))
     )
     setFailedRegen((prev) => new Set(next.map((q): string => q.id).filter((id) => prev.has(id) && id !== writtenId)))
     const kept: Record<string, Question> = {}
@@ -116,7 +104,7 @@ export function useQuestionCompose({
   }
 
   const save = async (question: Question) => {
-    const input = toInput(question)
+    const input = draftContent(draftOf(question))
     if (dialog.kind === "write") {
       const { id } = dialog.question
       await run(
@@ -165,7 +153,7 @@ export function useQuestionCompose({
   return {
     enabled,
     examId,
-    subject: exam?.subject ?? undefined,
+    subject: exam.subject ?? undefined,
     questions,
     dialog,
     busy,

@@ -2,7 +2,7 @@ import type { GeneratedQuestion } from "@teacher-exam/shared"
 import { Duration, Effect, Either } from "effect"
 import { AiGenerationError } from "../errors"
 import type { AiService } from "../services/AiService"
-import { failureReasonForNumber, generatedDiagramNeedsRetry, makeFakeQuestionShape } from "./ai-generate-mappers"
+import { generatedDiagramNeedsRetry, makeFakeQuestionShape } from "./ai-generate-mappers"
 import { annotateTrace, withTraceDeadline, withTraceTags } from "./ai-tracing"
 import { aiTimeoutError } from "./effect-ai/errors"
 import type { PlannedSlot } from "./generation-plan"
@@ -130,12 +130,9 @@ function generatePart(
         else flawed.delete(slot.number)
       }
       open.forEach((slot, i) => {
-        if (!sheet.accepted.has(slot.number)) {
-          sheet.failures.set(
-            slot.number,
-            failureReasonForNumber(i + 1, parsed.right.failed, parsed.right.missingNumbers)
-          )
-        }
+        if (sheet.accepted.has(slot.number)) return
+        const failure = parsed.right.failed.find((f) => f.index === i)
+        sheet.failures.set(slot.number, failure?.error ?? "Soal tidak ada dalam output AI.")
       })
       if (simulate) break
     }

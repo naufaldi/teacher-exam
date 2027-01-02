@@ -20,55 +20,22 @@ import {
   verificationBlock
 } from "./prompt-blocks.js"
 
-export interface PembahasanLegacyQuestion {
-  number: number
-  text: string
-  optionA: string
-  optionB: string
-  optionC: string
-  optionD: string
-  correctAnswer: string
-  topic: string
-  difficulty: string
-}
-
-export interface PembahasanMcqSingleQuestion {
-  _tag: "mcq_single"
-  number: number
-  text: string
-  options: { a: string; b: string; c: string; d: string }
-  correct: "a" | "b" | "c" | "d"
-  topic: string | null
-  difficulty: string | null
-  figure?: FigureSpec | null | undefined
-}
-
-export interface PembahasanMcqMultiQuestion {
-  _tag: "mcq_multi"
-  number: number
-  text: string
-  options: { a: string; b: string; c: string; d: string }
-  correct: ReadonlyArray<"a" | "b" | "c" | "d">
-  topic: string | null
-  difficulty: string | null
-  figure?: FigureSpec | null | undefined
-}
-
-export interface PembahasanTrueFalseQuestion {
-  _tag: "true_false"
-  number: number
-  text: string
-  statements: ReadonlyArray<{ text: string; answer: boolean }>
-  topic: string | null
-  difficulty: string | null
-  figure?: FigureSpec | null | undefined
-}
+type Letter = "a" | "b" | "c" | "d"
+type Options = Record<Letter, string>
 
 export type PembahasanQuestion =
-  | PembahasanLegacyQuestion
-  | PembahasanMcqSingleQuestion
-  | PembahasanMcqMultiQuestion
-  | PembahasanTrueFalseQuestion
+  & {
+    number: number
+    text: string
+    topic: string | null
+    difficulty: string | null
+    figure?: FigureSpec | null | undefined
+  }
+  & (
+    | { _tag: "mcq_single"; options: Options; correct: Letter }
+    | { _tag: "mcq_multi"; options: Options; correct: ReadonlyArray<Letter> }
+    | { _tag: "true_false"; statements: ReadonlyArray<{ text: string; answer: boolean }> }
+  )
 
 export interface BuildPembahasanInput {
   exam: {
@@ -79,36 +46,7 @@ export interface BuildPembahasanInput {
   questions: ReadonlyArray<PembahasanQuestion>
 }
 
-export type { BuiltPrompt }
-
-export {
-  buildGeneralPembahasanRules,
-  buildPembahasanGradeRules,
-  buildPembahasanSubjectRules,
-  isKnownPembahasanSubject,
-  normalizeSubjectLabel,
-  resolveKnownSubjectKey
-} from "./pembahasan-subject-rules.js"
-
-function isTypedQuestion(q: PembahasanQuestion): q is Exclude<PembahasanQuestion, PembahasanLegacyQuestion> {
-  return "_tag" in q
-}
-
 export function serializeQuestionForPrompt(q: PembahasanQuestion) {
-  if (!isTypedQuestion(q)) {
-    return {
-      number: q.number,
-      text: q.text,
-      optionA: q.optionA,
-      optionB: q.optionB,
-      optionC: q.optionC,
-      optionD: q.optionD,
-      correctAnswer: q.correctAnswer,
-      topic: q.topic,
-      difficulty: q.difficulty
-    }
-  }
-
   const common = {
     number: q.number,
     type: q._tag,
@@ -119,16 +57,7 @@ export function serializeQuestionForPrompt(q: PembahasanQuestion) {
   }
 
   return Match.value(q).pipe(
-    Match.tag("mcq_single", (x) => ({
-      ...common,
-      options: x.options,
-      correct: x.correct
-    })),
-    Match.tag("mcq_multi", (x) => ({
-      ...common,
-      options: x.options,
-      correct: x.correct
-    })),
+    Match.tag("mcq_single", "mcq_multi", (x) => ({ ...common, options: x.options, correct: x.correct })),
     Match.tag("true_false", (x) => ({
       ...common,
       statements: x.statements.map((s) => s.text),
@@ -138,47 +67,42 @@ export function serializeQuestionForPrompt(q: PembahasanQuestion) {
   )
 }
 
-function buildAnswerLabelRules(): ReadonlyArray<string> {
-  return [
-    "Format label jawaban berdasarkan jenis soal:",
-    "- Pilihan ganda biasa (mcq_single): satu huruf, contoh A.",
-    "- Pilihan ganda kompleks (mcq_multi): beberapa huruf dipisah koma, contoh A, C.",
-    "- Benar/Salah (true_false): urutan B/S sesuai baris pernyataan, contoh B, S, B.",
-    "- Jangan mencari opsi A-D pada soal Benar/Salah. Gunakan statements dan answers.",
-    "- Untuk true_false: lewati **Opsi Lain**; jelaskan tiap pernyataan di **Langkah** atau **Penjelasan**."
-  ]
-}
+const ANSWER_LABEL_RULES = [
+  "Format label jawaban berdasarkan jenis soal:",
+  "- Pilihan ganda biasa (mcq_single): satu huruf, contoh A.",
+  "- Pilihan ganda kompleks (mcq_multi): beberapa huruf dipisah koma, contoh A, C.",
+  "- Benar/Salah (true_false): urutan B/S sesuai baris pernyataan, contoh B, S, B.",
+  "- Jangan mencari opsi A-D pada soal Benar/Salah. Gunakan statements dan answers.",
+  "- Untuk true_false: lewati **Opsi Lain**; jelaskan tiap pernyataan di **Langkah** atau **Penjelasan**."
+]
 
-function buildOutputTemplate(): ReadonlyArray<string> {
-  return [
-    "Format markdown per soal (lembar dicetak untuk siswa):",
-    "",
-    "## {nomor}. {ringkas isi soal dalam 1 kalimat pendek}",
-    "**Jawaban Benar: {label jawaban}**",
-    "",
-    "**Langkah:**",
-    "1. {langkah konkret}",
-    "2. {langkah berikutnya jika perlu}",
-    "",
-    "**Penjelasan:**",
-    "{2–4 kalimat: mengapa jawaban benar, bahasa sesuai kelas}",
-    "",
-    "**Opsi Lain:** *(wajib untuk mcq_single / mcq_multi; lewati untuk true_false)*",
-    "- A: … *(salah karena … — kalimat sederhana untuk siswa)*",
-    "- B: …",
-    "- C: …",
-    "- D: …",
-    "*(Hanya jelaskan opsi yang salah; opsi benar tidak perlu diulang di sini.)*",
-    "",
-    "**Tip:**",
-    "{1–2 kalimat strategi singkat agar mudah diingat}",
-    "",
-    "---"
-  ]
-}
+const OUTPUT_TEMPLATE = [
+  "Format markdown per soal (lembar dicetak untuk siswa):",
+  "",
+  "## {nomor}. {ringkas isi soal dalam 1 kalimat pendek}",
+  "**Jawaban Benar: {label jawaban}**",
+  "",
+  "**Langkah:**",
+  "1. {langkah konkret}",
+  "2. {langkah berikutnya jika perlu}",
+  "",
+  "**Penjelasan:**",
+  "{2–4 kalimat: mengapa jawaban benar, bahasa sesuai kelas}",
+  "",
+  "**Opsi Lain:** *(wajib untuk mcq_single / mcq_multi; lewati untuk true_false)*",
+  "- A: … *(salah karena … — kalimat sederhana untuk siswa)*",
+  "- B: …",
+  "- C: …",
+  "- D: …",
+  "*(Hanya jelaskan opsi yang salah; opsi benar tidak perlu diulang di sini.)*",
+  "",
+  "**Tip:**",
+  "{1–2 kalimat strategi singkat agar mudah diingat}",
+  "",
+  "---"
+]
 
-function buildSuccessCriteria(subject: string): ReadonlyArray<string> {
-  const normalized = normalizeSubjectLabel(subject)
+function buildSuccessCriteria(normalized: string): ReadonlyArray<string> {
   const subjectAlignment = isKnownPembahasanSubject(normalized)
     ? `Pembahasan selaras aturan mata pelajaran ${normalized} (bukan aturan umum atau mapel lain).`
     : `Pembahasan mengikuti aturan umum mata pelajaran ${normalized}; jangan pakai pedagogy mapel lain (Matematika LaTeX, ide pokok BI, nilai Pancasila, dll.).`
@@ -193,23 +117,12 @@ function buildSuccessCriteria(subject: string): ReadonlyArray<string> {
   ]
 }
 
-function buildVerificationRules(subject: string): ReadonlyArray<string> {
-  const normalized = normalizeSubjectLabel(subject)
-  const known = isKnownPembahasanSubject(normalized)
-
-  const subjectCheck = Match.value(known).pipe(
-    Match.when(true, () => {
-      if (normalized === "Matematika") {
-        return "Matematika: langkah hitung bertahap + LaTeX benar; tidak ada pedagogy mapel lain."
-      }
-      return `Aturan khusus ${normalized} tercermin di Langkah/Penjelasan/Opsi Lain.`
-    }),
-    Match.when(
-      false,
-      () => `Mata pelajaran umum ${normalized}: ikuti aturan umum; tidak ada LaTeX Matematika atau jargon mapel lain.`
-    ),
-    Match.exhaustive
-  )
+function buildVerificationRules(normalized: string): ReadonlyArray<string> {
+  const subjectCheck = !isKnownPembahasanSubject(normalized)
+    ? `Mata pelajaran umum ${normalized}: ikuti aturan umum; tidak ada LaTeX Matematika atau jargon mapel lain.`
+    : normalized === "Matematika"
+    ? "Matematika: langkah hitung bertahap + LaTeX benar; tidak ada pedagogy mapel lain."
+    : `Aturan khusus ${normalized} tercermin di Langkah/Penjelasan/Opsi Lain.`
 
   return [
     "Semua nomor soal dari input sudah dibahas berurutan.",
@@ -241,7 +154,7 @@ export function buildPembahasanPrompt(input: BuildPembahasanInput): BuiltPrompt 
     goalBlock(
       `Tulis pembahasan markdown untuk SETIAP soal pada daftar JSON user (${questionCount} soal). Setiap soal wajib punya **Langkah**, **Penjelasan**, **Opsi Lain** (kecuali true_false), dan **Tip**.`
     ),
-    successCriteriaBlock(buildSuccessCriteria(subject)),
+    successCriteriaBlock(buildSuccessCriteria(displaySubject)),
     completenessBlock(questionCount, "soal"),
     formattingBlock([
       "Tulis hanya untuk siswa — lembar ini dicetak dan dibaca mandiri.",
@@ -255,13 +168,13 @@ export function buildPembahasanPrompt(input: BuildPembahasanInput): BuiltPrompt 
     "- Pakai kata sehari-hari; hindari istilah akademik tinggi.",
     "- Boleh memakai contoh sederhana dari kehidupan sehari-hari.",
     "- Jawaban Benar wajib mengikuti format label jawaban sesuai jenis soal.",
-    ...(input.questions.some((q) => isTypedQuestion(q) && q.figure != null)
+    ...(input.questions.some((q) => q.figure != null)
       ? ["- Jika soal memiliki field `figure`, gunakan angka pada diagram itu dalam pembahasan."]
       : []),
     ...gradeRules,
     ...subjectRules,
-    outputBlock([...buildOutputTemplate(), ...buildAnswerLabelRules()]),
-    verificationBlock(buildVerificationRules(subject)),
+    outputBlock([...OUTPUT_TEMPLATE, ...ANSWER_LABEL_RULES]),
+    verificationBlock(buildVerificationRules(displaySubject)),
     stopRulesBlock([
       "Setelah semua soal selesai, jangan tulis apa pun lagi.",
       "Jangan minta klarifikasi; gunakan data JSON user."

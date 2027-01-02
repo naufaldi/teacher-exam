@@ -17,7 +17,7 @@ export interface CorpusChunkInsertRow {
   readonly source: "corpus"
   readonly content: string
   readonly metadata: Record<string, unknown>
-  readonly embedding: ReadonlyArray<number>
+  readonly embedding: Array<number>
 }
 
 export interface CorpusIndexTarget {
@@ -60,14 +60,6 @@ export function buildBabChunkRows(
     metadata: chunk.metadata,
     embedding: [...embedText(chunk.content)]
   }))
-}
-
-export function buildCorpusChunkRows(
-  subject: string,
-  grade: number,
-  markdown: string
-): ReadonlyArray<CorpusChunkInsertRow> {
-  return indexMarkdownBabs(markdown).flatMap((bab) => buildBabChunkRows(subject, grade, bab))
 }
 
 export function listReadyCorpusTargets(
@@ -124,9 +116,7 @@ export function indexCorpusSubjectGrade(
     const rows = rewrite.flatMap((bab) => buildBabChunkRows(subject, grade, bab))
     yield* writeBatch([
       db.delete(documentChunks).where(legacy ? document : and(document, staleChapter)),
-      ...batches(db, rows, 6).map((batch) =>
-        db.insert(documentChunks).values(batch.map((row) => ({ ...row, embedding: [...row.embedding] })))
-      )
+      ...batches(db, rows, 6).map((batch) => db.insert(documentChunks).values(batch))
     ])
     return { indexed: true, chunkCount: rows.length }
   })

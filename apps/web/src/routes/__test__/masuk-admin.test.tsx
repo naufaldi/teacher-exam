@@ -1,97 +1,51 @@
-import { render, screen, waitFor } from "@testing-library/react"
-import userEvent from "@testing-library/user-event"
-import type { ReactNode } from "react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
-
+import { fireEvent, screen, waitFor } from "@testing-library/react"
+import { describe, expect, it, vi } from "vitest"
+import { apiError, button, click, deferred, fill, offline, renderRoute } from "../../__test__/render-route.js"
 import { Route } from "../masuk-admin"
 
-const { assign, signInEmail } = vi.hoisted(() => ({ signInEmail: vi.fn(), assign: vi.fn() }))
+const SIGN_IN = "POST /api/auth/sign-in/email"
+const SESSION = "GET /api/auth/get-session"
+const credentials = { email: "admin@synthetic.test", password: "synthetic-admin-pass-phrase" }
+const signedIn = { user: { id: "admin", role: "super_admin" }, session: { id: "s1" } }
 
-vi.mock("../../lib/auth-client", () => ({
-  getSession: vi.fn(),
-  signIn: { email: signInEmail }
-}))
-
-vi.mock("@tanstack/react-router", () => ({
-  createFileRoute: () => (options: Record<string, unknown>) => ({ options }),
-  redirect: (to: unknown) => to,
-  isRedirect: () => false,
-  Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>
-}))
-
-function renderPage() {
-  const Component = (Route as unknown as { options: { component: () => ReactNode } }).options.component
-  return render(<Component />)
-}
-
-async function submit(email: string, password: string) {
-  const user = userEvent.setup()
-  await user.type(screen.getByLabelText("Email"), email)
-  await user.type(screen.getByLabelText("Kata sandi"), password)
-  await user.click(screen.getByRole("button", { name: "Masuk" }))
-}
-
-beforeEach(() => {
-  vi.clearAllMocks()
+async function submit(reply: unknown) {
+  const view = await renderRoute(Route, "/masuk-admin", { [SESSION]: null, [SIGN_IN]: reply })
+  const assign = vi.fn()
   vi.stubGlobal("location", { ...window.location, assign })
-})
+  fill("Email", credentials.email)
+  fill("Kata sandi", credentials.password)
+  await click("Masuk")
+  return { ...view, assign }
+}
 
 describe("/masuk-admin", () => {
-  it("signs the super admin in with email and password and opens the admin panel", async () => {
-    signInEmail.mockResolvedValue({ data: { user: { id: "admin" } }, error: null })
-    renderPage()
-
+  it("signs in once with email and password and opens the admin panel", async () => {
+    const pending = deferred()
+    const { assign, sent } = await submit(pending.handler)
     expect(screen.getByLabelText("Email")).toHaveAttribute("autocomplete", "username")
     expect(screen.getByLabelText("Kata sandi")).toHaveAttribute("type", "password")
-    await submit("admin@synthetic.test", "synthetic-admin-pass-phrase")
-
-    expect(signInEmail).toHaveBeenCalledWith({ email: "admin@synthetic.test", password: "synthetic-admin-pass-phrase" })
+    expect(button("Memeriksa…")).toBeDisabled()
+    fireEvent.submit(screen.getByLabelText("Email"))
+    pending.resolve(signedIn)
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/admin"))
+    expect(sent(SIGN_IN)).toEqual([credentials])
   })
 
-  it("says the email or password is wrong without saying which, and keeps the email", async () => {
-    signInEmail.mockResolvedValue({ data: null, error: { status: 401, code: "INVALID_EMAIL_OR_PASSWORD" } })
-    renderPage()
-
-    await submit("admin@synthetic.test", "wrong-password-0000")
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("Email atau kata sandi salah.")
-    expect(screen.getByLabelText("Email")).toHaveValue("admin@synthetic.test")
-    expect(screen.getByLabelText("Kata sandi")).toHaveValue("")
+  it.each([
+    [apiError(401, "Invalid email or password"), "Email atau kata sandi salah.", ""],
+    [apiError(429), "Terlalu banyak percobaan", ""],
+    [offline, "Belum bisa masuk.", credentials.password]
+  ])("explains a failed sign-in and keeps the email (%#)", async (reply, message, password) => {
+    const { assign } = await submit(reply)
+    expect(await screen.findByRole("alert")).toHaveTextContent(message)
+    expect(screen.getByLabelText("Email")).toHaveValue(credentials.email)
+    expect(screen.getByLabelText("Kata sandi")).toHaveValue(password)
     expect(assign).not.toHaveBeenCalled()
-  })
-
-  it("tells the admin to wait when sign-in is rate limited", async () => {
-    signInEmail.mockResolvedValue({ data: null, error: { status: 429, code: "RATE_LIMITED" } })
-    renderPage()
-
-    await submit("admin@synthetic.test", "wrong-password-0000")
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("Terlalu banyak percobaan")
-  })
-
-  it("does not submit twice while checking", async () => {
-    let resolve: (value: unknown) => void = () => undefined
-    signInEmail.mockReturnValue(
-      new Promise((r) => {
-        resolve = r
-      })
-    )
-    renderPage()
-
-    await submit("admin@synthetic.test", "synthetic-admin-pass-phrase")
-    const button = screen.getByRole("button", { name: "Memeriksa…" })
-    expect(button).toBeDisabled()
-    await userEvent.setup().click(button)
-
-    expect(signInEmail).toHaveBeenCalledTimes(1)
-    resolve({ data: { user: { id: "admin" } }, error: null })
-    await waitFor(() => expect(assign).toHaveBeenCalledWith("/admin"))
-  })
-
-  it("points teachers back to Google sign-in", () => {
-    renderPage()
-
     expect(screen.getByRole("link", { name: /halaman masuk guru/i })).toHaveAttribute("href", "/")
+  })
+
+  it("sends an already signed-in super admin to the panel", async () => {
+    const { router } = await renderRoute(Route, "/masuk-admin", { [SESSION]: signedIn })
+    expect(router.state.location.pathname).toBe("/admin")
   })
 })

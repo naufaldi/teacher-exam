@@ -1,6 +1,10 @@
-import type { Question } from "@teacher-exam/shared"
-import { needsCurriculumReview } from "../components/review/curriculum-validation-badge.js"
+import type { Question, ValidationStatus } from "@teacher-exam/shared"
 import type { QuestionStatus } from "./review-config.js"
+
+/** True when a curriculum verdict asks the teacher to look again. */
+export function needsCurriculumReview(status: ValidationStatus | null | undefined): boolean {
+  return status === "needs_review" || status === "invalid"
+}
 
 function hasQualityFindings(q: Question): boolean {
   return (q.qualityFindings?.length ?? 0) > 0
@@ -23,6 +27,11 @@ export function fastModeStatus(q: Question): QuestionStatus {
   return q.generationFailed === true || isQualityPending(q, q.status) ? "pending" : "accepted"
 }
 
+/** Status a question starts with in the given review mode. */
+export function seedStatus(q: Question, mode: "fast" | "slow"): QuestionStatus {
+  return mode === "fast" ? fastModeStatus(q) : q.status
+}
+
 /** Number of quality-flagged questions not yet accepted. */
 export function countQualityPending(
   questions: ReadonlyArray<Question>,
@@ -36,29 +45,4 @@ export function fastModeSummary(total: number, pending: number): string {
   return pending === 0
     ? `${total} soal auto-diterima`
     : `${total - pending} dari ${total} soal diterima · ${pending} menunggu persetujuan`
-}
-
-/** Number of questions flagged as needing curriculum review. */
-export function countReviewFlagged(questions: ReadonlyArray<Question>): number {
-  return questions.filter((q) => needsCurriculumReview(q.validationStatus)).length
-}
-
-/** Questions to render, optionally narrowed to curriculum-flagged ones. */
-export function selectVisibleQuestions(
-  questions: ReadonlyArray<Question>,
-  reviewOnlyFilter: boolean
-): ReadonlyArray<Question> {
-  return reviewOnlyFilter
-    ? questions.filter((q) => needsCurriculumReview(q.validationStatus))
-    : questions
-}
-
-/** Number of questions the AI failed to generate (placeholders). */
-export function countGenerationFailed(questions: ReadonlyArray<Question>): number {
-  return questions.filter((q) => q.generationFailed === true).length
-}
-
-/** Number of questions the teacher has accepted. */
-export function countAccepted(questionStatuses: Record<string, QuestionStatus>): number {
-  return Object.values(questionStatuses).filter((s) => s === "accepted").length
 }

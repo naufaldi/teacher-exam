@@ -29,22 +29,19 @@ export const TemplatesGroup = HttpApiGroup.make("templates")
     HttpApiEndpoint.patch("updateTemplate")`/templates/${idParam}`
       .setPayload(UpdateTemplateInputSchema)
       .addSuccess(ExamTemplateSchema)
-      .addError(ApiNotFound, { status: 404 })
   )
   .add(
     HttpApiEndpoint.del("deleteTemplate")`/templates/${idParam}`
       .addSuccess(Schema.Void)
-      .addError(ApiNotFound, { status: 404 })
   )
   .add(
     HttpApiEndpoint.post("applyTemplate")`/templates/${idParam}/apply`
       .addSuccess(TemplateApplyResponseSchema)
-      .addError(ApiNotFound, { status: 404 })
   )
   .add(
     HttpApiEndpoint.get("getExamGenerateConfig")`/exams/${idParam}/generate-config`
       .addSuccess(ExamGenerateConfigSchema)
-      .addError(ApiNotFound, { status: 404 })
   )
+  .addError(ApiNotFound, { status: 404 })
   .middleware(Authorization)
   .middleware(GlobalRateLimit)

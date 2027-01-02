@@ -14,15 +14,6 @@ const QUESTION_WORDS = new Set(
     "cara hal salah satu dua tiga semua setiap harus sedang").split(" ")
 )
 
-function pagesInMaterial(material: string): ReadonlySet<number> {
-  const pages = new Set<number>()
-  for (const match of material.matchAll(PAGE_MARKER)) {
-    const page = Number(match[1])
-    if (Number.isInteger(page) && page >= 1) pages.add(page)
-  }
-  return pages
-}
-
 function blocksInMaterial(material: string): Array<{ page: number; text: string }> {
   const parts = material.split(PAGE_MARKER)
   const blocks: Array<{ page: number; text: string }> = []
@@ -51,7 +42,7 @@ export function sourcePageFromMaterial(
   material: string,
   modelPage?: number
 ): number | undefined {
-  const pages = pagesInMaterial(material)
+  const pages = new Set(blocksInMaterial(material).map((block) => block.page))
   if (modelPage !== undefined && pages.has(modelPage)) return modelPage
   if (pages.size === 0) return undefined
 

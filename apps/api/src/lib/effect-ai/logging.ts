@@ -1,12 +1,11 @@
 import { logAiEvent } from "../ai-log"
 
-export interface GenerateTextLogMeta {
+interface GenerateTextLogMeta {
   model: string
   event: string
   durationMs: number
   finishReason?: string
   usage?: TokenUsage
-  status?: number
   message?: string
 }
 
@@ -42,7 +41,6 @@ export function logGenerateTextFailure(meta: GenerateTextLogMeta): void {
   logAiEvent(meta.event, "warn", {
     model: meta.model,
     durationMs: meta.durationMs,
-    ...(meta.status !== undefined ? { status: meta.status } : {}),
     ...(meta.message !== undefined ? { message: meta.message } : {}),
     ...(meta.finishReason !== undefined ? { finishReason: meta.finishReason } : {})
   })

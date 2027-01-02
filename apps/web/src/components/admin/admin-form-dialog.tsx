@@ -1,75 +1,71 @@
-import {
-  Button,
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  Input,
-  Label,
-  Textarea
-} from "@teacher-exam/ui"
-import { Either } from "effect"
-import { useId, useState } from "react"
-import type { ApiClientFailure } from "../../lib/api-errors"
-import { clientErrorMessage } from "../../lib/api-errors"
+import { Input, Label, Textarea } from "@teacher-exam/ui"
+import { useId, useRef, useState } from "react"
+import { useAction } from "../../hooks/use-action"
+import type { ApiResult } from "../../hooks/use-api-data"
+import { AdminDialog, AdminFormFooter } from "./admin-dialog"
 
-export interface AdminFormField {
-  readonly name: string
+export interface AdminFormField<N extends string = string> {
+  readonly name: N
   readonly label: string
   readonly kind?: "text" | "textarea" | "number" | "datetime-local"
   readonly required?: boolean
   readonly hint?: string
 }
 
-export type AdminFormValues = Record<string, string>
-
-export interface AdminFormDialogProps {
-  readonly open: boolean
-  readonly onOpenChange: (open: boolean) => void
-  readonly title: string
-  readonly description?: string
-  readonly fields: ReadonlyArray<AdminFormField>
-  readonly initial: AdminFormValues
+export type AdminFormSpec<A, N extends string> = {
+  readonly title: string | ((target: A) => string)
+  readonly description?: string | ((target: A) => string)
+  readonly fields: ReadonlyArray<AdminFormField<N>>
+  readonly initial?: (target: A) => Record<N, string>
   readonly submitLabel?: string
-  readonly onSubmit: (values: AdminFormValues) => Promise<Either.Either<unknown, ApiClientFailure>>
+  readonly onSubmit: (target: A, values: Record<N, string>) => ApiResult<unknown>
+}
+
+type FormProps<A, N extends string> = AdminFormSpec<A, N> & {
+  readonly target: A | null
+  readonly onClose: () => void
   readonly onDone: () => void
 }
 
-export function AdminFormDialog(props: AdminFormDialogProps) {
+function resolve<A>(text: string | ((target: A) => string), target: A): string {
+  return typeof text === "string" ? text : text(target)
+}
+
+/** Edit form for `target`; without `initial`, fields start from the target's properties of the same name. */
+export function AdminFormDialog<A extends object, N extends string>(props: FormProps<A, N>) {
+  const { description, onClose, target, title } = props
+  const shown = useRef(target)
+  if (target !== null) shown.current = target
+  const row = shown.current
   return (
-    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent className="max-h-[90vh] max-w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>{props.title}</DialogTitle>
-          {props.description === undefined ? null : <DialogDescription>{props.description}</DialogDescription>}
-        </DialogHeader>
-        {props.open ? <AdminForm {...props} /> : null}
-      </DialogContent>
-    </Dialog>
+    <AdminDialog
+      open={target !== null}
+      onClose={onClose}
+      title={row === null ? "" : resolve(title, row)}
+      description={description === undefined || row === null ? undefined : resolve(description, row)}
+      className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
+    >
+      {target === null ? null : <AdminForm {...props} target={target} />}
+    </AdminDialog>
   )
 }
 
-function AdminForm(props: AdminFormDialogProps) {
+function AdminForm<A extends object, N extends string>(props: FormProps<A, N> & { target: A }) {
   const baseId = useId()
-  const [values, setValues] = useState<AdminFormValues>(props.initial)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
-  const missing = props.fields.some((field) => field.required === true && (values[field.name] ?? "").trim() === "")
+  const [values, setValues] = useState<Record<N, string>>(() =>
+    props.initial?.(props.target) ??
+      Object.fromEntries(
+        props.fields.map(({ name }) => [name, String((props.target as Record<string, unknown>)[name] ?? "")])
+      ) as Record<N, string>
+  )
+  const { error, pending: busy, run } = useAction()
+  const missing = props.fields.some((field) => field.required === true && values[field.name].trim() === "")
 
-  const submit = async () => {
-    setBusy(true)
-    setError("")
-    const result = await props.onSubmit(values)
-    setBusy(false)
-    if (Either.isLeft(result)) {
-      setError(clientErrorMessage(result.left))
-      return
-    }
-    props.onOpenChange(false)
-    props.onDone()
-  }
+  const submit = () =>
+    run(() => props.onSubmit(props.target, values), () => {
+      props.onClose()
+      props.onDone()
+    })
 
   return (
     <form
@@ -81,7 +77,7 @@ function AdminForm(props: AdminFormDialogProps) {
     >
       {props.fields.map((field) => {
         const id = `${baseId}-${field.name}`
-        const value = values[field.name] ?? ""
+        const value = values[field.name]
         const onChange = (next: string) => setValues((prev) => ({ ...prev, [field.name]: next }))
         return (
           <div key={field.name} className="flex flex-col gap-1.5">
@@ -110,18 +106,15 @@ function AdminForm(props: AdminFormDialogProps) {
           </div>
         )
       })}
-      {error.length > 0 ? <p role="alert" className="text-body-sm text-danger-fg">{error}</p> : null}
-      <DialogFooter className="gap-2">
-        <Button type="button" variant="secondary" disabled={busy} onClick={() => props.onOpenChange(false)}>
-          Batal
-        </Button>
-        <Button type="submit" disabled={missing || busy}>{busy ? "Menyimpan…" : props.submitLabel ?? "Simpan"}</Button>
-      </DialogFooter>
+      <AdminFormFooter
+        busy={busy}
+        disabled={missing}
+        error={error}
+        label={props.submitLabel ?? "Simpan"}
+        onCancel={props.onClose}
+      />
     </form>
   )
 }
 
-export const textOrNull = (value: string | undefined): string | null => {
-  const trimmed = (value ?? "").trim()
-  return trimmed.length === 0 ? null : trimmed
-}
+export const textOrNull = (value: string): string | null => value.trim() || null

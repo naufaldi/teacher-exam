@@ -25,20 +25,12 @@ import { AuthorizationLive } from "../api/middleware/auth"
 import { PublicBankIpRateLimitLive } from "../api/middleware/ip-rate-limit"
 import { AiGenerateRateLimitLive, GlobalRateLimitLive } from "../api/middleware/rate-limit"
 import { SuperAdminAuthorizationLive } from "../api/middleware/super-admin"
-import { AdminManageServiceLive } from "../api/services/admin-manage-service"
-import { AdminServiceLive } from "../api/services/admin-service"
 import { AiLayer } from "../api/services/ai"
-import { AnalyticsServiceLive } from "../api/services/analytics-service"
 import { AppConfigLive } from "../api/services/app-config"
 import { AuthServiceLive } from "../api/services/auth-service"
-import { BankServiceLive } from "../api/services/bank-service"
-import { ClassServiceLive } from "../api/services/class-service"
 import type { DbClient } from "../api/services/db"
 import { ExportServiceLive } from "../api/services/export-service"
-import { GradingServiceLive } from "../api/services/grading-service"
-import { SessionServiceLive } from "../api/services/session-service"
 import { SoalImageModelLive } from "../api/services/soal-image-model"
-import { TemplateServiceLive } from "../api/services/template-service"
 
 type DatabaseServices = DbClient | SqlClient
 
@@ -70,14 +62,6 @@ export function makeCoreLive(dbLayer: Layer.Layer<DatabaseServices, never, never
     AppConfigLive,
     dbLayer,
     AuthServiceLive,
-    BankServiceLive.pipe(Layer.provide(dbLayer)),
-    TemplateServiceLive.pipe(Layer.provide(dbLayer)),
-    ClassServiceLive.pipe(Layer.provide(dbLayer)),
-    SessionServiceLive.pipe(Layer.provide(dbLayer)),
-    GradingServiceLive.pipe(Layer.provide(dbLayer)),
-    AnalyticsServiceLive.pipe(Layer.provide(dbLayer)),
-    AdminServiceLive.pipe(Layer.provide(dbLayer)),
-    AdminManageServiceLive.pipe(Layer.provide(dbLayer)),
     ExportServiceLive
   )
 }

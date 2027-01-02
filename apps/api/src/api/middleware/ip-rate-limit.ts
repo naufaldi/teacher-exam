@@ -7,6 +7,7 @@ import {
   createRateLimitChecker,
   persistedRateLimitsEnabled,
   type RateLimitChecker,
+  type RateLimitCheckResult,
   type RateWindow,
   takePersistedRateLimitHit
 } from "../lib/rate-limit-core"
@@ -154,6 +155,7 @@ function sessionIpCeilingKey(request: HttpServerRequest.HttpServerRequest): stri
   return `session-ip:${publicBankClientKey(readConnectingIp(request.headers), peerFromRequest(request))}`
 }
 
+/** The 429 error every rate limit middleware answers with. */
 function rateLimited(retryAfterSec: number): ApiRateLimited {
   return new ApiRateLimited({
     error: "Terlalu banyak permintaan. Silakan coba lagi sebentar.",
@@ -162,97 +164,64 @@ function rateLimited(retryAfterSec: number): ApiRateLimited {
   })
 }
 
+export type TakeHit = (key: string, nowMs: number) => Effect.Effect<RateLimitCheckResult>
+
+/** Takes a hit from an in-memory checker, or from the persisted store when given only windows. */
+export function takeHitFrom(source: RateLimitChecker | ReadonlyArray<RateWindow>): TakeHit {
+  return "check" in source
+    ? (key) => Effect.sync(() => source.check(key))
+    : (key, nowMs) => takePersistedRateLimitHit(key, source, nowMs).pipe(Effect.orDie)
+}
+
+/** Fails with the 429 error when the hit is refused. */
+export function enforceHit(take: TakeHit, key: string, nowMs: number) {
+  return Effect.flatMap(
+    take(key, nowMs),
+    (result) => result.allowed ? Effect.void : Effect.fail(rateLimited(result.retryAfterSec))
+  )
+}
+
 export class PublicBankIpRateLimit extends HttpApiMiddleware.Tag<PublicBankIpRateLimit>()(
   "PublicBankIpRateLimit",
   { failure: ApiRateLimited }
 ) {}
 
 function readConnectingIp(headers: Headers.Headers): string | undefined {
-  return Option.match(Headers.get(headers, "cf-connecting-ip"), {
-    onNone: () => undefined,
-    onSome: (value) => value
-  })
-}
-
-function readStampedPeer(headers: Headers.Headers): string | undefined {
-  return Option.match(Headers.get(headers, TEACHER_EXAM_PEER_HEADER), {
-    onNone: () => undefined,
-    onSome: (value) => value
-  })
+  return Option.getOrUndefined(Headers.get(headers, "cf-connecting-ip"))
 }
 
 function peerFromRequest(request: HttpServerRequest.HttpServerRequest): PublicBankPeer {
-  const socket = Option.match(request.remoteAddress, {
-    onNone: () => undefined,
-    onSome: (value) => value
-  })
   return {
-    remoteAddress: socket ?? readStampedPeer(request.headers)
+    remoteAddress: Option.getOrUndefined(request.remoteAddress)
+      ?? Option.getOrUndefined(Headers.get(request.headers, TEACHER_EXAM_PEER_HEADER))
   }
 }
 
-function makeIpRateLimitMiddleware(
-  checker: RateLimitChecker,
-  ipCeiling: RateLimitChecker
-): PublicBankIpRateLimit["Type"] {
-  return Effect.gen(function*() {
-    const request = yield* HttpServerRequest.HttpServerRequest
-    const subject = sessionRateSubject(request.url)
-    if (subject === undefined) {
-      const result = checker.check(
-        publicBankClientKey(readConnectingIp(request.headers), peerFromRequest(request))
-      )
-      if (!result.allowed) return yield* Effect.fail(rateLimited(result.retryAfterSec))
-      return
-    }
-    const ipResult = ipCeiling.check(sessionIpCeilingKey(request))
-    if (!ipResult.allowed) return yield* Effect.fail(rateLimited(ipResult.retryAfterSec))
-    if (subject.action === "lobby") return
-    const body = yield* request.json.pipe(Effect.catchAll(() => Effect.succeed({})))
-    const result = checker.check(studentLockoutKey(subject.code, body))
-    if (!result.allowed) return yield* Effect.fail(rateLimited(result.retryAfterSec))
-  }) as unknown as PublicBankIpRateLimit["Type"]
-}
-
-function makePersistedIpRateLimitMiddleware(): PublicBankIpRateLimit["Type"] {
+function makeIpRateLimitMiddleware(checker: TakeHit, ipCeiling: TakeHit): PublicBankIpRateLimit["Type"] {
   return Effect.gen(function*() {
     const request = yield* HttpServerRequest.HttpServerRequest
     const subject = sessionRateSubject(request.url)
     const nowMs = Date.now()
     if (subject === undefined) {
-      const result = yield* takePersistedRateLimitHit(
+      return yield* enforceHit(
+        checker,
         publicBankClientKey(readConnectingIp(request.headers), peerFromRequest(request)),
-        PUBLIC_BANK_RATE_WINDOWS,
         nowMs
-      ).pipe(Effect.orDie)
-      if (!result.allowed) return yield* Effect.fail(rateLimited(result.retryAfterSec))
-      return
+      )
     }
-    const ipResult = yield* takePersistedRateLimitHit(
-      sessionIpCeilingKey(request),
-      SESSION_IP_CEILING_WINDOWS,
-      nowMs
-    ).pipe(Effect.orDie)
-    if (!ipResult.allowed) return yield* Effect.fail(rateLimited(ipResult.retryAfterSec))
+    yield* enforceHit(ipCeiling, sessionIpCeilingKey(request), nowMs)
     if (subject.action === "lobby") return
     const body = yield* request.json.pipe(Effect.catchAll(() => Effect.succeed({})))
-    const result = yield* takePersistedRateLimitHit(
-      studentLockoutKey(subject.code, body),
-      PUBLIC_BANK_RATE_WINDOWS,
-      nowMs
-    ).pipe(Effect.orDie)
-    if (!result.allowed) return yield* Effect.fail(rateLimited(result.retryAfterSec))
+    yield* enforceHit(checker, studentLockoutKey(subject.code, body), nowMs)
   }) as unknown as PublicBankIpRateLimit["Type"]
 }
 
+const liveHits = (windows: ReadonlyArray<RateWindow>) =>
+  takeHitFrom(persistedRateLimitsEnabled() ? windows : createRateLimitChecker(windows))
+
 export const PublicBankIpRateLimitLive = Layer.succeed(
   PublicBankIpRateLimit,
-  persistedRateLimitsEnabled()
-    ? makePersistedIpRateLimitMiddleware()
-    : makeIpRateLimitMiddleware(
-      createRateLimitChecker(PUBLIC_BANK_RATE_WINDOWS),
-      createRateLimitChecker(SESSION_IP_CEILING_WINDOWS)
-    )
+  makeIpRateLimitMiddleware(liveHits(PUBLIC_BANK_RATE_WINDOWS), liveHits(SESSION_IP_CEILING_WINDOWS))
 )
 
 export type PublicBankRateLimitTestOpts = {
@@ -265,15 +234,7 @@ export type PublicBankRateLimitTestOpts = {
 }
 
 export function createTestPublicBankIpRateLimitLive(opts: PublicBankRateLimitTestOpts) {
-  const now = opts.now
-  const checker = createRateLimitChecker(
-    opts.windows,
-    now !== undefined ? { now } : {}
-  )
-  const ceilingNow = opts.ipCeiling?.now
-  const ipCeiling = createRateLimitChecker(
-    opts.ipCeiling?.windows ?? SESSION_IP_CEILING_WINDOWS,
-    ceilingNow !== undefined ? { now: ceilingNow } : {}
-  )
-  return Layer.succeed(PublicBankIpRateLimit, makeIpRateLimitMiddleware(checker, ipCeiling))
+  const checker = createRateLimitChecker(opts.windows, opts)
+  const ipCeiling = createRateLimitChecker(opts.ipCeiling?.windows ?? SESSION_IP_CEILING_WINDOWS, opts.ipCeiling)
+  return Layer.succeed(PublicBankIpRateLimit, makeIpRateLimitMiddleware(takeHitFrom(checker), takeHitFrom(ipCeiling)))
 }

@@ -17,7 +17,7 @@ export interface GenerateErrorDialogProps {
 }
 
 /**
- * Dialog shown when the (simulated) AI generation fails.
+ * Dialog shown when AI generation fails.
  * Offers a retry path that re-runs the generation and a close path that returns to the form.
  */
 export function GenerateErrorDialog({

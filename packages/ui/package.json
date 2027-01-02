@@ -11,8 +11,7 @@
     ".": "./src/index.ts",
     "./tailwind.css": "./tailwind.css",
     "./components/*": "./src/components/*.tsx",
-    "./lib/*": "./src/lib/*.ts",
-    "./hooks/*": "./src/hooks/*.ts"
+    "./lib/*": "./src/lib/*.ts"
   },
   "peerDependencies": {
     "react": "^19.0.0",

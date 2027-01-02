@@ -7,15 +7,10 @@ import {
 import { createHash } from "node:crypto"
 import { convertGeneratedToQuestion, makeFakeQuestionShape } from "./ai-generate-mappers"
 import { answerKeyPrompt } from "./answer-key-check"
-import {
-  DEFAULT_DISCUSSION_MODEL,
-  DEFAULT_MINIMAX_DISCUSSION_MODEL,
-  DEFAULT_OPENAI_DISCUSSION_MODEL
-} from "./effect-ai/constants"
 import type { TokenUsage } from "./effect-ai/logging"
 import { EXAM_TYPE_PROFILE, resolveComposition, resolveDifficultyDist } from "./exam-type-profile"
 import { planGeneration } from "./generation-plan"
-import { describeAiConfig, readAiProvider } from "./production-ai-config"
+import { describeAiConfig, readAiProvider, readProviderSettings } from "./production-ai-config"
 import { buildExamPrompt, type BuildPromptInput, buildRegeneratePrompt, type BuiltPrompt } from "./prompt"
 
 const SUBJECTS: ReadonlyArray<ExamSubject> = [
@@ -141,12 +136,7 @@ export function configuredGenerationModel(env: NodeJS.ProcessEnv = process.env, 
 
 /** Model that serves validation and the answer-key check for the configured provider. */
 export function configuredValidationModel(env: NodeJS.ProcessEnv = process.env): string {
-  const defaults = {
-    openai: DEFAULT_OPENAI_DISCUSSION_MODEL,
-    anthropic: DEFAULT_DISCUSSION_MODEL,
-    minimax: DEFAULT_MINIMAX_DISCUSSION_MODEL
-  }
-  return env["AI_DISCUSSION_MODEL"]?.trim() || defaults[readAiProvider(env)]
+  return readProviderSettings(readAiProvider(env), env).discussionModel
 }
 
 /** Estimated USD cost of one call at standard list prices, or undefined when the model has no known price. */

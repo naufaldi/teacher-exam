@@ -1,32 +1,18 @@
 import { SqlClient } from "@effect/sql/SqlClient"
 import { Effect } from "effect"
-import { describe, expect, test } from "vitest"
-import { D1ClientLive } from "../d1-client"
+import { expect, test } from "vitest"
+import { createTestApp } from "../../../__test__/sqlite-test-app"
+import { ApiDatabaseError } from "../../errors/http"
+import { runDb } from "../../lib/db-effect"
 
-describe("D1 Effect SQL client", () => {
-  test("runs a parameterized select through the D1 binding", async () => {
-    const rows = await Effect.runPromise(
-      Effect.gen(function*() {
-        const sql = yield* SqlClient
-        return yield* sql`SELECT ${"ok"} as status`
-      }).pipe(
-        Effect.provide(
-          D1ClientLive({
-            prepare: (query) => ({
-              bind: (..._params: Array<unknown>) => ({
-                all: async () => ({ results: [{ status: "ok", query }] }),
-                run: async () => ({ success: true }),
-                raw: async () => [["ok"]]
-              }),
-              all: async () => ({ results: [{ status: "ok" }] }),
-              run: async () => ({ success: true }),
-              raw: async () => [["ok"]]
-            })
-          })
-        )
-      )
+test("runs parameterized queries through the D1 binding and maps SQL errors", async () => {
+  const app = createTestApp({ driver: "d1" })
+  const query = (table: string) =>
+    app.run(
+      Effect.flatMap(SqlClient, (sql) => Effect.either(runDb(sql`SELECT id FROM ${sql(table)} WHERE id = ${"other"}`)))
     )
-
-    expect(rows[0]).toMatchObject({ status: "ok" })
-  })
+  expect(await query("user")).toMatchObject({ right: [{ id: "other" }] })
+  const failed = await query("missing_table")
+  expect(failed).toMatchObject({ left: expect.any(ApiDatabaseError) })
+  expect(failed).toMatchObject({ left: { error: "Failed to execute D1 statement" } })
 })

@@ -1,10 +1,11 @@
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router"
 import type { ExamType } from "@teacher-exam/shared"
-import { resolveExamSchoolName, resolveExamSubjectLabel } from "@teacher-exam/shared"
+import { kopLabelFor, resolveExamSchoolName, resolveExamSubjectLabel } from "@teacher-exam/shared"
 import { Badge, PageHeader } from "@teacher-exam/ui"
 import { useState } from "react"
 import { type ExamSheetTab, ExamSheetTabs } from "../components/exam-sheet/exam-sheet-controls.js"
-import { ExamSheetBody, ExamSheetPrintStyles, kopLabelFor } from "../components/exam-sheet/index.js"
+import { ExamSheetContent } from "../components/exam-sheet/exam-sheet-sections.js"
+import { ExamSheetPrintStyles } from "../components/exam-sheet/print-scope-styles.js"
 import { ExportSectionMenu } from "../components/export-section-menu.js"
 import { EditExamButton } from "../components/preview/edit-exam-button.js"
 import { PembahasanSection } from "../components/preview/pembahasan-section.js"
@@ -30,10 +31,7 @@ export const Route = createFileRoute("/_auth/preview")({
     examDraftStore.setReviewMode(exam.reviewMode as "fast" | "slow")
     examDraftStore.setConfig({
       subject: exam.subject,
-      subjectLabel: resolveExamSubjectLabel({
-        subject: exam.subject,
-        subjectLabel: exam.subjectLabel
-      }),
+      subjectLabel: resolveExamSubjectLabel(exam),
       grade: exam.grade,
       topic: exam.topics.join(", "),
       examType: exam.examType as ExamType,
@@ -72,7 +70,6 @@ function PreviewPage() {
   const [pembahasanGenerated, setPembahasanGenerated] = useState(false)
 
   const { grade, metadata, questions, subjectLabel } = draft
-  const topicsLabel = exam?.topics?.join(" · ") ?? ""
 
   return (
     <div className="space-y-6">
@@ -125,18 +122,18 @@ function PreviewPage() {
 
       <ExamSheetPrintStyles />
 
-      <div data-print-content data-screen-tab={tab} className="space-y-6">
-        <ExamSheetBody
-          grade={grade}
-          metadata={metadata}
-          questions={questions}
-          subjectLabel={subjectLabel}
-          topicsLabel={topicsLabel}
-        />
+      <ExamSheetContent
+        grade={grade}
+        metadata={metadata}
+        questions={questions}
+        subjectLabel={subjectLabel}
+        topicsLabel={exam?.topics?.join(" · ") ?? ""}
+        screenTab={tab}
+      >
         {exam ?
           <PembahasanSection key={exam.id} exam={exam} onSaved={() => setPembahasanGenerated(true)} /> :
           null}
-      </div>
+      </ExamSheetContent>
     </div>
   )
 }

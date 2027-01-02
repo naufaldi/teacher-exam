@@ -11,7 +11,7 @@ import { type Effect, Schema } from "effect"
 import { selectChosenBabText } from "../src/curriculum/bab-index"
 import { CURRICULUM_CORPUS } from "../src/curriculum/corpus"
 import { curriculumMdFilename } from "../src/lib/curriculum"
-import { decode, type EvalError, readJson } from "./errors"
+import { type EvalError, readJson } from "./errors"
 
 const Count = Schema.Int.pipe(Schema.greaterThanOrEqualTo(0))
 
@@ -42,8 +42,6 @@ export const DatasetSchema = Schema.Struct({
   Schema.filter((d) => new Set(d.cases.map((c) => c.id)).size === d.cases.length || "Duplicate case ids")
 )
 export type Dataset = typeof DatasetSchema.Type
-
-export const decodeDataset = (raw: unknown): Effect.Effect<Dataset, EvalError> => decode(DatasetSchema, raw, "dataset")
 
 /** Loads the current versioned dataset. */
 export const loadDataset = (): Effect.Effect<Dataset, EvalError> =>

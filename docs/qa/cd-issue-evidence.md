@@ -2,7 +2,7 @@
 
 ## Already Verified D1-D4
 
-- D1: `FigureSpecSchema` supports the geometry figure shapes. Verified by `packages/shared/src/schemas/__test__/figures.test.ts`.
+- D1: `FigureSpecSchema` supports the geometry figure shapes. Verified by `packages/shared/src/__test__/diagram.test.ts`.
 - D2: `renderFigureSvg` produces deterministic SVG. Verified by `apps/web/src/lib/__test__/figure-renderer.test.ts`.
 - D3: the AI prompt includes optional `figure` JSON instructions. Verified by `apps/api/src/lib/__test__/prompt.test.ts`.
 - D4: the AI route removes invalid figure specs and marks `needs_review`. Verified by `apps/api/src/routes/__test__/ai.test.ts`.

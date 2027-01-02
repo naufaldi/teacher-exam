@@ -43,18 +43,6 @@ export async function extractPageRange(
   return Buffer.from(await out.save())
 }
 
-/**
- * Plan overlapping page-range chunks bounded by `PAGES_PER_CHUNK`. Pure
- * computation over an already-loaded document — callers materialize bytes on
- * demand via `extractPageRange`.
- */
-export function planChunks(doc: PDFDocument): Array<PdfChunkRange> {
-  return planChunksFromPageSizes({
-    maxBytesPerChunk: Number.POSITIVE_INFINITY,
-    pageSizes: Array.from({ length: doc.getPageCount() }, () => 1)
-  })
-}
-
 export function planChunksFromPageSizes(input: PageSizeChunkInput): Array<PdfChunkRange> {
   const totalPages = input.pageSizes.length
   if (totalPages === 0) return []

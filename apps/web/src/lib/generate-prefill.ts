@@ -1,12 +1,25 @@
-import type { ExamSubject, PdfUploadDetail, PdfUploadSummary, SourceMode, TemplateConfig } from "@teacher-exam/shared"
-import { brandPdfUploadId, SUBJECT_LABEL, TemplateConfigSchema } from "@teacher-exam/shared"
+import type {
+  AnswerKeyCheckMode,
+  ExamSubject,
+  GenerateExamInput,
+  Grade,
+  PdfUploadDetail,
+  PdfUploadSummary,
+  SourceMode,
+  TemplateConfig
+} from "@teacher-exam/shared"
+import { SUBJECT_LABEL, TemplateConfigSchema } from "@teacher-exam/shared"
 import { Either, Option, Schema } from "effect"
 import { ApiClientError } from "./api-errors.js"
 import { api } from "./api.js"
-import { babTopicLabelsFromResponse } from "./curriculum-bab-topics.js"
-import { readySubjectsForGrade } from "./curriculum-catalog.js"
+import { babTopicLabelsFromResponse, readySubjectsForGrade } from "./curriculum-catalog.js"
 import type { GenerateDefaults } from "./generate-defaults.js"
-import type { Composition } from "./generate-exam-config.js"
+import {
+  type Composition,
+  DEFAULT_COMPOSITION_BY_JENIS,
+  DEFAULT_TOTAL_SOAL,
+  rescaleComposition
+} from "./generate-exam-config.js"
 
 export interface GenerateReuseSearch {
   from?: string
@@ -138,7 +151,7 @@ export interface GenerateFormValues {
   readonly topics: ReadonlyArray<string>
   readonly freeTopic: string
   readonly pdfUploadId: string | null
-  readonly kesulitan: string
+  readonly kesulitan: TemplateConfig["difficulty"]
   readonly examType: NonNullable<TemplateConfig["examType"]>
   readonly totalSoal: number
   readonly composition: Composition
@@ -160,7 +173,7 @@ export function templateConfigFromForm(form: GenerateFormValues): Option.Option<
       ? { subjectLabel: form.customMapel.trim(), freeTopic, topics: [freeTopic] }
       : { subject: form.mapel, topics: [...form.topics] }),
     ...(form.sourceMode !== "default" && form.pdfUploadId !== null
-      ? { pdfUploadId: brandPdfUploadId(form.pdfUploadId) }
+      ? { pdfUploadId: form.pdfUploadId }
       : {}),
     grade: Number(form.kelas),
     difficulty: form.kesulitan,
@@ -171,4 +184,68 @@ export function templateConfigFromForm(form: GenerateFormValues): Option.Option<
     ...(classContext !== "" ? { classContext } : {}),
     ...(exampleQuestions !== "" ? { exampleQuestions } : {})
   })
+}
+
+/** Editable state of the Generate form; `customTopic` is `null` while its input is hidden. */
+export interface GenerateForm extends Omit<GenerateFormValues, "pdfUploadId" | "topics"> {
+  readonly topics: Array<string>
+  readonly customTopic: string | null
+  readonly answerKeyCheck: AnswerKeyCheckMode
+}
+
+export const NO_TOPICS: Pick<GenerateForm, "topics" | "customTopic"> = { topics: [], customTopic: null }
+
+/** Default question mix of `examType`, scaled to `total`. */
+export function compositionFor(examType: GenerateForm["examType"], total: number): Composition {
+  return rescaleComposition(DEFAULT_COMPOSITION_BY_JENIS[examType], DEFAULT_TOTAL_SOAL[examType], total)
+}
+
+export function totalSoalError(total: number): string | null {
+  if (!Number.isInteger(total) || total < 5) return "Minimum 5 soal"
+  return total > 50 ? "Maksimum 50 soal" : null
+}
+
+/** Starting form values from saved settings or the teacher's defaults. */
+export function initialGenerateForm(prefill: GeneratePrefill, config = prefill.config): GenerateForm {
+  const examType = config?.examType ?? "formatif"
+  const totalSoal = config?.totalSoal ?? DEFAULT_TOTAL_SOAL[examType]
+  return {
+    sourceMode: config?.sourceMode ?? "default",
+    kelas: String(config?.grade ?? prefill.grade ?? ""),
+    mapel: config?.subject ?? prefill.subject ?? "bahasa_indonesia",
+    customMapel: config?.subjectLabel ?? "",
+    topics: [...(config?.topics ?? [])],
+    customTopic: null,
+    freeTopic: config?.freeTopic ?? "",
+    kesulitan: config?.difficulty ?? "campuran",
+    examType,
+    totalSoal,
+    composition: config?.composition ??
+      (config?.totalSoal === undefined ? DEFAULT_COMPOSITION_BY_JENIS[examType] : compositionFor(examType, totalSoal)),
+    reviewMode: config?.reviewMode ?? "fast",
+    answerKeyCheck: "off",
+    classContext: config?.classContext ?? "",
+    exampleQuestions: config?.exampleQuestions ?? ""
+  }
+}
+
+/** Builds the generate request from the form, without its PDF. */
+export function generateInputFromForm(form: GenerateForm): GenerateExamInput {
+  const freeTopic = form.freeTopic.trim()
+  return {
+    sourceMode: form.sourceMode,
+    ...(form.sourceMode === "pdf_guru" ? { subjectLabel: form.customMapel.trim() } : { subject: form.mapel }),
+    grade: Number(form.kelas) as Grade,
+    difficulty: form.kesulitan,
+    topics: form.sourceMode === "pdf_guru" && form.topics.length === 0 ? [freeTopic] : form.topics,
+    reviewMode: form.reviewMode,
+    ...(form.answerKeyCheck !== "off" ? { answerKeyCheck: form.answerKeyCheck } : {}),
+    examType: form.examType,
+    totalSoal: form.totalSoal,
+    composition: form.composition,
+    asyncJob: import.meta.env["VITE_ASYNC_GENERATE"] === "true",
+    classContext: form.classContext.trim() || undefined,
+    exampleQuestions: form.exampleQuestions.trim() || undefined,
+    ...(form.sourceMode === "pdf_guru" && freeTopic !== "" ? { freeTopic } : {})
+  }
 }

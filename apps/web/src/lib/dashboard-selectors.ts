@@ -1,91 +1,41 @@
 import type { Exam } from "@teacher-exam/shared"
 
-export interface DashboardStats {
-  totalSheets: number
-  finalCount: number
-  draftCount: number
-}
-
 export interface WeeklyActivityDay {
   day: string
   count: number
   variant: "default" | "secondary"
 }
 
-export interface WeeklyActivityResult {
-  days: Array<WeeklyActivityDay>
-  uniqueSheetCount: number
+const DAY_LABELS = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"]
+
+const localDateKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+
+export function computeStats(exams: ReadonlyArray<Exam>) {
+  const finalCount = exams.filter((exam) => exam.status === "final").length
+  return { totalSheets: exams.length, finalCount, draftCount: exams.length - finalCount }
 }
 
-const DAY_LABELS = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"] as const
-
-function localDateKey(d: Date): string {
-  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
-}
-
-function examActiveOnDay(exam: Exam, dayKey: string): boolean {
-  const dateKeys = [
-    localDateKey(new Date(exam.createdAt)),
-    localDateKey(new Date(exam.updatedAt))
-  ]
-  if (exam.bankedAt) {
-    dateKeys.push(localDateKey(new Date(exam.bankedAt)))
-  }
-  if (exam.publishedAt) {
-    dateKeys.push(localDateKey(new Date(exam.publishedAt)))
-  }
-  return dateKeys.some((key) => key === dayKey)
-}
-
-// Compute { totalSheets, finalCount, draftCount } in a single pass (Vercel js-combine-iterations).
-export function computeStats(exams: ReadonlyArray<Exam>): DashboardStats {
-  let totalSheets = 0
-  let finalCount = 0
-  let draftCount = 0
-  for (const exam of exams) {
-    totalSheets++
-    if (exam.status === "final") finalCount++
-    else draftCount++
-  }
-  return { totalSheets, finalCount, draftCount }
-}
-
-// Build 7 buckets for the days ending at `now` (local time).
-// Counts a sheet on each day it was created or last touched (at most once per sheet per day).
-// Accepts `now` as a parameter for deterministic testing.
-export function computeWeeklyActivity(exams: ReadonlyArray<Exam>, now: Date): WeeklyActivityResult {
-  const buckets = Array.from({ length: 7 }, (_, i): { date: Date; key: string; count: number } => {
-    const d = new Date(now.getTime())
-    d.setDate(d.getDate() - (6 - i))
-    return { date: d, key: localDateKey(d), count: 0 }
+/** Counts, for the 7 local days ending at `now`, the sheets created or last touched on each day. */
+export function computeWeeklyActivity(exams: ReadonlyArray<Exam>, now: Date) {
+  const activeDays = exams.map((exam) =>
+    new Set(
+      [exam.createdAt, exam.updatedAt, exam.bankedAt, exam.publishedAt].flatMap((date) =>
+        date ? [localDateKey(new Date(date))] : []
+      )
+    )
+  )
+  const week = Array.from({ length: 7 }, (_, i) => {
+    const date = new Date(now.getTime())
+    date.setDate(date.getDate() - (6 - i))
+    return { date, key: localDateKey(date) }
   })
 
-  let uniqueSheetCount = 0
-
-  for (const exam of exams) {
-    let activeInWindow = false
-    for (const bucket of buckets) {
-      if (examActiveOnDay(exam, bucket.key)) {
-        bucket.count++
-        activeInWindow = true
-      }
-    }
-    if (activeInWindow) {
-      uniqueSheetCount++
-    }
-  }
-
   return {
-    days: buckets.map(({ count, date }, i) => ({
+    days: week.map(({ date, key }, i): WeeklyActivityDay => ({
       day: DAY_LABELS[date.getDay()] as string,
-      count,
+      count: activeDays.filter((days) => days.has(key)).length,
       variant: i === 6 ? "secondary" : "default"
     })),
-    uniqueSheetCount
+    uniqueSheetCount: activeDays.filter((days) => week.some(({ key }) => days.has(key))).length
   }
-}
-
-// Return the first `limit` exams (server already orders by desc createdAt).
-export function getRecentSheets(exams: ReadonlyArray<Exam>, limit: number): Array<Exam> {
-  return exams.slice(0, limit)
 }

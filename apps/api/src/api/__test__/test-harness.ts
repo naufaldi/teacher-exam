@@ -25,9 +25,7 @@ import { QuestionsLive } from "../handlers/questions"
 import { ResultsLive } from "../handlers/results"
 import { PublicSessionsLive, SessionsLive } from "../handlers/sessions"
 import { TemplatesLive } from "../handlers/templates"
-import { adjustGenerateResponseStatus } from "../lib/generate-response"
-import { sanitizePublicSessionDecodeError } from "../lib/public-session-decode-error"
-import { attachRateLimitHeaders } from "../lib/rate-limit-response"
+import { finishApiResponse } from "../lib/generate-response"
 import { AuthorizationLive, TestAuthorizationLive } from "../middleware/auth"
 import {
   createTestPublicBankIpRateLimitLive,
@@ -41,24 +39,15 @@ import {
   GlobalRateLimitLive
 } from "../middleware/rate-limit"
 import { SuperAdminAuthorizationLive } from "../middleware/super-admin"
-import { type AdminManageService, AdminManageServiceLive } from "../services/admin-manage-service"
-import { type AdminService, AdminServiceLive } from "../services/admin-service"
 import { type AiClient, TestAiLayer } from "../services/ai"
-import { type AnalyticsService, AnalyticsServiceLive } from "../services/analytics-service"
 import type { AuthService } from "../services/auth-service"
 import { AuthServiceLive } from "../services/auth-service"
-import { type BankService, BankServiceLive } from "../services/bank-service"
-import { type ClassService, ClassServiceLive } from "../services/class-service"
 import { type CurriculumService, TestCurriculumLayer } from "../services/curriculum-service"
 import type { DbClient } from "../services/db"
 import type { ExportService } from "../services/export-service"
 import { ExportServiceLive } from "../services/export-service"
-import { type GradingService, GradingServiceLive } from "../services/grading-service"
 import { FilesystemObjectStorageLive } from "../services/object-storage-filesystem"
-import { type SessionService, SessionServiceLive } from "../services/session-service"
 import { TestSoalImageModelLive } from "../services/soal-image-model"
-import { type TemplateService, TemplateServiceLive } from "../services/template-service"
-import { createTestDbLayer, TestSqlLayer } from "../services/test-db"
 
 import type { AiService } from "../../services/AiService"
 
@@ -75,7 +64,6 @@ const defaultTestAiService: AiService = {
         reason: "Sesuai CP."
       }))
     ),
-  generateDiscussion: () => Effect.succeed(""),
   streamDiscussion: () => Stream.succeed("")
 }
 
@@ -114,11 +102,11 @@ function createMiddlewareLayer(opts: {
     now?: () => number
   }
   authLayer?: Layer.Layer<AuthService>
-  adminLayer: Layer.Layer<AdminService>
+  dbLayer: Layer.Layer<DbClient | SqlClient>
 }) {
   const superAdminLayer = SuperAdminAuthorizationLive.pipe(
     Layer.provide(opts.authLayer ?? AuthServiceLive),
-    Layer.provide(opts.adminLayer)
+    Layer.provide(opts.dbLayer)
   )
   const authMiddlewareLayer = opts.userId
     ? TestAuthorizationLive(opts.userId)
@@ -136,11 +124,8 @@ function createMiddlewareLayer(opts: {
   return Layer.mergeAll(authMiddlewareLayer, superAdminLayer, rateLayer, aiRateLayer, publicBankRateLayer)
 }
 
-const TestDbLayer = createTestDbLayer(db as unknown as AppDb)
-
 export function createHttpApiTestLayer(opts: {
   userId?: string
-  authenticated?: boolean
   aiService?: AiService
   rateLimit?: {
     windows: ReadonlyArray<{ windowMs: number; max: number }>
@@ -152,20 +137,11 @@ export function createHttpApiTestLayer(opts: {
     now?: () => number
   }
   authLayer?: Layer.Layer<AuthService>
-  adminLayer?: Layer.Layer<AdminService>
-  adminManageLayer?: Layer.Layer<AdminManageService>
   curriculumLayer?: Layer.Layer<CurriculumService>
   exportServiceLayer?: Layer.Layer<ExportService>
-  dbLayer?: Layer.Layer<DbClient | SqlClient>
-  analyticsServiceLayer?: Layer.Layer<AnalyticsService>
-  bankServiceLayer?: Layer.Layer<BankService>
-  classServiceLayer?: Layer.Layer<ClassService>
-  gradingServiceLayer?: Layer.Layer<GradingService>
-  sessionServiceLayer?: Layer.Layer<SessionService>
-  templateServiceLayer?: Layer.Layer<TemplateService>
-} = {}) {
-  const dbLayer = opts.dbLayer ?? Layer.merge(TestDbLayer, TestSqlLayer)
-  const adminLayer = opts.adminLayer ?? AdminServiceLive.pipe(Layer.provide(dbLayer))
+  dbLayer: Layer.Layer<DbClient | SqlClient>
+}) {
+  const { dbLayer } = opts
   const apiLayer = HttpApiBuilder.api(TeacherExamApi).pipe(
     Layer.provide(HandlerLayers),
     Layer.provide(
@@ -177,7 +153,7 @@ export function createHttpApiTestLayer(opts: {
           : {}),
         ...(opts.aiRateLimit !== undefined ? { aiRateLimit: opts.aiRateLimit } : {}),
         ...(opts.authLayer !== undefined ? { authLayer: opts.authLayer } : {}),
-        adminLayer
+        dbLayer
       })
     )
   )
@@ -188,14 +164,6 @@ export function createHttpApiTestLayer(opts: {
     dbLayer,
     TestAiLayer(opts.aiService ?? defaultTestAiService),
     TestSoalImageModelLive,
-    opts.bankServiceLayer ?? BankServiceLive.pipe(Layer.provide(dbLayer)),
-    opts.templateServiceLayer ?? TemplateServiceLive.pipe(Layer.provide(dbLayer)),
-    opts.classServiceLayer ?? ClassServiceLive.pipe(Layer.provide(dbLayer)),
-    opts.sessionServiceLayer ?? SessionServiceLive.pipe(Layer.provide(dbLayer)),
-    opts.gradingServiceLayer ?? GradingServiceLive.pipe(Layer.provide(dbLayer)),
-    opts.analyticsServiceLayer ?? AnalyticsServiceLive.pipe(Layer.provide(dbLayer)),
-    adminLayer,
-    opts.adminManageLayer ?? AdminManageServiceLive.pipe(Layer.provide(dbLayer)),
     FilesystemObjectStorageLive.pipe(Layer.provide(NodeContext.layer)),
     opts.exportServiceLayer ?? ExportServiceLive,
     opts.curriculumLayer ?? TestCurriculumLayer(),
@@ -204,15 +172,13 @@ export function createHttpApiTestLayer(opts: {
   )
 }
 
-export function buildTestHandler(opts: Parameters<typeof createHttpApiTestLayer>[0] = {}) {
+export function buildTestHandler(opts: Parameters<typeof createHttpApiTestLayer>[0]) {
   const { dispose, handler } = HttpApiBuilder.toWebHandler(createHttpApiTestLayer(opts))
 
   return {
     request: async (path: string, init?: RequestInit) => {
       const request = new Request(`http://localhost${path}`, init)
-      const response = await handler(request)
-      const withRateLimit = await attachRateLimitHeaders(response)
-      return adjustGenerateResponseStatus(request, await sanitizePublicSessionDecodeError(request, withRateLimit))
+      return finishApiResponse(request, await handler(request))
     },
     dispose
   }

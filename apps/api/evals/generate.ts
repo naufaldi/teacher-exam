@@ -1,4 +1,4 @@
-import { exams, questions } from "@teacher-exam/db"
+import { exams, questions } from "@teacher-exam/db/schema"
 import {
   type AnswerKeyCheckMode,
   type ExamWithQuestions,

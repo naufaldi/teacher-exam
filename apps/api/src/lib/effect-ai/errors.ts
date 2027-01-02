@@ -8,7 +8,7 @@ export interface ProviderErrorContext {
   baseURL?: string
 }
 
-export function appendConnectionContext(message: string, context: ProviderErrorContext): string {
+function appendConnectionContext(message: string, context: ProviderErrorContext): string {
   if (!/connection|fetch failed|timed? ?out|enotfound|econn/i.test(message)) {
     return message
   }

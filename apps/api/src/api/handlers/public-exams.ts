@@ -10,12 +10,7 @@ export const PublicExamsLive = HttpApiBuilder.group(
   (handlers) =>
     handlers.handle("getPublicExam", ({ path }) =>
       Effect.gen(function*() {
-        const exam = yield* fetchPublicExamWithQuestions(path.slug)
-        if (!exam) {
-          return yield* Effect.fail(
-            new ApiPublicExamNotFound({ error: "Public exam not found", code: "NOT_FOUND" })
-          )
-        }
-        return exam
+        return (yield* fetchPublicExamWithQuestions(path.slug)) ??
+          (yield* new ApiPublicExamNotFound({ error: "Public exam not found", code: "NOT_FOUND" }))
       }))
 )

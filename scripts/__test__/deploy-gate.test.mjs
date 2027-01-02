@@ -2,28 +2,11 @@ import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
-import {
-  assessProbe,
-  isBootFailure,
-  planRollback,
-  probeTable,
-  productionCaddyImage,
-  rollbackCommand
-} from "../deploy-gate.mjs"
+import { assessProbe, isBootFailure, probeTable, productionCaddyImage } from "../deploy-gate.mjs"
 
 test("production caddy image is the runtime image in the web Dockerfile", () => {
   const dockerfile = readFileSync(new URL("../../apps/web/Dockerfile", import.meta.url), "utf8")
   assert.equal(productionCaddyImage(dockerfile), "caddy:alpine")
-})
-
-test("image builds copy .pnpmfile.cjs before the frozen install", () => {
-  for (const relativePath of ["../../apps/api/Dockerfile", "../../apps/web/Dockerfile"]) {
-    const dockerfile = readFileSync(new URL(relativePath, import.meta.url), "utf8")
-    const copyAt = dockerfile.indexOf(".pnpmfile.cjs")
-    const installAt = dockerfile.indexOf("RUN pnpm install --frozen-lockfile")
-    assert.ok(copyAt >= 0, `${relativePath} copies .pnpmfile.cjs`)
-    assert.ok(installAt > copyAt, `${relativePath} copies .pnpmfile.cjs before frozen install`)
-  }
 })
 
 test("release web build takes VITE_DELIVERY_ENABLED from the repo variable and is off by default", () => {
@@ -142,31 +125,6 @@ test("an AI probe fails the deploy when the model is missing or the status is no
     }),
     { ok: false, reason: "status 502" }
   )
-})
-
-test("a failed smoke restores the previous image tag", () => {
-  assert.deepEqual(planRollback({ previousTag: "abc123", nextTag: "def456", smokeOk: false }), {
-    action: "restore",
-    tag: "abc123"
-  })
-  assert.equal(
-    rollbackCommand("abc123"),
-    "IMAGE_TAG=abc123 docker compose -f docker-compose.prod.yml --env-file .env.production up -d"
-  )
-})
-
-test("a passed smoke keeps the new image tag", () => {
-  assert.deepEqual(planRollback({ previousTag: "abc123", nextTag: "def456", smokeOk: true }), {
-    action: "keep",
-    tag: "def456"
-  })
-})
-
-test("rollback aborts when there is no previous tag", () => {
-  assert.deepEqual(planRollback({ previousTag: "", nextTag: "def456", smokeOk: false }), {
-    action: "abort",
-    reason: "no previous image tag"
-  })
 })
 
 test("dry-run rollback prints the restore command and does not require docker", () => {

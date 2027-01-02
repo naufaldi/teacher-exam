@@ -1,16 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { displayExamTitle, resolveExamSubjectLabel } from "@teacher-exam/shared"
-import type { ExportFormat, ExportVariant } from "@teacher-exam/shared"
 import { Badge, Button, EmptyState, PageHeader } from "@teacher-exam/ui"
 import { Either, Match } from "effect"
 import { useEffect, useState } from "react"
+import { acceptedQuestions, toExamSheetMetadata } from "../components/exam-sheet/exam-metadata.js"
 import { type ExamSheetTab, ExamSheetTabs } from "../components/exam-sheet/exam-sheet-controls.js"
-import {
-  acceptedQuestions,
-  ExamSheetContent,
-  ExamSheetPrintStyles,
-  toExamSheetMetadata
-} from "../components/exam-sheet/index.js"
+import { ExamSheetContent } from "../components/exam-sheet/exam-sheet-sections.js"
+import { ExamSheetPrintStyles } from "../components/exam-sheet/print-scope-styles.js"
 import { ExportSectionMenu } from "../components/export-section-menu.js"
 import { api, unwrapApiEither } from "../lib/api.js"
 import { applyDocumentPreview, sharePreviewFromExam } from "../lib/share-preview.js"
@@ -42,33 +38,31 @@ export const Route = createFileRoute("/share/$slug")({
 })
 
 function ShareRouteError({ error }: { error: Error }) {
-  if (error.name === "PublicShareNotFoundError") {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-bg-app px-6">
-        <EmptyState
-          title="Lembar tidak ditemukan"
-          description="Lembar tidak ditemukan atau tidak lagi publik."
-          action={
-            <Button asChild variant="primary" size="md">
-              <Link to="/">Ke halaman login</Link>
-            </Button>
-          }
-        />
-      </div>
-    )
-  }
-
   return (
     <div className="min-h-screen flex items-center justify-center bg-bg-app px-6">
-      <EmptyState
-        title="Terjadi kesalahan"
-        description="Gagal memuat lembar publik. Silakan coba lagi."
-        action={
-          <Button variant="primary" size="md" onClick={() => window.location.reload()}>
-            Muat ulang
-          </Button>
-        }
-      />
+      {error.name === "PublicShareNotFoundError" ?
+        (
+          <EmptyState
+            title="Lembar tidak ditemukan"
+            description="Lembar tidak ditemukan atau tidak lagi publik."
+            action={
+              <Button asChild variant="primary" size="md">
+                <Link to="/">Ke halaman login</Link>
+              </Button>
+            }
+          />
+        ) :
+        (
+          <EmptyState
+            title="Terjadi kesalahan"
+            description="Gagal memuat lembar publik. Silakan coba lagi."
+            action={
+              <Button variant="primary" size="md" onClick={() => window.location.reload()}>
+                Muat ulang
+              </Button>
+            }
+          />
+        )}
     </div>
   )
 }
@@ -85,9 +79,7 @@ function PublicSharePage() {
     month: "long",
     year: "numeric"
   })
-  const metadata = toExamSheetMetadata(exam)
   const questions = acceptedQuestions(exam)
-  const topicsLabel = exam.topics.join(" · ")
   const hasPembahasan = exam.discussionMd !== null && exam.discussionMd.trim() !== ""
 
   useEffect(() => {
@@ -99,10 +91,6 @@ function PublicSharePage() {
       slug
     }))
   }, [exam.grade, title, slug, subjectLabel])
-
-  const handleExport = async (format: ExportFormat, variant: ExportVariant) => {
-    await api.publicExams.export(slug, format, variant)
-  }
 
   return (
     <div className="min-h-screen bg-bg-app">
@@ -137,7 +125,7 @@ function PublicSharePage() {
               <ExportSectionMenu
                 activeTab={tab}
                 hasPembahasan={hasPembahasan}
-                onExport={handleExport}
+                onExport={(format, variant) => api.publicExams.export(slug, format, variant)}
                 sheet={{ grade: exam.grade, questions, subjectLabel }}
               />
             </div>
@@ -148,10 +136,10 @@ function PublicSharePage() {
 
         <ExamSheetContent
           grade={exam.grade}
-          metadata={metadata}
+          metadata={toExamSheetMetadata(exam)}
           questions={questions}
           subjectLabel={subjectLabel}
-          topicsLabel={topicsLabel}
+          topicsLabel={exam.topics.join(" · ")}
           discussionMd={exam.discussionMd}
           screenTab={tab}
         />

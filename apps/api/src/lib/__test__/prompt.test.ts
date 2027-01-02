@@ -1,493 +1,298 @@
-import { describe, expect, it, test } from "vitest"
-import { buildExamPrompt, isBabTopic } from "../prompt"
+import { type ExamType, phaseForGrade, type Question } from "@teacher-exam/shared"
+import { describe, expect, it } from "vitest"
+import { buildPembahasanPrompt } from "../pembahasan-prompt"
+import {
+  buildExamPrompt,
+  type BuildPromptInput,
+  buildRegeneratePrompt,
+  type BuildRegeneratePromptInput,
+  type BuiltPrompt
+} from "../prompt"
+import { type BuildValidatorInput, buildValidatorPrompt } from "../validator-prompt"
 
-const FAKE_CURRICULUM = `# Bahasa Indonesia — Kelas 6 (Fase C, Kurikulum Merdeka)
+const CORPUS = "## Bab 1: Energi\n**Kompetensi yang diuji:** menjelaskan energi"
+const examTypes: ReadonlyArray<ExamType> = ["latihan", "formatif", "sts", "sas", "tka"]
+const question = {
+  _tag: "mcq_single",
+  id: "q",
+  examId: "e",
+  number: 1,
+  text: "Berapa luas lingkaran?",
+  topic: "Lingkaran",
+  difficulty: "sedang",
+  status: "pending",
+  validationStatus: null,
+  validationReason: null,
+  createdAt: "",
+  options: { a: "154", b: "44", c: "22", d: "7" },
+  correct: "a",
+  figure: { type: "circle", radius: 7, measure: { kind: "area" } }
+} as unknown as Question
+const exam = { subject: "Matematika", grade: 5, examType: "sas" }
 
-## Capaian Pembelajaran
-- Menyimak: ...
-- Membaca dan Memirsa: ...
+const parsed = ({ system, user }: BuiltPrompt) => ({ system, user, params: JSON.parse(user.slice(user.indexOf("{"))) })
+const build = (input: Partial<BuildPromptInput> = {}) =>
+  parsed(buildExamPrompt({
+    examType: "formatif",
+    difficulty: "campuran",
+    examSubject: "ipas",
+    subjectLabel: "IPAS",
+    grade: 4,
+    topics: ["Energi"],
+    totalSoal: 10,
+    curriculumText: CORPUS,
+    ...input
+  }))
+const regen = (input: Partial<BuildRegeneratePromptInput> = {}) =>
+  parsed(buildRegeneratePrompt({
+    grade: 4,
+    subjectLabel: "IPAS",
+    topic: "Energi",
+    difficulty: "sedang",
+    siblingTexts: [],
+    ...input
+  }))
+const validate = (input: Partial<BuildValidatorInput> = {}) =>
+  buildValidatorPrompt({ exam, curriculumText: CORPUS, questions: [question], ...input })
+const headings = (system: string) => system.match(/^# .+$/gm)!.map((line) => line.replace(/ \(.*/, ""))
+const sum = (counts: Record<string, number>) => Object.values(counts).reduce((a, b) => a + b, 0)
 
-## Bab 1: Aku Anak Indonesia
-**Topik utama:** Identitas diri.
-`
-
-function parsePromptParams(user: string) {
-  const jsonStart = user.indexOf("{")
-  if (jsonStart === -1) throw new Error("Prompt user message does not contain JSON params")
-  return JSON.parse(user.slice(jsonStart)) as {
-    jumlah_soal: number
-    distribusi_kesulitan: { mudah: number; sedang: number; sulit: number }
-    composition_soal: { mcq_single: number; mcq_multi: number; true_false: number }
-  }
-}
-
-describe("buildExamPrompt", () => {
-  it("uses phase-aware low-grade instructions for Kelas 1", () => {
-    const { system } = buildExamPrompt({
-      examType: "formatif",
-      difficulty: "campuran",
-      examSubject: "bahasa_indonesia",
-      subjectLabel: "Bahasa Indonesia",
-      grade: 1,
-      topics: ["Materi sesuai Buku Siswa"],
-      totalSoal: 20,
-      curriculumText: FAKE_CURRICULUM,
-      composition: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 }
-    })
-
-    expect(system).toContain("Fase A (Kelas 1)")
-    expect(system).toContain("kalimat pendek")
-    expect(system).not.toContain("Fase C (Kelas 5–6)")
-  })
-
-  it("puts the full curriculum corpus in the system message, not in user", () => {
-    const { system, user } = buildExamPrompt({
-      examType: "formatif",
-      difficulty: "campuran",
-      examSubject: "bahasa_indonesia",
-      subjectLabel: "Bahasa Indonesia",
-      grade: 6,
-      topics: ["Pemahaman Bacaan"],
-      totalSoal: 20,
-      curriculumText: FAKE_CURRICULUM,
-      composition: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 }
-    })
-
-    expect(system).toContain(FAKE_CURRICULUM)
-    expect(user).not.toContain("## Capaian Pembelajaran")
-    expect(user).not.toContain("## Bab 1:")
-  })
-
-  it("puts the topic and per-request parameters in the user message", () => {
-    const { system, user } = buildExamPrompt({
-      examType: "sas",
-      difficulty: "sulit",
-      examSubject: "pendidikan_pancasila",
-      subjectLabel: "Pendidikan Pancasila",
-      grade: 5,
-      topics: ["Hak dan Kewajiban"],
-      totalSoal: 25,
-      curriculumText: FAKE_CURRICULUM,
-      composition: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 }
-    })
-
-    expect(user).toContain("Hak dan Kewajiban")
-    expect(JSON.parse(user.slice(user.indexOf("{")))).toMatchObject({
-      kelas: 5,
-      mata_pelajaran: "Pendidikan Pancasila",
-      jenis_lembar: "sas"
-    })
+describe("exam prompt", () => {
+  it("puts rules and corpus in the system message and request parameters in the user message", () => {
+    const { params, system, user } = build({ examType: "sas", topics: ["Hak dan Kewajiban"], classContext: " " })
+    expect(headings(system)).toEqual([
+      "# Peran",
+      "# Tujuan",
+      "# Kriteria keberhasilan",
+      "# Kontrak output JSON",
+      "# Grounding",
+      "# Kaidah penulisan soal",
+      "# Output",
+      "# Verifikasi",
+      "# Aturan berhenti"
+    ])
+    expect(system).toMatch(/KORPUS BUKU SISWA.*Fase B/)
+    expect(system).toContain(`${CORPUS}\n--- AKHIR KORPUS ---`)
     expect(system).not.toContain("Hak dan Kewajiban")
+    expect(user).not.toContain("Bab 1")
+    expect(params).toEqual({
+      kelas: 4,
+      mata_pelajaran: "IPAS",
+      topik: "Hak dan Kewajiban",
+      jenis_lembar: "sas",
+      jumlah_soal: 10,
+      distribusi_kesulitan: expect.any(Object),
+      level_kognitif: ["C2", "C3", "C4"],
+      composition_soal: { mcq_single: 10, mcq_multi: 0, true_false: 0 }
+    })
+    for (const shape of ["mcq_single", "mcq_multi", "true_false"]) expect(system).toContain(`"_tag": "${shape}"`)
+    expect(system).toMatch(/correct_answers[\s\S]*statements/)
+    expect(() => build({ topics: [] })).toThrow("topics must contain at least one item")
   })
 
-  it("declares the authority order so the PDF is treated as additive", () => {
-    const { system } = buildExamPrompt({
-      examType: "formatif",
-      difficulty: "campuran",
-      examSubject: "bahasa_indonesia",
-      subjectLabel: "Bahasa Indonesia",
-      grade: 6,
-      topics: ["Pemahaman Bacaan"],
-      totalSoal: 20,
+  it.each(
+    [
+      ["formatif", "sedang", 30, [30, 0, 0]],
+      ["sts", "sulit", 40, [29, 6, 5]],
+      ["latihan", "campuran", 25, [15, 5, 5]]
+    ] as const
+  )("keeps %s counts consistent", (examType, difficulty, totalSoal, [mcqSingle, mcqMulti, trueFalse]) => {
+    const { params, system, user } = build({
+      examType,
+      difficulty,
+      totalSoal,
+      composition: { mcqSingle, mcqMulti, trueFalse },
+      classContext: " Fokus cerita\nkeagamaan ",
+      exampleQuestions: "Contoh"
+    })
+    expect(system).toContain(`tepat ${totalSoal} soal`)
+    expect(user).toContain(`berisi ${mcqSingle} soal pilihan ganda`)
+    expect(user.includes(`${mcqMulti} soal pilihan ganda kompleks`)).toBe(mcqMulti > 0)
+    expect(user.includes("benar/salah")).toBe(trueFalse > 0)
+    expect(sum(params.distribusi_kesulitan)).toBe(totalSoal)
+    expect(params).toMatchObject({
+      jumlah_soal: totalSoal,
+      composition_soal: { mcq_single: mcqSingle, mcq_multi: mcqMulti, true_false: trueFalse },
+      konteks_guru: "Fokus cerita\nkeagamaan",
+      contoh_soal: "Contoh"
+    })
+  })
+
+  it("derives counts from a fixed plan", () => {
+    const { params } = build({
+      totalSoal: 2,
+      plan: [
+        { number: 1, type: "mcq_multi", difficulty: "sulit", topic: "Energi" },
+        { number: 2, type: "true_false", difficulty: "sulit", topic: "Energi" }
+      ],
+      avoidTexts: ["x".repeat(200)]
+    })
+    expect(params).toMatchObject({
+      distribusi_kesulitan: { mudah: 0, sedang: 0, sulit: 2 },
+      composition_soal: { mcq_single: 0, mcq_multi: 1, true_false: 1 },
+      rencana_soal: [{ nomor: 1, jenis: "mcq_multi", kesulitan: "sulit", topik: "Energi" }, { nomor: 2 }],
+      hindari_soal_mirip: ["x".repeat(120)]
+    })
+  })
+
+  it.each([
+    [["Energi"], "Energi", /directive.*bukan filter/],
+    [["Energi", "Gaya"], "1. Energi\n2. Gaya", /merata.*5 soal per topik/],
+    [["Bab 1: Energi"], "Bab 1: Energi", /Hanya gunakan konten dari Bab yang dipilih/],
+    [["Bab 1: Energi", "Bab 2: Gaya"], "1. Bab 1: Energi\n2. Bab 2: Gaya", /merata.*5 soal per Bab.*dipilih saja/]
+  ])("scopes topics %j", (topics, topik, rule) => {
+    const { params, user } = build({ topics })
+    expect(params.topik).toBe(topik)
+    expect(user).toMatch(rule)
+  })
+
+  it.each(
+    [
+      ["default", /KORPUS BUKU SISWA/, /PDF/],
+      ["combine", /PDF materi guru.*konteks tambahan[\s\S]*KORPUS BUKU SISWA/, /KUTIPAN PDF/],
+      ["pdf_guru", /sumber utama[\s\S]*KUTIPAN PDF MATERI GURU/, /BUKU SISWA/]
+    ] as const
+  )("grounds %s mode in the matching material", (sourceMode, present, absent) => {
+    const { system } = build({ sourceMode })
+    expect(system).toMatch(present)
+    expect(system).not.toMatch(absent)
+  })
+
+  it("strips reading-text indentation from the corpus only", () => {
+    const pdf = "--- Materi PDF Guru ---\n**Teks bacaan:** |\n  tetap"
+    const { system } = build({
       sourceMode: "combine",
-      curriculumText: FAKE_CURRICULUM,
-      composition: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 }
+      curriculumText: `**Teks bacaan:** |\n  satu\n\n    dua\nakhir\n${pdf}`
     })
-
-    expect(system.toLowerCase()).toContain("authority order")
-    expect(system).toMatch(/PDF materi guru.*konteks tambahan/i)
-    expect(system).toMatch(/baseline/i)
+    expect(system).toContain(`**Teks bacaan:** |\nsatu\n\n  dua\nakhir\n${pdf}`)
   })
 
-  it("omits optional class context and example questions when absent", () => {
-    const { user } = buildExamPrompt({
-      examType: "formatif",
-      difficulty: "campuran",
-      examSubject: "bahasa_indonesia",
-      subjectLabel: "Bahasa Indonesia",
-      grade: 6,
-      topics: ["Pemahaman Bacaan"],
-      totalSoal: 20,
-      curriculumText: FAKE_CURRICULUM,
-      composition: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 }
-    })
-    expect(user).not.toContain("konteks_guru")
-    expect(user).not.toContain("contoh_soal")
+  it("adds LaTeX rules and figure specs for Matematika only", () => {
+    const math = build({ examSubject: undefined, subjectLabel: "Matematika" }).system
+    for (const rule of ["$inline$", "$$display$$", "\\\\times", "pemisah ribuan", "tanpa delimiter", "Rp350.000"]) {
+      expect(math).toContain(rule)
+    }
+    expect(math).toContain("Jangan mulai field \"text\" dengan `$`")
+    expect(math).toMatch(/opsional "figure"[\s\S]*circle[\s\S]*coordinate_plane/)
+    expect(regen({ examSubject: "matematika", subjectLabel: "Matematika" }).system).toContain("$inline$")
+    const { system, user } = build()
+    expect(`${system}${user}`).not.toMatch(/tandai konteks|PDF|\$inline\$|coordinate_plane|\\times|language rules/)
+  })
+})
+
+describe("Fase A and consistency", () => {
+  it.each([1, 2])("uses low-grade guidance for grade %i", (grade) => {
+    for (const examType of examTypes) {
+      const { params, system } = build({ grade, examType })
+      expect(system).toContain(`Fase A (Kelas ${grade})`)
+      expect(system).toContain("kalimat pendek")
+      expect(params.level_kognitif).toEqual(["C1", "C2"])
+      expect(system).not.toMatch(/3-[45] kalimat|HOTS/)
+    }
+    expect(regen({ grade, examType: "tka" }).params.level_kognitif).toEqual(["C1", "C2"])
+    expect(validate({ exam: { ...exam, grade } }).system).toMatch(new RegExp(`Fase A.*kelas ${grade}`))
   })
 
-  it("includes optional class context and example questions when provided", () => {
-    const { user } = buildExamPrompt({
-      examType: "formatif",
-      difficulty: "campuran",
-      examSubject: "bahasa_indonesia",
-      subjectLabel: "Bahasa Indonesia",
-      grade: 6,
-      topics: ["Pemahaman Bacaan"],
-      totalSoal: 20,
-      curriculumText: FAKE_CURRICULUM,
-      composition: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 },
-      classContext: "Anak-anak masih bingung membedakan teks persuasi.",
-      exampleQuestions: "Contoh: Bacalah teks berikut..."
-    })
-    expect(user).toContain("konteks_guru")
-    expect(user).toContain("teks persuasi")
-    expect(user).toContain("contoh_soal")
+  it.each([1, 2, 3, 4, 5, 6] as const)("mentions only the requested phase and grade for grade %i", (grade) => {
+    const english = { subject: "Bahasa Inggris", grade, examType: "sas" }
+    const prompts = [
+      ...examTypes.map((examType) =>
+        build({ grade, examType, examSubject: "bahasa_inggris", subjectLabel: "Bahasa Inggris" })
+      ),
+      regen({ grade, examSubject: "bahasa_inggris", curriculumText: "materi" }),
+      validate({ exam: english }),
+      buildPembahasanPrompt({ exam: english, questions: [question] })
+    ]
+    for (const { system, user } of prompts) {
+      const text = `${system}\n${user}`
+      expect(new Set(text.match(/Fase [ABC]/g) ?? [`Fase ${phaseForGrade(grade)}`])).toEqual(
+        new Set([`Fase ${phaseForGrade(grade)}`])
+      )
+      expect(text).not.toMatch(/kelas \d\s*[–-]\s*\d/i)
+      for (const [, found] of text.matchAll(/kelas (\d)/gi)) expect(Number(found)).toBe(grade)
+    }
   })
 
-  it("injects all topics in the user message when multiple provided", () => {
-    const { user } = buildExamPrompt({
+  it.each(["Bahasa Inggris", "bahasa inggris", "B. Inggris", "English"])("applies English rules for %s", (label) => {
+    const pdf = build({ examSubject: undefined, subjectLabel: label, sourceMode: "pdf_guru" })
+    expect(pdf.system).toContain("Bahasa Inggris language rules")
+    expect(regen({ subjectLabel: label }).system).toContain("Bahasa Inggris language rules")
+  })
+
+  it("keeps guidance and output contracts consistent", () => {
+    expect(build({ topics: ["Energi", "Gaya"] }).system).not.toContain("satu topik")
+    for (const { system } of [build(), regen()]) {
+      expect(system).toContain("{ \"questions\": [")
+      expect(system).not.toMatch(/JSON array|array JSON/)
+      expect(system).toMatch(/pengecoh[\s\S]*posisi kunci/i)
+    }
+    expect(validate().system).toContain("{ \"items\": [")
+  })
+})
+
+describe("regeneration prompt", () => {
+  it("asks for one mcq_single by default and includes the corpus only when given", () => {
+    const { params, system } = regen({ siblingTexts: Array.from({ length: 20 }, () => "s".repeat(200)) })
+    expect(headings(system)).toEqual(expect.arrayContaining(["# Peran", "# Tujuan", "# Grounding", "# Verifikasi"]))
+    expect(system).not.toContain("KORPUS BUKU SISWA")
+    expect(params).toEqual({
+      kelas: 4,
+      mata_pelajaran: "IPAS",
+      topik: "Energi",
+      kesulitan: "sedang",
+      jenis_soal: "mcq_single",
+      hindari_soal_mirip: Array.from({ length: 15 }, () => "s".repeat(160))
+    })
+    expect(regen({ curriculumText: CORPUS }).system).toMatch(/KORPUS BUKU SISWA.*\n## Bab 1: Energi/)
+  })
+
+  it("carries type, original, direction, hint, exam type and class context", () => {
+    const { params, system } = regen({
+      type: "true_false",
+      original: question,
+      direction: "easier",
+      hint: " Tentang bola ",
       examType: "sas",
-      difficulty: "campuran",
-      examSubject: "bahasa_indonesia",
-      subjectLabel: "Bahasa Indonesia",
-      grade: 6,
-      topics: ["Teks Narasi", "Puisi", "Opini dan Fakta"],
-      totalSoal: 25,
-      curriculumText: FAKE_CURRICULUM
+      classContext: "Kelas suka sepak bola",
+      sourceMode: "pdf_guru",
+      curriculumText: "[hal. 2]\nisi"
     })
-
-    expect(user).toContain("Teks Narasi")
-    expect(user).toContain("Puisi")
-    expect(user).toContain("Opini dan Fakta")
-    expect(user).toMatch(/merata|distribusikan/i)
-  })
-
-  it("throws when topics array is empty", () => {
-    expect(() =>
-      buildExamPrompt({
-        examType: "formatif",
-        difficulty: "campuran",
-        examSubject: "bahasa_indonesia",
-        subjectLabel: "Bahasa Indonesia",
-        grade: 6,
-        topics: [],
-        totalSoal: 20,
-        curriculumText: FAKE_CURRICULUM
-      })
-    ).toThrow("topics must contain at least one item")
-  })
-
-  it("adds Bahasa Inggris language rules when examSubject is bahasa_inggris", () => {
-    const { system } = buildExamPrompt({
-      examType: "formatif",
-      difficulty: "campuran",
-      examSubject: "bahasa_inggris",
-      subjectLabel: "Bahasa Inggris",
-      grade: 5,
-      topics: ["Daily Activities"],
-      totalSoal: 20,
-      curriculumText: FAKE_CURRICULUM,
-      composition: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 }
+    expect(system).toContain("\"_tag\": \"true_false\"")
+    expect(system).toContain("KUTIPAN PDF MATERI GURU")
+    expect(system).not.toMatch(/"_tag": "mcq_single"|BUKU SISWA/)
+    expect(params).toMatchObject({
+      jenis_soal: "true_false",
+      jenis_lembar: "sas",
+      konteks_guru: "Kelas suka sepak bola",
+      petunjuk_guru: "Tentang bola",
+      soal_asal: { text: question.text },
+      arahan: expect.stringMatching(/mudah/)
     })
-
-    expect(system).toContain("Bahasa Inggris language rules")
-    expect(system).toMatch(/stem.*Bahasa Inggris|Bahasa Inggris.*stem/i)
-    expect(system).toContain("option_*")
-  })
-
-  it("does not add Bahasa Inggris language rules for IPAS", () => {
-    const { system } = buildExamPrompt({
-      examType: "formatif",
-      difficulty: "campuran",
-      examSubject: "ipas",
-      subjectLabel: "IPAS",
-      grade: 5,
-      topics: ["Cahaya dan Bunyi"],
-      totalSoal: 20,
-      curriculumText: FAKE_CURRICULUM,
-      composition: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 }
-    })
-
-    expect(system).not.toContain("Bahasa Inggris language rules")
   })
 })
 
-describe("buildExamPrompt — totalSoal", () => {
-  const basePromptInput = {
-    examType: "formatif" as const,
-    difficulty: "campuran" as const,
-    examSubject: "bahasa_indonesia" as const,
-    subjectLabel: "Bahasa Indonesia",
-    grade: 6,
-    topics: ["Pemahaman Bacaan"],
-    curriculumText: FAKE_CURRICULUM,
-    composition: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 }
-  }
-
-  test("system prompt contains exact totalSoal count (not hardcoded 20)", () => {
-    const { system } = buildExamPrompt({ ...basePromptInput, totalSoal: 25 })
-    expect(system).toContain("tepat 25 soal")
-    expect(system).not.toContain("tepat 20")
+describe("validator prompt", () => {
+  it("serializes questions and lists the allowed statuses", () => {
+    const { system, user } = validate()
+    expect(headings(system)).toEqual(
+      expect.arrayContaining(["# Grounding", "# Kelengkapan", "# Kontrak output JSON", "# Verifikasi"])
+    )
+    expect(system).toContain("valid | needs_review | invalid")
+    expect(system).not.toMatch(/CP\/TP/)
+    expect(JSON.parse(user)).toMatchObject([{ number: 1, text: question.text, figure: { radius: 7 } }])
+    expect(() => validate({ questions: [] })).toThrow(/must not be empty/)
   })
 
-  test("user prompt contains totalSoal count", () => {
-    const { user } = buildExamPrompt({
-      ...basePromptInput,
-      totalSoal: 30,
-      composition: { mcqSingle: 30, mcqMulti: 0, trueFalse: 0 }
-    })
-    expect(user).toContain("berisi 30 soal")
-  })
-
-  test("difficulty distribution in prompt sums to totalSoal", () => {
-    const { user } = buildExamPrompt({
-      ...basePromptInput,
-      difficulty: "sedang",
-      totalSoal: 30,
-      composition: { mcqSingle: 30, mcqMulti: 0, trueFalse: 0 }
-    })
-    const params = parsePromptParams(user)
-    const dist = params.distribusi_kesulitan
-
-    expect(params.jumlah_soal).toBe(30)
-    expect(dist.mudah + dist.sedang + dist.sulit).toBe(30)
-  })
-
-  test("sts sulit prompt keeps requested 40-question totals consistent", () => {
-    const { user } = buildExamPrompt({
-      examType: "sts",
-      difficulty: "sulit",
-      examSubject: "bahasa_indonesia",
-      subjectLabel: "Bahasa Indonesia",
-      grade: 5,
-      topics: [
-        "Unsur Intrinsik Cerita (Tokoh, Latar, Alur, Amanat)",
-        "Ide Pokok dan Gagasan Pendukung",
-        "Teks Eksposisi",
-        "Teks Eksplanasi",
-        "Teks Deskripsi"
-      ],
-      totalSoal: 40,
-      curriculumText: FAKE_CURRICULUM,
-      classContext: "Fokus pada: Unsur Intrinsik Cerita (Tokoh, Latar, Alur, Amanat).\nHubungkan dengan keagamaan",
-      composition: { mcqSingle: 29, mcqMulti: 6, trueFalse: 5 }
-    })
-    const params = parsePromptParams(user)
-    const dist = params.distribusi_kesulitan
-    const composition = params.composition_soal
-
-    expect(params.jumlah_soal).toBe(40)
-    expect(dist.mudah + dist.sedang + dist.sulit).toBe(40)
-    expect(composition).toEqual({ mcq_single: 29, mcq_multi: 6, true_false: 5 })
-  })
-})
-
-describe("buildExamPrompt — composition and multi-type", () => {
-  const base = {
-    examType: "latihan" as const,
-    difficulty: "campuran" as const,
-    examSubject: "bahasa_indonesia" as const,
-    subjectLabel: "Bahasa Indonesia",
-    grade: 5,
-    topics: ["Teks Narasi"],
-    totalSoal: 25,
-    curriculumText: "Dummy curriculum.",
-    composition: { mcqSingle: 15, mcqMulti: 5, trueFalse: 5 }
-  }
-
-  test("system message mentions _tag field", () => {
-    const { system } = buildExamPrompt(base)
-    expect(system).toContain("_tag")
-  })
-
-  test("system message requires number on every generated question shape", () => {
-    const { system } = buildExamPrompt(base)
-    expect(system).toContain("\"number\"")
-    expect(system).toMatch(/number.*1/i)
-  })
-
-  test("system message mentions all three _tag values", () => {
-    const { system } = buildExamPrompt(base)
-    expect(system).toContain("mcq_single")
-    expect(system).toContain("mcq_multi")
-    expect(system).toContain("true_false")
-  })
-
-  test("system message describes correct_answers for mcq_multi", () => {
-    const { system } = buildExamPrompt(base)
-    expect(system).toContain("correct_answers")
-  })
-
-  test("system message describes statements for true_false", () => {
-    const { system } = buildExamPrompt(base)
-    expect(system).toContain("statements")
-  })
-
-  test("user message contains count for each non-zero type", () => {
-    const { user } = buildExamPrompt(base)
-    expect(user).toContain("15 soal pilihan ganda")
-    expect(user).toContain("5 soal pilihan ganda kompleks")
-    expect(user).toContain("5 soal benar/salah")
-  })
-
-  test("user message does NOT mention type with 0 count", () => {
-    const pureLatihan = { ...base, composition: { mcqSingle: 25, mcqMulti: 0, trueFalse: 0 }, totalSoal: 25 }
-    const { user } = buildExamPrompt(pureLatihan)
-    expect(user).not.toContain("pilihan ganda kompleks")
-    expect(user).not.toContain("benar/salah")
-  })
-})
-
-describe("buildExamPrompt — geometry figure spec", () => {
-  test("system message describes optional figure JSON for diagram geometry topics", () => {
-    const { system } = buildExamPrompt({
-      examType: "formatif",
-      difficulty: "campuran",
-      examSubject: "bahasa_indonesia",
-      subjectLabel: "Matematika",
-      grade: 5,
-      topics: ["Bangun Datar"],
-      totalSoal: 20,
-      curriculumText: "Dummy matematika curriculum.",
-      composition: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 }
-    })
-
-    expect(system).toContain("\"figure\"")
-    expect(system).toContain("circle")
-    expect(system).toContain("square")
-    expect(system).toContain("rectangle")
-    expect(system).toContain("triangle")
-    expect(system).toContain("trapezoid")
-    expect(system).toContain("coordinate_plane")
-    expect(system).toContain("opsional")
-  })
-})
-
-describe("buildExamPrompt — Matematika LaTeX rules", () => {
-  test("adds LaTeX delimiter rules for Matematika", () => {
-    const { system } = buildExamPrompt({
-      examType: "formatif",
-      difficulty: "campuran",
-      subjectLabel: "Matematika",
-      grade: 5,
-      topics: ["Pecahan"],
-      totalSoal: 20,
-      curriculumText: "Dummy matematika curriculum.",
-      composition: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 }
-    })
-
-    expect(system).toContain("$inline$")
-    expect(system).toContain("$$display$$")
-    expect(system).toContain("\\frac{3}{4}")
-    expect(system).toContain("x^2")
-    expect(system).toContain("\\sqrt{16}")
-    expect(system).toContain("Rp350.000")
-    expect(system).toContain("tanda kutip ganda JSON")
-    expect(system).toContain("pemisah ribuan")
-    expect(system).toContain("Jangan mulai field \"text\" dengan `$`")
-    expect(system).toContain("tanpa delimiter")
-  })
-
-  test("requires valid JSON string quoting for all subjects", () => {
-    const { system } = buildExamPrompt({
-      examType: "formatif",
-      difficulty: "campuran",
-      subjectLabel: "Bahasa Indonesia",
-      grade: 5,
-      topics: ["Pemahaman Bacaan"],
-      totalSoal: 20,
-      curriculumText: "Dummy curriculum.",
-      composition: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 }
-    })
-
-    expect(system).toContain("tanda kutip ganda valid JSON")
-  })
-
-  test("does not add Matematika-only LaTeX rules for non-Matematika", () => {
-    const { system } = buildExamPrompt({
-      examType: "formatif",
-      difficulty: "campuran",
-      subjectLabel: "Bahasa Indonesia",
-      grade: 5,
-      topics: ["Pemahaman Bacaan"],
-      totalSoal: 20,
-      curriculumText: "Dummy bahasa curriculum.",
-      composition: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 }
-    })
-
-    expect(system).not.toContain("$inline$")
-    expect(system).not.toContain("$$display$$")
-    expect(system).not.toContain("\\frac{3}{4}")
-  })
-
-  test("includes GPT-5.4 modular sections and mcq_single example", () => {
-    const { system } = buildExamPrompt({
-      examType: "formatif",
-      difficulty: "campuran",
-      examSubject: "bahasa_indonesia",
-      subjectLabel: "Bahasa Indonesia",
-      grade: 6,
-      topics: ["Pemahaman Bacaan"],
-      totalSoal: 20,
-      curriculumText: FAKE_CURRICULUM,
-      composition: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 }
-    })
-
-    expect(system).toContain("# Tujuan")
-    expect(system).toContain("# Verifikasi")
-    expect(system).toContain("Contoh minimal mcq_single")
-    expect(system).toContain("\"mcq_single\"")
-  })
-})
-
-describe("isBabTopic", () => {
-  it("detects Bab-prefixed topic labels", () => {
-    expect(isBabTopic("Bab 1: Aku dan Teman-Temanku")).toBe(true)
-    expect(isBabTopic("Pemahaman Bacaan")).toBe(false)
-  })
-})
-
-describe("buildExamPrompt — Bab topic filtering", () => {
-  it("restricts single Bab selection to that Bab only", () => {
-    const { user } = buildExamPrompt({
-      examType: "formatif",
-      difficulty: "campuran",
-      examSubject: "pendidikan_pancasila",
-      subjectLabel: "Pendidikan Pancasila",
-      grade: 1,
-      topics: ["Bab 1: Aku dan Teman-Temanku"],
-      totalSoal: 20,
-      curriculumText: FAKE_CURRICULUM,
-      composition: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 }
-    })
-
-    expect(user).toContain("Hanya gunakan konten dari Bab yang dipilih")
-    expect(user).not.toContain("Topik bersifat directive")
-  })
-
-  it("distributes multiple Bab selections evenly and restricts corpus scope", () => {
-    const { user } = buildExamPrompt({
-      examType: "sts",
-      difficulty: "campuran",
-      examSubject: "pendidikan_pancasila",
-      subjectLabel: "Pendidikan Pancasila",
-      grade: 1,
-      topics: [
-        "Bab 1: Aku dan Teman-Temanku",
-        "Bab 2: Aku Patuh pada Aturan"
-      ],
-      totalSoal: 20,
-      curriculumText: FAKE_CURRICULUM,
-      composition: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 }
-    })
-
-    expect(user).toContain("Distribusikan soal secara merata di antara semua Bab yang dipilih")
-    expect(user).toContain("Setiap soal harus berasal dari salah satu Bab yang dipilih saja")
-  })
-
-  it("keeps directive behavior for custom free-text topics", () => {
-    const { user } = buildExamPrompt({
-      examType: "formatif",
-      difficulty: "campuran",
-      examSubject: "bahasa_indonesia",
-      subjectLabel: "Bahasa Indonesia",
-      grade: 1,
-      topics: ["Materi sesuai Buku Siswa"],
-      totalSoal: 20,
-      curriculumText: FAKE_CURRICULUM,
-      composition: { mcqSingle: 20, mcqMulti: 0, trueFalse: 0 }
-    })
-
-    expect(user).toContain("Topik bersifat directive (fokus utama), bukan filter")
+  it.each(
+    [
+      ["default", /Kompetensi yang diuji[\s\S]*KORPUS BUKU SISWA/, /KUTIPAN PDF/],
+      ["combine", /Materi PDF Guru[\s\S]*KORPUS BUKU SISWA/, /KUTIPAN PDF/],
+      ["pdf_guru", /KUTIPAN PDF MATERI GURU/, /BUKU SISWA/],
+      ["topic", /Topik: ## Bab 1/, /BUKU SISWA/]
+    ] as const
+  )("judges against %s material", (sourceMode, present, absent) => {
+    const { system } = validate({ sourceMode })
+    expect(system).toMatch(present)
+    expect(system).not.toMatch(absent)
   })
 })

@@ -1,89 +1,193 @@
-import type * as TanStackRouter from "@tanstack/react-router"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
-import type { ComponentType } from "react"
-import { beforeEach, expect, it, vi } from "vitest"
-import { apiOk } from "../../lib/api-test-utils.js"
+import { describe, expect, it } from "vitest"
+import {
+  apiError,
+  button,
+  click,
+  deferred,
+  type FakeApi,
+  fill,
+  renderRoute,
+  sequence
+} from "../../__test__/render-route.js"
+import { BankQuestionReadonlyBody } from "../../components/bank/bank-question-readonly-body.js"
 import { makeExamWithQuestions } from "../../test/fixtures/exam.js"
 import { Route as BankRoute } from "../_auth.bank-soal.js"
 import { Route as PreviewRoute } from "../_auth.preview.js"
 import { Route as PublicRoute } from "../bank-soal-publik.js"
+import { bankPage, expectLocation, lastQuery, makeBankSheet, pickAction } from "./pages-fixtures.js"
 
-const mocks = vi.hoisted(() => ({ navigate: vi.fn(), browse: vi.fn(), useSheet: vi.fn(), get: vi.fn() }))
+const MINE = "GET /api/bank/sheets"
+const PUBLIC = "GET /api/bank/sheets/public"
+const USE = "POST /api/bank/use-sheet"
+const UPDATE = "PATCH /api/bank/sheets/exam-1"
+const EXAM = "GET /api/exams/exam-1"
+const exam = makeExamWithQuestions(["Energi"], { id: "exam-1" })
 
-vi.mock("@tanstack/react-router", async (importOriginal) => ({
-  ...(await importOriginal<typeof TanStackRouter>()),
-  createFileRoute: () => (opts: Record<string, unknown>) => ({ options: opts }),
-  redirect: (opts: unknown) => Object.assign(new Error("redirect"), opts),
-  Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a>,
-  useNavigate: () => mocks.navigate
-}))
+const openBank = (api: FakeApi = {}) =>
+  renderRoute(BankRoute, "/bank-soal", { [MINE]: bankPage(), [PUBLIC]: bankPage([]), ...api })
+const openPublic = (api: FakeApi = {}) =>
+  renderRoute(PublicRoute, "/bank-soal-publik", { [PUBLIC]: bankPage(), ...api })
 
-vi.mock("../../lib/api.js", async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  api: {
-    bank: { browseSheets: mocks.browse, browsePublicSheets: mocks.browse, useSheet: mocks.useSheet },
-    exams: { get: mocks.get },
-    me: { get: () => Promise.reject(new Error("offline")) }
-  }
-}))
+describe("Bank Soal", () => {
+  it("lists own sheets, changes visibility and opens a copy in Review", async () => {
+    const pending = deferred()
+    const { router, sent } = await openBank({
+      [MINE]: bankPage([makeBankSheet({ title: "IPAS / Kelas 5 / formatif" })]),
+      [UPDATE]: makeBankSheet({ isPublic: false }),
+      [USE]: pending.handler
+    })
+    await screen.findByText("IPAS / Kelas 5 / Ulangan Harian")
+    expect(screen.getByText("18")).toBeInTheDocument()
+    expect(screen.getByText("24 Apr 2026")).toBeInTheDocument()
+    expect(screen.getByText(/lembar tersimpan/)).toHaveTextContent("1 lembar tersimpan — 1 IPAS")
+    expect(screen.getByText("Visibilitas")).toBeInTheDocument()
+    expect(screen.getByLabelText("Pratinjau")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Filter penulis")).toBeNull()
 
-const sheet = {
-  id: "exam-1",
-  userId: "user-1",
-  authorName: "Guru",
-  title: "Lembar Energi",
-  subject: "ipas",
-  subjectLabel: null,
-  grade: 5,
-  topics: ["Energi"],
-  difficulty: "sedang",
-  examType: "formatif",
-  status: "final",
-  isPublic: true,
-  questionCount: 10,
-  bankedAt: "2026-01-01T00:00:00.000Z",
-  createdAt: "2026-01-01T00:00:00.000Z"
-}
+    await pickAction("Jadikan privat")
+    await screen.findByText("Privat")
+    expect(sent(UPDATE)).toEqual([{ isPublic: false }])
 
-function renderRoute(route: { options: { component?: unknown } }) {
-  const Page = route.options.component as ComponentType
-  render(<Page />)
-}
-
-beforeEach(() => {
-  vi.clearAllMocks()
-  mocks.browse.mockImplementation(() => apiOk({ data: [sheet], total: 1, page: 1, limit: 8 }))
-  mocks.useSheet.mockImplementation(() => apiOk({ examId: "copy-1", reviewMode: "slow" }))
-})
-
-it("opens the reused sheet in Review with its mode", async () => {
-  renderRoute(BankRoute)
-  fireEvent.click(await screen.findByRole("button", { name: "Pakai lembar" }))
-  await waitFor(() => {
-    expect(mocks.navigate).toHaveBeenCalledWith({ to: "/review", search: { examId: "copy-1", mode: "slow" } })
+    await click("Pakai lembar")
+    expect(button("Memuat…")).toBeDisabled()
+    pending.resolve({ examId: "copy-1", reviewMode: "slow" })
+    await expectLocation(router, "/review?examId=copy-1&mode=slow")
+    expect(sent(USE)).toEqual([{ sourceExamId: "exam-1" }])
   })
-})
 
-it.each([["signed-in", BankRoute], ["public", PublicRoute]])(
-  "offers grades 1-6 and no popularity sort on the %s bank",
-  async (_, route) => {
-    renderRoute(route)
-    const grade = await screen.findByLabelText("Filter kelas")
-    expect(within(grade).getAllByRole("option").map((o) => o.textContent)).toEqual([
+  it("reports failed actions and loads and recovers on retry", async () => {
+    await openBank({
+      [MINE]: sequence(() => new Response("<html>"), apiError(500, "Server sibuk"), bankPage()),
+      [UPDATE]: apiError(500, "Gagal ubah"),
+      [USE]: apiError(500, "Gagal pakai")
+    })
+    await screen.findByText("Gagal memuat bank soal")
+    await click("Coba lagi")
+    await screen.findByText("Server sibuk")
+    expect(screen.getByText("Gagal memuat bank soal")).toBeInTheDocument()
+    await click("Coba lagi")
+    await pickAction("Jadikan privat")
+    await screen.findByText("Gagal ubah")
+    await click("Coba lagi")
+    await click("Pakai lembar")
+    await screen.findByText("Gagal pakai")
+  })
+
+  it("sends filters and paging to the API and resets them", async () => {
+    const { calls } = await openBank({ [MINE]: bankPage(undefined, 40) })
+    const query = () => lastQuery(calls, MINE)
+    await click("Berikutnya")
+    await waitFor(() => expect(query()).toMatchObject({ page: "2", limit: "8" }))
+    fill("Per halaman", "16")
+    await waitFor(() => expect(query()).toMatchObject({ page: "1", limit: "16" }))
+
+    fill("Cari teks soal", " air ")
+    fill("Filter mata pelajaran", "ipas")
+    fill("Filter topik", "energi")
+    fill("Filter tingkat kesulitan", "mudah")
+    fill("Urutkan", "kesulitan")
+    await waitFor(() =>
+      expect(query()).toEqual({
+        subject: "ipas",
+        difficulty: "mudah",
+        topic: "energi",
+        search: "air",
+        sort: "kesulitan",
+        page: "1",
+        limit: "16"
+      })
+    )
+    await click("Reset filter")
+    await waitFor(() => expect(query()).toEqual({ sort: "terbaru", page: "1", limit: "16" }))
+  })
+
+  it("switches to the public tab and previews a sheet there", async () => {
+    const { calls, router } = await openBank({
+      [MINE]: bankPage([]),
+      [PUBLIC]: sequence(bankPage([]), bankPage()),
+      [EXAM]: exam
+    })
+    await screen.findByText("Bank soal masih kosong")
+    expect(screen.getByRole("link", { name: "Generate ujian" })).toHaveAttribute("href", "/generate")
+    await click("Bank Publik")
+    await screen.findByText("Belum ada lembar publik")
+    fill("Filter penulis", "Siti")
+    await screen.findByText("Bu Siti")
+    expect(lastQuery(calls, PUBLIC)).toMatchObject({ author: "Siti" })
+    expect(screen.queryByLabelText("Aksi lain")).toBeNull()
+    expect(button("Pakai lembar")).toBeEnabled()
+    await click("Pratinjau")
+    await screen.findByText("Soal 1")
+    await click("Buka halaman cetak")
+    await expectLocation(router, "/preview?examId=exam-1")
+  })
+
+  it.each([
+    ["signed-in", openBank, MINE],
+    ["public", openPublic, PUBLIC]
+  ])("offers grades 1-6 and no popularity sort on the %s bank", async (_, open, route) => {
+    const { calls } = await open()
+    const grade = await screen.findByLabelText<HTMLSelectElement>("Filter kelas")
+    expect([...grade.options].map((o) => o.text)).toEqual([
       "Semua kelas",
       ...[1, 2, 3, 4, 5, 6].map((n) => `Kelas ${n}`)
     ])
-    expect(screen.queryByRole("option", { name: "Terpopuler" })).not.toBeInTheDocument()
-    fireEvent.change(grade, { target: { value: "2" } })
-    await waitFor(() => expect(mocks.browse).toHaveBeenLastCalledWith(expect.objectContaining({ grade: 2 })))
-  }
-)
+    expect(screen.queryByText("Terpopuler")).toBeNull()
+    fill("Filter kelas", "2")
+    await waitFor(() => expect(lastQuery(calls, route)).toMatchObject({ grade: "2" }))
+  })
 
-it("redirects a draft from Preview to Review", async () => {
-  mocks.get.mockImplementation(() => apiOk(makeExamWithQuestions("draft-1", { reviewMode: "slow" })))
-  const loader = PreviewRoute.options.loader as unknown as (ctx: unknown) => Promise<unknown>
-  await expect(loader({ deps: { examId: "draft-1" } })).rejects.toMatchObject({
-    to: "/review",
-    search: { examId: "draft-1", mode: "slow" }
+  it("redirects a draft from Preview to Review", async () => {
+    const draft = makeExamWithQuestions("draft-1", { reviewMode: "slow", questionCount: 1 })
+    const { router } = await renderRoute(PreviewRoute, "/preview?examId=draft-1", {
+      "GET /api/exams/draft-1": draft
+    })
+    await expectLocation(router, "/review?examId=draft-1&mode=slow")
+  })
+})
+
+describe("Bank Soal Publik", () => {
+  it("lets visitors browse and preview without using or printing sheets", async () => {
+    const { calls } = await openPublic({
+      [PUBLIC]: sequence(apiError(500, "Server sibuk"), bankPage(undefined, 30)),
+      [EXAM]: exam
+    })
+    for (const name of ["Ujian Sekolah", "Login untuk pakai lembar"]) {
+      expect(screen.getByRole("link", { name })).toHaveAttribute("href", "/")
+    }
+    await screen.findByText("Gagal memuat bank soal publik")
+    await click("Coba lagi")
+    await screen.findByText("Halaman 1 / 2")
+    expect(button("Sebelumnya")).toBeDisabled()
+    expect(screen.queryByText("Pakai lembar")).toBeNull()
+    expect(screen.getByLabelText("Pratinjau")).toBeInTheDocument()
+
+    await click("Berikutnya")
+    await screen.findByText("Halaman 2 / 2")
+    expect(lastQuery(calls, PUBLIC)).toMatchObject({ page: "2", limit: "20" })
+    await click("Sebelumnya")
+    await screen.findByText("Halaman 1 / 2")
+
+    await click("Lembar Energi")
+    const dialog = within(await screen.findByRole("dialog"))
+    await dialog.findByText("Soal 1")
+    expect(dialog.queryByText("Buka halaman cetak")).toBeNull()
+    fireEvent.click(dialog.getAllByRole("button", { name: "Tutup" })[0]!)
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  })
+
+  it("explains an empty public bank", async () => {
+    await openPublic({ [PUBLIC]: bankPage([]) })
+    await screen.findByText("Belum ada lembar publik")
+  })
+
+  it("marks the correct option of a read-only question", () => {
+    render(
+      <BankQuestionReadonlyBody question={{ text: "Energi?", optionA: "Api", optionB: "Batu", correctAnswer: "a" }} />
+    )
+    expect(screen.getByText("Kunci A")).toBeInTheDocument()
+    expect(screen.getByTestId("bank-readonly-option-a")).toHaveClass("bg-success-bg")
+    expect(screen.getByTestId("bank-readonly-option-b")).not.toHaveClass("bg-success-bg")
   })
 })

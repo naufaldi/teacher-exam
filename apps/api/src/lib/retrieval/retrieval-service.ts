@@ -103,14 +103,7 @@ export function resolveRetrievalContext(input: {
 > {
   return Effect.gen(function*() {
     const searchPdf = (docId: string, topics: ReadonlyArray<string>) =>
-      agenticSearch({
-        query: topics.join(" "),
-        topics,
-        questionCount: input.questionCount,
-        docIds: [docId],
-        source: "teacher_pdf",
-        ownerUserId: input.userId
-      })
+      agenticSearch({ docId, topics, questionCount: input.questionCount, ownerUserId: input.userId })
 
     if (input.sourceMode === "pdf_guru") {
       if (!input.pdfUploadId) {

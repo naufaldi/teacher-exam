@@ -2,10 +2,18 @@ import { DatePicker } from "@teacher-exam/ui"
 import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import React from "react"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 describe("DatePicker", () => {
   const user = userEvent.setup()
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 14, 12) })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
 
   it("renders placeholder when value is empty", () => {
     render(
@@ -34,17 +42,12 @@ describe("DatePicker", () => {
   })
 
   it("shows the calendar month in Indonesian", async () => {
-    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 14) })
-    try {
-      render(<DatePicker value="2026-12-14" onChange={vi.fn()} />)
-      await user.click(screen.getByRole("button"))
+    render(<DatePicker value="2026-12-14" onChange={vi.fn()} />)
+    await user.click(screen.getByRole("button"))
 
-      expect(await screen.findByText("Desember 2026")).toBeInTheDocument()
-      expect(screen.getByRole("grid", { name: "Desember 2026" })).toBeInTheDocument()
-      expect(screen.queryByText("December 2026")).not.toBeInTheDocument()
-    } finally {
-      vi.useRealTimers()
-    }
+    expect(await screen.findByText("Desember 2026")).toBeInTheDocument()
+    expect(screen.getByRole("grid", { name: "Desember 2026" })).toBeInTheDocument()
+    expect(screen.queryByText("December 2026")).not.toBeInTheDocument()
   })
 
   it("fires onChange with ISO date string when a day is selected", async () => {

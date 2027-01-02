@@ -1,282 +1,111 @@
-import type * as TanStackRouter from "@tanstack/react-router"
-import { brandExamId, type PublicExamDetailResponse } from "@teacher-exam/shared"
-import { render, screen, waitFor, within } from "@testing-library/react"
-import userEvent from "@testing-library/user-event"
-import { Either } from "effect"
-import type { ComponentType } from "react"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { ApiClientError } from "../../lib/api-errors.js"
-import { mockApiResolvedValueOnce } from "../../lib/api-test-utils.js"
-import type * as ApiModule from "../../lib/api.js"
-import { makeMcqSingle } from "../../test/fixtures/exam.js"
-
+import type { PublicExamWithQuestions } from "@teacher-exam/shared"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { apiError, click, offline, renderRoute } from "../../__test__/render-route.js"
+import { makeExamWithQuestions, makeMcqSingle } from "../../test/fixtures/exam.js"
 import { Route } from "../share.$slug.js"
 
-const { mockPublicExamExport, mockPublicExamGet } = vi.hoisted(() => ({
-  mockPublicExamGet: vi.fn(),
-  mockPublicExamExport: vi.fn()
-}))
+const EXAM = "GET /api/public/exams/share-abc"
+const EXPORT = `${EXAM}/export`
 
-let mockLoaderData: PublicExamDetailResponse | undefined
-let mockParams: { slug: string } = { slug: "share-abc123" }
-
-vi.mock("@tanstack/react-router", async (importOriginal) => {
-  const orig = await importOriginal<typeof TanStackRouter>()
-  return {
-    ...orig,
-    createFileRoute: () => (opts: Record<string, unknown>) => ({
-      options: opts,
-      useLoaderData: () => mockLoaderData,
-      useParams: () => mockParams
-    }),
-    Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a>
-  }
+const publicExam = (overrides: Partial<PublicExamWithQuestions> = {}) => ({
+  ...makeExamWithQuestions(["Teks Narasi"]),
+  title: "Lembar Publik",
+  status: "final",
+  discussionMd: "## Pembahasan singkat",
+  publishedAt: "2026-05-08T00:00:00.000Z",
+  questions: [makeMcqSingle(1)],
+  ...overrides
 })
-
-vi.mock("../../lib/api.js", async (importOriginal) => {
-  const orig = await importOriginal<typeof ApiModule>()
-  return {
-    ...orig,
-    api: {
-      ...orig.api,
-      publicExams: {
-        get: mockPublicExamGet,
-        export: mockPublicExamExport
-      }
-    }
-  }
-})
-
-type RouteOptions = {
-  component: ComponentType
-  errorComponent: ComponentType<{ error: Error }>
-  loader: (ctx: { params: { slug: string } }) => Promise<unknown>
+const open = (reply: unknown) =>
+  renderRoute(Route, "/share/share-abc", { [EXAM]: reply, [EXPORT]: new Response("file") }, { path: "/share/$slug" })
+function openFailing(reply: unknown) {
+  vi.spyOn(console, "error").mockImplementation(() => undefined)
+  vi.spyOn(console, "warn").mockImplementation(() => undefined)
+  return open(reply)
 }
-
-function makePublicExam(overrides: Partial<PublicExamDetailResponse> = {}): PublicExamDetailResponse {
-  return {
-    id: brandExamId("public-exam-1"),
-    title: "Lembar Publik Bahasa Indonesia",
-    subject: "bahasa_indonesia",
-    subjectLabel: null,
-    grade: 6,
-    difficulty: "sedang",
-    topics: ["Teks Narasi"],
-    reviewMode: "fast",
-    status: "final",
-    schoolName: "SD Negeri Contoh",
-    academicYear: "2025/2026",
-    semester: null,
-    examType: "formatif",
-    examDate: "29 Juni 2026",
-    durationMinutes: 60,
-    instructions: "Pilih jawaban terbaik.",
-    classContext: null,
-    discussionMd: "## Pembahasan singkat",
-    publishedAt: "2026-05-08T00:00:00.000Z",
-    createdAt: "2026-05-08T00:00:00.000Z",
-    updatedAt: "2026-05-08T00:00:00.000Z",
-    questions: [makeMcqSingle(1, "a", { examId: "public-exam-1", now: "2026-05-08T00:00:00.000Z" })],
-    ...overrides
-  }
-}
-
-function renderPage() {
-  const PublicSharePage = (Route as unknown as { options: RouteOptions }).options.component
-  return render(<PublicSharePage />)
-}
-
-function renderError(error: Error) {
-  const ErrorPage = (Route as unknown as { options: RouteOptions }).options.errorComponent
-  return render(<ErrorPage error={error} />)
-}
-
-beforeEach(() => {
-  vi.clearAllMocks()
-  mockLoaderData = makePublicExam()
-  mockParams = { slug: "share-abc123" }
-  mockPublicExamExport.mockResolvedValue(undefined)
-})
-
-afterEach(() => {
-  vi.useRealTimers()
-})
+const meta = (key: string) =>
+  document.head.querySelector(`meta[name="${key}"], meta[property="${key}"]`)?.getAttribute("content")
 
 describe("share/$slug route", () => {
-  it("loader fetches the public exam by slug", async () => {
-    mockApiResolvedValueOnce(mockPublicExamGet, makePublicExam())
-    const loader = (Route as unknown as { options: RouteOptions }).options.loader
+  afterEach(() => vi.restoreAllMocks())
 
-    await loader({ params: { slug: "share-abc123" } })
-
-    expect(mockPublicExamGet).toHaveBeenCalledWith("share-abc123")
+  it("shows accepted questions and every sheet part without signing in", async () => {
+    const { calls } = await open(publicExam({
+      questions: [makeMcqSingle(1), makeMcqSingle(2, "b", { status: "pending" })]
+    }))
+    expect(await screen.findByRole("heading", { name: "Lembar Publik" })).toBeInTheDocument()
+    expect(calls.map((call) => call.route)).toEqual([EXAM])
+    for (const text of ["Soal nomor 1", "LEMBAR JAWABAN", "KUNCI JAWABAN", "PEMBAHASAN"]) {
+      expect(screen.getByText(text)).toBeInTheDocument()
+    }
+    expect(screen.queryByText("Soal nomor 2")).toBeNull()
+    const lj = within(document.querySelector<HTMLElement>("[data-print-section=\"lj\"]")!)
+    expect([lj.getByText("A"), lj.getByText("D")]).toHaveLength(2)
   })
 
-  it("loader throws PublicShareNotFoundError on API 404", async () => {
-    mockPublicExamGet.mockResolvedValueOnce(
-      Either.left(new ApiClientError({ message: "Not found", code: "NOT_FOUND", status: 404 }))
-    )
-    const loader = (Route as unknown as { options: RouteOptions }).options.loader
-
-    await expect(loader({ params: { slug: "missing" } })).rejects.toMatchObject({
-      name: "PublicShareNotFoundError"
-    })
+  it("sets link preview tags that keep the slug private", async () => {
+    const title = "Bahasa Indonesia / Kelas 5 / Ulangan Harian"
+    await open(publicExam({ title: "Bahasa Indonesia / Kelas 5 / formatif" }))
+    expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument()
+    expect(document.title).toBe(title)
+    expect(meta("description")).toMatch(/Kelas 6 SD.*siap cetak/)
+    expect(["og:title", "og:image", "og:image:type", "og:type", "og:locale", "og:url"].map((key) => meta(key)))
+      .toEqual([title, "http://localhost:3000/og.png", "image/png", "website", "id_ID", "http://localhost:3000/"])
+    expect(document.head.querySelector("link[rel=\"canonical\"]")).toHaveAttribute("href", "http://localhost:3000/")
   })
 
-  it("error page shows friendly not-found copy with login CTA", () => {
-    renderError(Object.assign(new Error("Public exam not found"), { name: "PublicShareNotFoundError" }))
+  it("renders math in questions, options and pembahasan", async () => {
+    const question = {
+      ...makeMcqSingle(1),
+      text: "Hitung $\\frac{3}{4}$.",
+      options: { a: "$15$", b: "1", c: "2", d: "3" }
+    }
+    const { container } = await open(publicExam({ questions: [question], discussionMd: "Gunakan $\\frac{1}{2}$." }))
+    await screen.findByText("PEMBAHASAN")
+    expect(container.querySelectorAll(".katex")).toHaveLength(3)
+    expect(container.textContent).not.toContain("$")
+  })
 
-    expect(screen.getByText("Lembar tidak ditemukan")).toBeInTheDocument()
+  it("downloads and prints through the public link", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:exam")
+    URL.revokeObjectURL = vi.fn()
+    HTMLAnchorElement.prototype.click = vi.fn()
+    const print = vi.spyOn(window, "print").mockImplementation(() => {})
+    const { calls } = await open(publicExam({ discussionMd: null }))
+    await click("Unduh / Cetak")
+    expect(screen.queryByText("PEMBAHASAN")).toBeNull()
+    expect(screen.getByLabelText("Pembahasan")).toBeDisabled()
+    await click("Unduh PDF Soal")
+
+    await click("Unduh / Cetak")
+    fireEvent.click(screen.getByLabelText("Kartu soal"))
+    await click(/Unduh DOCX Kartu soal/)
+    fireEvent.mouseDown(screen.getByRole("tab", { name: /kunci/i }))
+    await click("Unduh / Cetak")
+    await click("Unduh PDF Kunci Jawaban")
+    await click("Unduh / Cetak")
+    await click("Cetak Kunci Jawaban")
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1))
+    window.dispatchEvent(new Event("afterprint"))
+
+    expect(calls.filter((call) => call.route === EXPORT).map((call) => call.query.toString())).toEqual([
+      "format=pdf&variant=soal",
+      "format=docx&variant=kartu_soal",
+      "format=pdf&variant=kunci"
+    ])
+  })
+
+  it("explains a missing or private sheet", async () => {
+    await openFailing(apiError(404, "Not found", "NOT_FOUND"))
+    await waitFor(() => expect(screen.getByText("Lembar tidak ditemukan")).toBeInTheDocument())
     expect(screen.getByText(/tidak lagi publik/i)).toBeInTheDocument()
     expect(screen.getByRole("link", { name: /halaman login/i })).toHaveAttribute("href", "/")
   })
 
-  it("sets a preview title, description, and image for the shared sheet", () => {
-    renderPage()
-
-    expect(document.title).toBe("Lembar Publik Bahasa Indonesia")
-    expect(document.querySelector("meta[name=\"description\"]")?.getAttribute("content")).toContain("Kelas 6 SD")
-    expect(document.querySelector("meta[name=\"description\"]")?.getAttribute("content")?.toLowerCase()).toContain(
-      "siap cetak"
-    )
-    expect(document.querySelector("meta[property=\"og:image\"]")?.getAttribute("content")).toContain("/og.png")
-    expect(document.querySelector("meta[property=\"og:title\"]")?.getAttribute("content")).toBe(
-      "Lembar Publik Bahasa Indonesia"
-    )
-    expect(document.querySelector("meta[property=\"og:url\"]")?.getAttribute("content")).toBe(
-      "http://localhost:3000/"
-    )
-    expect(document.querySelector("meta[property=\"og:image:type\"]")?.getAttribute("content")).toBe("image/png")
-    expect(document.querySelector("meta[property=\"og:type\"]")?.getAttribute("content")).toBe("website")
-    expect(document.querySelector("meta[property=\"og:locale\"]")?.getAttribute("content")).toBe("id_ID")
-    expect(document.querySelector("link[rel=\"canonical\"]")?.getAttribute("href")).toBe(
-      "http://localhost:3000/"
-    )
-  })
-
-  it("shows students the exam type in Indonesian for sheets titled with its code", () => {
-    mockLoaderData = makePublicExam({ title: "Bahasa Indonesia / Kelas 5 / formatif" })
-    renderPage()
-
-    expect(screen.getByRole("heading", { name: "Bahasa Indonesia / Kelas 5 / Ulangan Harian" })).toBeInTheDocument()
-    expect(document.title).toBe("Bahasa Indonesia / Kelas 5 / Ulangan Harian")
-  })
-
-  it("renders exam sheet sections without auth context", () => {
-    renderPage()
-
-    expect(screen.getByText("Lembar Publik Bahasa Indonesia")).toBeInTheDocument()
-    expect(screen.getByText("LEMBAR JAWABAN")).toBeInTheDocument()
-    expect(screen.getByText("KUNCI JAWABAN")).toBeInTheDocument()
-    expect(screen.getByText("PEMBAHASAN")).toBeInTheDocument()
-  })
-
-  it("lembar jawaban section renders MCQ bubble rows", () => {
-    renderPage()
-
-    const ljSection = document.querySelector("[data-print-section=\"lj\"]")
-    expect(ljSection).not.toBeNull()
-    expect(within(ljSection as HTMLElement).getByText("A")).toBeInTheDocument()
-    expect(within(ljSection as HTMLElement).getByText("D")).toBeInTheDocument()
-  })
-
-  it("hides pembahasan and disables its export when discussionMd is null", async () => {
-    const user = userEvent.setup()
-    mockLoaderData = makePublicExam({ discussionMd: null })
-    renderPage()
-
-    expect(screen.queryByText("PEMBAHASAN")).not.toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: "Unduh / Cetak" }))
-    expect(screen.getByRole("radio", { name: "Pembahasan" })).toBeDisabled()
-  })
-
-  it("export menu Cetak calls window.print", async () => {
-    const printSpy = vi.spyOn(window, "print").mockImplementation(() => {})
-    const user = userEvent.setup()
-    renderPage()
-
-    await user.click(screen.getByRole("button", { name: "Unduh / Cetak" }))
-    await user.click(screen.getByRole("button", { name: "Cetak Soal" }))
-    await waitFor(() => {
-      expect(printSpy).toHaveBeenCalledTimes(1)
-    })
-  })
-
-  it("export menu PDF action calls api.publicExams.export with soal variant", async () => {
-    const user = userEvent.setup()
-    renderPage()
-
-    await user.click(screen.getByRole("button", { name: "Unduh / Cetak" }))
-    await user.click(screen.getByRole("button", { name: "Unduh PDF Soal" }))
-
-    expect(mockPublicExamExport).toHaveBeenCalledWith("share-abc123", "pdf", "soal")
-  })
-
-  it("downloads kisi-kisi and kartu soal as docx", async () => {
-    const user = userEvent.setup()
-    renderPage()
-
-    for (const part of ["Kisi-kisi", "Kartu soal"]) {
-      await user.click(screen.getByRole("button", { name: "Unduh / Cetak" }))
-      await user.click(screen.getByRole("radio", { name: part }))
-      await user.click(screen.getByRole("button", { name: new RegExp(`Unduh DOCX ${part}`) }))
-    }
-
-    expect(mockPublicExamExport).toHaveBeenNthCalledWith(1, "share-abc123", "docx", "kisi_kisi")
-    expect(mockPublicExamExport).toHaveBeenNthCalledWith(2, "share-abc123", "docx", "kartu_soal")
-  })
-
-  it("exports the kunci variant from the Kunci tab", async () => {
-    const user = userEvent.setup()
-    renderPage()
-
-    await user.click(screen.getByRole("tab", { name: /kunci/i }))
-    await user.click(screen.getByRole("button", { name: "Unduh / Cetak" }))
-    await user.click(screen.getByRole("button", { name: "Unduh PDF Kunci Jawaban" }))
-    expect(mockPublicExamExport).toHaveBeenCalledWith("share-abc123", "pdf", "kunci")
-  })
-
-  it("renders LaTeX in public question text and options", () => {
-    const question = makeMcqSingle(1, "a", { examId: "public-exam-1", now: "2026-05-08T00:00:00.000Z" })
-
-    mockLoaderData = makePublicExam({
-      subject: "matematika",
-      questions: [{
-        ...question,
-        text: "Hitung $\\frac{3}{4}$ dari 20.",
-        options: { a: "$15$", b: "$10$", c: "$5$", d: "$20$" }
-      }]
-    })
-
-    const { container } = renderPage()
-
-    expect(container.querySelectorAll(".katex").length).toBeGreaterThan(1)
-    expect(container.textContent).not.toContain("$")
-  })
-
-  it("renders LaTeX in public pembahasan markdown", () => {
-    mockLoaderData = makePublicExam({
-      subject: "matematika",
-      discussionMd: "## 1. Pecahan\n**Jawaban Benar: A**\n\nGunakan $\\frac{1}{2}$ bagian."
-    })
-
-    const { container } = renderPage()
-
-    expect(container.querySelector(".katex")).not.toBeNull()
-    expect(container.textContent).not.toContain("$")
-  })
-
-  it("does not render pending questions in the sheet", () => {
-    mockLoaderData = makePublicExam({
-      questions: [
-        makeMcqSingle(1, "a", { examId: "public-exam-1", now: "2026-05-08T00:00:00.000Z", status: "accepted" }),
-        makeMcqSingle(2, "b", { examId: "public-exam-1", now: "2026-05-08T00:00:00.000Z", status: "pending" })
-      ]
-    })
-    renderPage()
-
-    const soalSection = document.querySelector("[data-print-section=\"soal\"]")
-    expect(soalSection?.textContent).toContain("Soal nomor 1")
-    expect(soalSection?.textContent).not.toContain("Soal nomor 2")
+  it("offers a reload when loading fails", async () => {
+    await openFailing(offline)
+    await waitFor(() => expect(screen.getByRole("button", { name: "Muat ulang" })).toBeInTheDocument())
+    expect(screen.getByText(/Gagal memuat lembar publik/)).toBeInTheDocument()
   })
 })

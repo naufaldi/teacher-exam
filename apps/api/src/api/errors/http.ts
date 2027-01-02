@@ -7,15 +7,6 @@ export class ApiUnauthorizedSimple extends Schema.TaggedError<ApiUnauthorizedSim
   HttpApiSchema.annotations({ status: 401 })
 ) {}
 
-export class ApiUnauthorizedWithCode extends Schema.TaggedError<ApiUnauthorizedWithCode>()(
-  "ApiUnauthorizedWithCode",
-  {
-    error: Schema.Literal("Unauthorized"),
-    code: Schema.Literal("UNAUTHORIZED")
-  },
-  HttpApiSchema.annotations({ status: 401 })
-) {}
-
 export class ApiNotFound extends Schema.TaggedError<ApiNotFound>()(
   "ApiNotFound",
   {
@@ -168,15 +159,6 @@ export class ApiPublicExamNotFound extends Schema.TaggedError<ApiPublicExamNotFo
 export class ApiInvalidJsonBody400 extends Schema.TaggedError<ApiInvalidJsonBody400>()(
   "ApiInvalidJsonBody400",
   { error: Schema.Literal("Invalid JSON body") },
-  HttpApiSchema.annotations({ status: 400 })
-) {}
-
-export class ApiInvalidJsonBodyWithCode extends Schema.TaggedError<ApiInvalidJsonBodyWithCode>()(
-  "ApiInvalidJsonBodyWithCode",
-  {
-    error: Schema.Literal("Invalid JSON body"),
-    code: Schema.Literal("BAD_REQUEST")
-  },
   HttpApiSchema.annotations({ status: 400 })
 ) {}
 
