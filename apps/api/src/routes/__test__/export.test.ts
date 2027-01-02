@@ -85,7 +85,8 @@ it("exports a shared exam anonymously without the owner's details", async () => 
 it("refuses anonymous callers, drafts and other teachers' exams", async () => {
   const { app, calls } = setup({ status: "draft" })
   expect((await app.get(path, { as: null })).status).toBe(401)
-  await expectError(app.get(path, { as: "other" }), 404, notFound())
+  const theirs = app.seed.exam({ userId: "other", status: "final" })
+  await expectError(app.get(`/exams/${theirs.id}/export?format=pdf`), 404, notFound())
   await expectError(app.get("/exams/none/export?format=pdf"), 404, notFound())
   for (const url of [path, "/exams/e/export?format=docx&variant=kisi_kisi"]) {
     await expectError(app.get(url), 400, {
