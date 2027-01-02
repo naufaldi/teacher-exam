@@ -1,11 +1,11 @@
-import { exams, questions } from "@teacher-exam/db"
+import { type exams, questions } from "@teacher-exam/db"
 import type { ExamGenerateConfig, Grade, SourceMode } from "@teacher-exam/shared"
 import { brandPdfUploadId, GradeSchema, normalizeExamType, resolveExamSubjectLabel } from "@teacher-exam/shared"
-import { and, eq } from "drizzle-orm"
+import { eq } from "drizzle-orm"
 import { Effect, Schema } from "effect"
-import type { ApiDatabaseError } from "../api/errors/http"
 import { runDb } from "../api/lib/db-effect"
 import { DbClient } from "../api/services/db"
+import { requireOwnedExam } from "./exams-query"
 
 type ExamRow = typeof exams.$inferSelect
 
@@ -36,23 +36,17 @@ function sourceFields(row: ExamRow, topics: ReadonlyArray<string>) {
   return { sourceMode, ...(row.subject ? { subject: row.subject } : {}), ...pdf }
 }
 
-/** Reads the Generate settings of an exam the user owns; null when it is missing or belongs to someone else. */
-export function fetchExamGenerateConfig(
-  userId: string,
-  examId: string
-): Effect.Effect<ExamGenerateConfig | null, ApiDatabaseError, DbClient> {
+/** Reads the Generate settings of an exam the signed-in user owns. */
+export function fetchExamGenerateConfig(examId: string) {
   return Effect.gen(function*() {
     const db = yield* DbClient
-    const [row] = yield* runDb(
-      db.select().from(exams).where(and(eq(exams.id, examId), eq(exams.userId, userId))).limit(1)
-    )
-    if (!row) return null
+    const row = yield* requireOwnedExam(examId, `Exam ${examId} not found`)
     const questionRows = yield* runDb(
       db.select({ type: questions.type }).from(questions).where(eq(questions.examId, row.id))
     )
     const topics = row.topics.filter((topic) => topic.trim() !== "")
     const grade: Grade = isGrade(row.grade) ? row.grade : 1
-    return {
+    const config: ExamGenerateConfig = {
       title: row.title,
       ...sourceFields(row, topics),
       grade,
@@ -63,5 +57,6 @@ export function fetchExamGenerateConfig(
       ...(row.classContext ? { classContext: row.classContext.slice(0, 4000) } : {}),
       ...countQuestions(questionRows.map((question) => question.type))
     }
+    return config
   })
 }

@@ -5,20 +5,20 @@ import {
   BLANK_SCHOOL_NAME,
   displayExamTitle,
   type ExportFormat,
-  type ExportVariant,
+  type ExportUrlParams,
   resolveExamSchoolName,
   resolveExamSubjectLabel,
   type SchoolKop
 } from "@teacher-exam/shared"
 import { eq } from "drizzle-orm"
-import { Effect, Match, Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { fetchExamWithQuestions, fetchPublicExamWithQuestions } from "../../lib/exams-query"
 import { TeacherExamApi } from "../definition"
-import { ApiBadRequest, ApiExportFailed, ApiNotFound } from "../errors/http"
+import { ApiExportFailed } from "../errors/http"
 import { runDb } from "../lib/db-effect"
-import { CurrentUser } from "../middleware/auth"
-import { DbClient } from "../services/db"
-import { type ExportError, ExportService } from "../services/export-service"
+import { userContext } from "../lib/route-kit"
+import { ExportService, type ExportServiceApi } from "../services/export-service"
+import { badRequest, notFound } from "./http-errors"
 
 const UserKopRowSchema = Schema.Struct({
   school: Schema.optional(Schema.NullOr(Schema.String)),
@@ -26,75 +26,53 @@ const UserKopRowSchema = Schema.Struct({
   schoolLogo: Schema.optional(Schema.NullOr(Schema.String))
 })
 
-const DEFAULT_VARIANT: ExportVariant = "soal"
-const EXPORT_FAILED_MESSAGE = "Berkas gagal dibuat. Coba unduh lagi sebentar lagi."
-
-const exportFailed = (e: ExportError) =>
-  Effect.zipRight(
-    Effect.logWarning("export_failed", { reason: e.reason }),
-    Effect.fail(new ApiExportFailed({ error: EXPORT_FAILED_MESSAGE, code: "EXPORT_FAILED" }))
-  )
-
-function contentTypeFor(format: ExportFormat): string {
-  return format === "pdf"
-    ? "application/pdf"
-    : "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-}
-
-function fileExtensionFor(format: ExportFormat): string {
-  return format === "pdf" ? "pdf" : "docx"
-}
-
-function sanitizeFileName(name: string): string {
-  return name.replaceAll(/[^\w\-.\s]/g, "").trim().replaceAll(/\s+/g, "_").slice(0, 80)
-}
-
-function variantFileToken(variant: ExportVariant): string {
-  return Match.value(variant).pipe(
-    Match.when("kisi_kisi", () => "-kisi-kisi"),
-    Match.when("kartu_soal", () => "-kartu-soal"),
-    Match.when("soal", () => ""),
-    Match.when("lembar_jawaban", () => "-lembar-jawaban"),
-    Match.when("soal_lembar_jawaban", () => "-soal-lembar-jawaban"),
-    Match.when("kunci", () => "-kunci"),
-    Match.when("pembahasan", () => "-pembahasan"),
-    Match.exhaustive
-  )
-}
-
-function buildBinaryResponse(
-  bytes: Uint8Array,
-  format: ExportFormat,
-  examTitle: string,
-  variant: ExportVariant
-): Response {
-  const ext = fileExtensionFor(format)
-  const base = sanitizeFileName(examTitle) || "ujian"
-  const fileName = `${base}${variantFileToken(variant)}.${ext}`
-  return new Response(bytes, {
-    status: 200,
-    headers: {
-      "Content-Type": contentTypeFor(format),
-      "Content-Disposition": `attachment; filename="${fileName}"`,
-      "Content-Length": String(bytes.byteLength)
-    }
-  })
-}
-
-function resolveVariant(input: ExportVariant | undefined): ExportVariant {
-  return input ?? DEFAULT_VARIANT
+const CONTENT_TYPES: Record<ExportFormat, string> = {
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 }
 
 function kopFromUserRow(row: unknown, exam: { status: string; schoolName: string | null }): SchoolKop {
   const decoded = Schema.decodeUnknownEither(UserKopRowSchema)(row ?? {})
-  const school = decoded._tag === "Right" ? decoded.right.school ?? null : null
-  const address = decoded._tag === "Right" ? decoded.right.schoolAddress ?? null : null
-  const logo = decoded._tag === "Right" ? decoded.right.schoolLogo ?? null : null
+  const kop = decoded._tag === "Right" ? decoded.right : {}
   return {
-    name: resolveExamSchoolName(exam, school) || BLANK_SCHOOL_NAME,
-    address: address?.trim() ?? "",
-    logoDataUrl: logo
+    name: resolveExamSchoolName(exam, kop.school ?? null) || BLANK_SCHOOL_NAME,
+    address: kop.schoolAddress?.trim() ?? "",
+    logoDataUrl: kop.schoolLogo ?? null
   }
+}
+
+function download(
+  exam: Parameters<ExportServiceApi["exportExamPdf"]>[0],
+  title: string,
+  { format, variant = "soal" }: ExportUrlParams
+) {
+  return Effect.gen(function*() {
+    const exportService = yield* ExportService
+    const render = format === "pdf"
+      ? exportService.exportExamPdf(exam, { variant })
+      : exportService.exportExamDocx(exam, { variant })
+    const bytes = yield* render.pipe(
+      Effect.catchTag("ExportError", (e) =>
+        Effect.zipRight(
+          Effect.logWarning("export_failed", { reason: e.reason }),
+          Effect.fail(
+            new ApiExportFailed({ error: "Berkas gagal dibuat. Coba unduh lagi sebentar lagi.", code: "EXPORT_FAILED" })
+          )
+        ))
+    )
+    const base = title.replaceAll(/[^\w\-.\s]/g, "").trim().replaceAll(/\s+/g, "_").slice(0, 80) || "ujian"
+    const token = variant === "soal" ? "" : `-${variant.replaceAll("_", "-")}`
+    return HttpServerResponse.fromWeb(
+      new Response(bytes, {
+        status: 200,
+        headers: {
+          "Content-Type": CONTENT_TYPES[format],
+          "Content-Disposition": `attachment; filename="${base}${token}.${format}"`,
+          "Content-Length": String(bytes.byteLength)
+        }
+      })
+    )
+  })
 }
 
 export const ExportsLive = HttpApiBuilder.group(
@@ -103,39 +81,13 @@ export const ExportsLive = HttpApiBuilder.group(
   (handlers) =>
     handlers.handleRaw("exportExam", ({ path, urlParams }) =>
       Effect.gen(function*() {
-        const { userId } = yield* CurrentUser
-        const exportService = yield* ExportService
-        const format = urlParams.format
-        const variant = resolveVariant(urlParams.variant)
-
+        const { db, userId } = yield* userContext
         const exam = yield* fetchExamWithQuestions(path.id)
-        if (!exam || exam.userId !== userId) {
-          return yield* Effect.fail(
-            new ApiNotFound({ error: "Exam not found", code: "NOT_FOUND" })
-          )
-        }
-        if (exam.status !== "final") {
-          return yield* Effect.fail(
-            new ApiBadRequest({
-              error: "Exam must be finalized before exporting",
-              code: "BAD_REQUEST"
-            })
-          )
-        }
-
-        const db = yield* DbClient
-        const userRows = yield* runDb(
-          db.select().from(user).where(eq(user.id, userId)).limit(1)
-        )
-        const examWithKop = { ...exam, kop: kopFromUserRow(userRows[0], exam) }
-
-        const bytes = yield* (format === "pdf"
-          ? exportService.exportExamPdf(examWithKop, { variant })
-          : exportService.exportExamDocx(examWithKop, { variant })).pipe(
-            Effect.catchTag("ExportError", (e) => exportFailed(e))
-          )
-
-        return HttpServerResponse.fromWeb(buildBinaryResponse(bytes, format, displayExamTitle(exam.title), variant))
+        if (!exam || exam.userId !== userId) return yield* notFound("Exam not found")
+        if (exam.status !== "final") return yield* badRequest("Exam must be finalized before exporting")
+        const [owner] = yield* runDb(db.select().from(user).where(eq(user.id, userId)).limit(1))
+        const examWithKop = { ...exam, kop: kopFromUserRow(owner, exam) }
+      return yield* download(examWithKop, displayExamTitle(exam.title), urlParams)
       }))
 )
 
@@ -145,24 +97,8 @@ export const PublicExportsLive = HttpApiBuilder.group(
   (handlers) =>
     handlers.handleRaw("exportPublicExam", ({ path, urlParams }) =>
       Effect.gen(function*() {
-        const exportService = yield* ExportService
-        const format = urlParams.format
-        const variant = resolveVariant(urlParams.variant)
-
         const exam = yield* fetchPublicExamWithQuestions(path.slug)
-        if (!exam) {
-          return yield* Effect.fail(
-            new ApiNotFound({ error: "Public exam not found", code: "NOT_FOUND" })
-          )
-        }
-
-        const bytes = yield* (format === "pdf"
-          ? exportService.exportExamPdf(exam, { variant })
-          : exportService.exportExamDocx(exam, { variant })).pipe(
-            Effect.catchTag("ExportError", (e) => exportFailed(e))
-          )
-
-        const title = `${resolveExamSubjectLabel(exam)} · Kelas ${exam.grade}`
-        return HttpServerResponse.fromWeb(buildBinaryResponse(bytes, format, title, variant))
+        if (!exam) return yield* notFound("Public exam not found")
+        return yield* download(exam, `${resolveExamSubjectLabel(exam)} · Kelas ${exam.grade}`, urlParams)
       }))
 )

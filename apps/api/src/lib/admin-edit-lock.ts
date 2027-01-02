@@ -5,7 +5,7 @@ import { Effect } from "effect"
 import type { ApiDatabaseError } from "../api/errors/http"
 import { runDb } from "../api/lib/db-effect"
 import { DbClient } from "../api/services/db"
-import { examHasActiveSession } from "./exams-query"
+import { activeSession, examHasActiveSession } from "./exams-query"
 
 export interface ExamEditLocks {
   readonly examLock: AdminEditLock
@@ -31,7 +31,7 @@ export function examEditLocks(examId: string): Effect.Effect<ExamEditLocks, ApiD
 
 /** SQL form of `examHasActiveSession`, for guarding a write to `exams` inside a batch. */
 export const noActiveSession = () =>
-  sql`not exists (select 1 from "exam_sessions" where "exam_sessions"."exam_id" = "exams"."id" and "exam_sessions"."status" != 'closed' and "exam_sessions"."closes_at" > ${Date.now()})`
+  sql`not exists (select 1 from "exam_sessions" where ${activeSession(sql.raw("\"exams\".\"id\""))})`
 
 /** Guards a write to `exams` so that it applies only while no student attempted the exam. */
 export const noExamAttempts = () =>

@@ -44,14 +44,12 @@ import { SuperAdminAuthorizationLive } from "../middleware/super-admin"
 import { type AiClient, TestAiLayer } from "../services/ai"
 import type { AuthService } from "../services/auth-service"
 import { AuthServiceLive } from "../services/auth-service"
-import { type BankService, BankServiceLive } from "../services/bank-service"
 import { type CurriculumService, TestCurriculumLayer } from "../services/curriculum-service"
 import type { DbClient } from "../services/db"
 import type { ExportService } from "../services/export-service"
 import { ExportServiceLive } from "../services/export-service"
 import { FilesystemObjectStorageLive } from "../services/object-storage-filesystem"
 import { TestSoalImageModelLive } from "../services/soal-image-model"
-import { type TemplateService, TemplateServiceLive } from "../services/template-service"
 import { createTestDbLayer, TestSqlLayer } from "../services/test-db"
 
 import type { AiService } from "../../services/AiService"
@@ -149,8 +147,6 @@ export function createHttpApiTestLayer(opts: {
   curriculumLayer?: Layer.Layer<CurriculumService>
   exportServiceLayer?: Layer.Layer<ExportService>
   dbLayer?: Layer.Layer<DbClient | SqlClient>
-  bankServiceLayer?: Layer.Layer<BankService>
-  templateServiceLayer?: Layer.Layer<TemplateService>
 } = {}) {
   const dbLayer = opts.dbLayer ?? Layer.merge(TestDbLayer, TestSqlLayer)
   const apiLayer = HttpApiBuilder.api(TeacherExamApi).pipe(
@@ -175,8 +171,6 @@ export function createHttpApiTestLayer(opts: {
     dbLayer,
     TestAiLayer(opts.aiService ?? defaultTestAiService),
     TestSoalImageModelLive,
-    opts.bankServiceLayer ?? BankServiceLive.pipe(Layer.provide(dbLayer)),
-    opts.templateServiceLayer ?? TemplateServiceLive.pipe(Layer.provide(dbLayer)),
     FilesystemObjectStorageLive.pipe(Layer.provide(NodeContext.layer)),
     opts.exportServiceLayer ?? ExportServiceLive,
     opts.curriculumLayer ?? TestCurriculumLayer(),

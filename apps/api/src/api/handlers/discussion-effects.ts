@@ -1,12 +1,10 @@
 import { exams } from "@teacher-exam/db"
 import { UpdateDiscussionInputSchema } from "@teacher-exam/shared"
-import { and, eq, sql } from "drizzle-orm"
+import { sql } from "drizzle-orm"
 import { Effect } from "effect"
-import { fetchExamWithQuestions } from "../../lib/exams-query"
-import { runDb } from "../lib/db-effect"
+import { fetchExamWithQuestions, ownedExam } from "../../lib/exams-query"
+import { findOne, userContext } from "../lib/route-kit"
 import { decodeOrFail422 } from "../lib/validate-payload"
-import { CurrentUser } from "../middleware/auth"
-import { DbClient } from "../services/db"
 import { notFound } from "./http-errors"
 
 /** Exam columns to write after its questions change, flagging any existing pembahasan as outdated. */
@@ -20,15 +18,14 @@ export function questionsChanged() {
 /** Saves a teacher-edited pembahasan for a sheet they own. */
 export const saveDiscussion = (id: string, payload: unknown) =>
   Effect.gen(function*() {
-    const { userId } = yield* CurrentUser
-    const db = yield* DbClient
+    const { db, userId } = yield* userContext
     const { discussionMd } = yield* decodeOrFail422(UpdateDiscussionInputSchema, payload)
-    const updated = yield* runDb(
+    yield* findOne(
       db.update(exams)
         .set({ discussionMd, discussionStale: false, updatedAt: new Date() })
-        .where(and(eq(exams.id, id), eq(exams.userId, userId)))
-        .returning({ id: exams.id })
+        .where(ownedExam(id, userId))
+        .returning({ id: exams.id }),
+      "Exam not found"
     )
-    const exam = updated.length > 0 ? yield* fetchExamWithQuestions(id) : null
-    return exam ?? (yield* notFound("Exam not found"))
+    return (yield* fetchExamWithQuestions(id)) ?? (yield* notFound("Exam not found"))
   })

@@ -1,20 +1,22 @@
 import { exams, examSessions, questions } from "@teacher-exam/db"
-import { ExamIdSchema, normalizeExamType, normalizeStoredExamDate, UserIdSchema } from "@teacher-exam/shared"
-import type { Exam, ExamWithQuestions, PublicExam, PublicExamWithQuestions } from "@teacher-exam/shared"
-import { eq } from "drizzle-orm"
-import type { InferSelectModel } from "drizzle-orm"
-import { Effect, Schema } from "effect"
+import { brandExamId, brandUserId, normalizeExamType, normalizeStoredExamDate } from "@teacher-exam/shared"
+import type { Exam, ExamWithQuestions, PublicExam, PublicExamWithQuestions, Question } from "@teacher-exam/shared"
+import { and, eq, type SQL, sql } from "drizzle-orm"
+import { Effect } from "effect"
 import type { ApiDatabaseError } from "../api/errors/http"
 import { runDb } from "../api/lib/db-effect"
+import { findOne, userContext } from "../api/lib/route-kit"
 import { DbClient } from "../api/services/db"
 import { rowToQuestion } from "./question-mapper"
 
-type ExamRow = InferSelectModel<typeof exams>
+type ExamRow = typeof exams.$inferSelect
 
-export function toExam(row: ExamRow): Exam & Pick<ExamWithQuestions, "discussionMd"> {
+const iso = (value: Date) => value instanceof Date ? value.toISOString() : String(value)
+const isoOrNull = (value: Date | null) => value instanceof Date ? value.toISOString() : value ?? null
+
+function examContent(row: ExamRow): Omit<PublicExam, "publishedAt"> {
   return {
-    id: Schema.decodeSync(ExamIdSchema)(row.id),
-    userId: Schema.decodeSync(UserIdSchema)(row.userId),
+    id: brandExamId(row.id),
     title: row.title,
     subject: row.subject ?? null,
     subjectLabel: row.subjectLabel ?? null,
@@ -32,83 +34,105 @@ export function toExam(row: ExamRow): Exam & Pick<ExamWithQuestions, "discussion
     instructions: row.instructions ?? null,
     classContext: row.classContext ?? null,
     discussionMd: row.discussionMd ?? null,
-    ...(row.discussionStale ? { discussionStale: true } : {}),
-    createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt),
-    updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : String(row.updatedAt),
-    bankedAt: row.bankedAt instanceof Date ? row.bankedAt.toISOString() : row.bankedAt ?? null,
-    publishedAt: row.publishedAt instanceof Date ? row.publishedAt.toISOString() : row.publishedAt ?? null
+    createdAt: iso(row.createdAt),
+    updatedAt: iso(row.updatedAt)
   }
 }
 
-export function toPublicExam(row: ExamRow): PublicExam {
+export function toExam(row: ExamRow): Exam & Pick<ExamWithQuestions, "discussionMd"> {
   return {
-    id: Schema.decodeSync(ExamIdSchema)(row.id),
-    title: row.title,
-    subject: row.subject ?? null,
-    subjectLabel: row.subjectLabel ?? null,
-    grade: row.grade,
-    difficulty: row.difficulty,
-    topics: row.topics as Array<string>,
-    reviewMode: row.reviewMode,
-    status: row.status,
-    schoolName: row.schoolName ?? null,
-    academicYear: row.academicYear ?? null,
-    semester: (row.semester as PublicExam["semester"]) ?? null,
-    examType: normalizeExamType(row.examType),
-    examDate: normalizeStoredExamDate(row.examDate),
-    durationMinutes: row.durationMinutes ?? null,
-    instructions: row.instructions ?? null,
-    classContext: row.classContext ?? null,
-    discussionMd: row.discussionMd ?? null,
-    publishedAt: row.publishedAt instanceof Date ? row.publishedAt.toISOString() : String(row.publishedAt),
-    createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt),
-    updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : String(row.updatedAt)
+    ...examContent(row),
+    userId: brandUserId(row.userId),
+    ...(row.discussionStale ? { discussionStale: true } : {}),
+    bankedAt: isoOrNull(row.bankedAt),
+    publishedAt: isoOrNull(row.publishedAt)
   }
 }
+
+/** Numbers of the placeholders left by a partial generation. */
+export const failedNumbers = (list: ReadonlyArray<Question>) =>
+  list.filter((q) => q.generationFailed === true).map((q) => q.number)
+
+/** Marks an exam whose generation left placeholders. */
+export function generationGaps(list: ReadonlyArray<Question>) {
+  const failedQuestionNumbers = failedNumbers(list)
+  return failedQuestionNumbers.length > 0 ? { generationIncomplete: true, failedQuestionNumbers } : {}
+}
+
+/** Matches exam `id` only when `userId` owns it. */
+export const ownedExam = (id: string, userId: string) => and(eq(exams.id, id), eq(exams.userId, userId))
+
+const ownedExamQuery = (id: string) =>
+  Effect.map(userContext, ({ db, userId }) => db.select().from(exams).where(ownedExam(id, userId)).limit(1))
+
+/** The signed-in user's exam, or undefined. */
+export function findOwnedExam(id: string) {
+  return Effect.gen(function*() {
+    const [row] = yield* runDb(yield* ownedExamQuery(id))
+    return row
+  })
+}
+
+/** The signed-in user's exam, or a 404 carrying `error`. */
+export function requireOwnedExam(id: string, error = "Exam not found") {
+  return Effect.gen(function*() {
+    return yield* findOne(yield* ownedExamQuery(id), error)
+  })
+}
+
+/** The signed-in user's question with its exam, or a 404. */
+export function requireOwnedQuestion(id: string) {
+  return Effect.gen(function*() {
+    const { db, userId } = yield* userContext
+    const { exam, question } = yield* findOne(
+      db.select({ question: questions, exam: exams })
+        .from(questions)
+        .innerJoin(exams, eq(questions.examId, exams.id))
+        .where(and(eq(questions.id, id), eq(exams.userId, userId)))
+        .limit(1),
+      "Question not found"
+    )
+    return { db, row: question, exam }
+  })
+}
+
+/** Question rows of an exam in sheet order. */
+export function fetchQuestionRows(examId: string, filter?: SQL) {
+  return Effect.gen(function*() {
+    const db = yield* DbClient
+    return yield* runDb(
+      db.select().from(questions).where(and(eq(questions.examId, examId), filter)).orderBy(questions.number)
+    )
+  })
+}
+
+/** Questions of an exam in sheet order. */
+export const fetchQuestions = (examId: string) =>
+  Effect.map(fetchQuestionRows(examId), (rows) => rows.map((q) => rowToQuestion(q)))
 
 export function fetchExamWithQuestions(
   examId: string
 ): Effect.Effect<ExamWithQuestions | null, ApiDatabaseError, DbClient> {
   return Effect.gen(function*() {
     const db = yield* DbClient
-    const examRows = yield* runDb(db.select().from(exams).where(eq(exams.id, examId)).limit(1))
-    const examRow = examRows[0]
+    const [examRow] = yield* runDb(db.select().from(exams).where(eq(exams.id, examId)).limit(1))
     if (!examRow) return null
-
-    const questionRows = yield* runDb(
-      db.select().from(questions).where(eq(questions.examId, examId)).orderBy(questions.number)
-    )
-
-    const mappedQuestions = questionRows.map((q) => rowToQuestion(q))
-    const failedQuestionNumbers = mappedQuestions
-      .filter((q) => q.generationFailed === true)
-      .map((q) => q.number)
-    return {
-      ...toExam(examRow),
-      questions: mappedQuestions,
-      ...(failedQuestionNumbers.length > 0
-        ? {
-          generationIncomplete: true,
-          failedQuestionNumbers
-        }
-        : {})
-    }
+    const mapped = yield* fetchQuestions(examId)
+    return { ...toExam(examRow), questions: mapped, ...generationGaps(mapped) }
   })
 }
 
-export function examHasActiveSession(
-  examId: string,
-  now: Date = new Date()
-): Effect.Effect<boolean, ApiDatabaseError, DbClient> {
+/** Matches sessions of `examId` that are neither closed nor past their closing time. */
+export const activeSession = (examId: string | SQL) =>
+  sql`"exam_sessions"."exam_id" = ${examId} and "exam_sessions"."status" != 'closed' and "exam_sessions"."closes_at" > ${Date.now()}`
+
+export function examHasActiveSession(examId: string): Effect.Effect<boolean, ApiDatabaseError, DbClient> {
   return Effect.gen(function*() {
     const db = yield* DbClient
-    const sessionRows = yield* runDb(
-      db
-        .select({ status: examSessions.status, closesAt: examSessions.closesAt })
-        .from(examSessions)
-        .where(eq(examSessions.examId, examId))
+    const rows = yield* runDb(
+      db.select({ id: examSessions.id }).from(examSessions).where(activeSession(examId)).limit(1)
     )
-    return sessionRows.some((row) => row.status !== "closed" && new Date(row.closesAt).getTime() > now.getTime())
+    return rows.length > 0
   })
 }
 
@@ -117,21 +141,10 @@ export function fetchPublicExamWithQuestions(
 ): Effect.Effect<PublicExamWithQuestions | null, ApiDatabaseError, DbClient> {
   return Effect.gen(function*() {
     const db = yield* DbClient
-    const examRows = yield* runDb(
-      db.select().from(exams).where(eq(exams.publicShareSlug, slug)).limit(1)
-    )
-    const examRow = examRows[0]
+    const [examRow] = yield* runDb(db.select().from(exams).where(eq(exams.publicShareSlug, slug)).limit(1))
     if (!examRow || !examRow.isPublic || examRow.publishedAt === null) return null
     if (yield* examHasActiveSession(examRow.id)) return null
-
-    const questionRows = yield* runDb(
-      db.select().from(questions).where(eq(questions.examId, examRow.id)).orderBy(questions.number)
-    )
-
-    const acceptedOnly = questionRows
-      .map((q) => rowToQuestion(q))
-      .filter((q) => q.status === "accepted")
-
-    return { ...toPublicExam(examRow), questions: acceptedOnly }
+    const accepted = (yield* fetchQuestions(examRow.id)).filter((q) => q.status === "accepted")
+    return { ...examContent(examRow), publishedAt: iso(examRow.publishedAt), questions: accepted }
   })
 }

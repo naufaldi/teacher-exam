@@ -28,11 +28,9 @@ import { SuperAdminAuthorizationLive } from "../api/middleware/super-admin"
 import { AiLayer } from "../api/services/ai"
 import { AppConfigLive } from "../api/services/app-config"
 import { AuthServiceLive } from "../api/services/auth-service"
-import { BankServiceLive } from "../api/services/bank-service"
 import type { DbClient } from "../api/services/db"
 import { ExportServiceLive } from "../api/services/export-service"
 import { SoalImageModelLive } from "../api/services/soal-image-model"
-import { TemplateServiceLive } from "../api/services/template-service"
 
 type DatabaseServices = DbClient | SqlClient
 
@@ -64,8 +62,6 @@ export function makeCoreLive(dbLayer: Layer.Layer<DatabaseServices, never, never
     AppConfigLive,
     dbLayer,
     AuthServiceLive,
-    BankServiceLive.pipe(Layer.provide(dbLayer)),
-    TemplateServiceLive.pipe(Layer.provide(dbLayer)),
     ExportServiceLive
   )
 }

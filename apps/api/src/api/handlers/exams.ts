@@ -2,27 +2,32 @@ import * as HttpApiBuilder from "@effect/platform/HttpApiBuilder"
 import * as HttpServerResponse from "@effect/platform/HttpServerResponse"
 import { exams, questions, user } from "@teacher-exam/db"
 import { duplicateExamTitle, resolveExamSubjectLabel, UpdateExamInputSchema } from "@teacher-exam/shared"
-import type { ExamShareResponse, ExamWithQuestions } from "@teacher-exam/shared"
+import type { ExamWithQuestions } from "@teacher-exam/shared"
 import { and, desc, eq, getTableColumns, sql } from "drizzle-orm"
 import { Effect } from "effect"
 import { openTrace, traceOperation } from "../../lib/ai-tracing"
 import { cloneExam, COPIED_EXAM_FIELDS } from "../../lib/exam-clone"
 import { buildExamUpdateData } from "../../lib/exams-mutations"
-import { examHasActiveSession, fetchExamWithQuestions, toExam } from "../../lib/exams-query"
+import {
+  examHasActiveSession,
+  failedNumbers,
+  fetchExamWithQuestions,
+  fetchQuestionRows,
+  fetchQuestions,
+  generationGaps,
+  ownedExam,
+  requireOwnedExam,
+  toExam
+} from "../../lib/exams-query"
 import { getGenerateStreamResponse } from "../../lib/generation-job-service"
 import { buildPembahasanPrompt } from "../../lib/pembahasan-prompt"
 import { mapQuestionRow, rowToQuestion } from "../../lib/question-mapper"
 import { readSnapshot, withoutSnapshot } from "../../lib/question-snapshot"
 import { validateExamCurriculum } from "../../lib/validate-exam-curriculum"
 import { TeacherExamApi } from "../definition"
-import {
-  ApiDatabaseError,
-  ApiDiscussionExists,
-  ApiExamNotFinal,
-  ApiFinalizeNotAllowed,
-  ApiNotFound
-} from "../errors/http"
+import { ApiDiscussionExists, ApiExamNotFinal, ApiFinalizeNotAllowed } from "../errors/http"
 import { runDb } from "../lib/db-effect"
+import { findOne, userContext } from "../lib/route-kit"
 import { runDiscussionSse } from "../lib/sse-discussion"
 import { decodeOrFail422 } from "../lib/validate-payload"
 import { writeBatch } from "../lib/write-batch"
@@ -30,32 +35,27 @@ import { CurrentUser } from "../middleware/auth"
 import { AiClient } from "../services/ai"
 import { DbClient } from "../services/db"
 import { saveDiscussion } from "./discussion-effects"
+import { databaseError, notFound } from "./http-errors"
 
-const requireOwnedExam = (id: string, userId: string) =>
-  Effect.gen(function*() {
-    const db = yield* DbClient
-    const examRows = yield* runDb(
-      db
-        .select()
-        .from(exams)
-        .where(and(eq(exams.id, id), eq(exams.userId, userId)))
-        .limit(1)
-    )
-    const examRow = examRows[0]
-    if (!examRow) {
-      return yield* Effect.fail(
-        new ApiNotFound({ error: "Exam not found", code: "NOT_FOUND" })
-      )
-    }
-    return examRow
-  })
+const examNotFound = notFound("Exam not found")
+
+const reloadExam = (id: string, error: string) =>
+  Effect.flatMap(fetchExamWithQuestions(id), (exam) => exam ? Effect.succeed(exam) : databaseError(error))
+
+const cannotFinalize = (error: string, pendingCount = 0, rejectedCount = 0, failedQuestionNumbers?: Array<number>) =>
+  Effect.fail(
+    new ApiFinalizeNotAllowed({
+      error,
+      code: "FINALIZE_NOT_ALLOWED",
+      details: { pendingCount, rejectedCount, ...(failedQuestionNumbers ? { failedQuestionNumbers } : {}) }
+    })
+  )
 
 export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers) =>
   handlers
     .handle("listExams", () =>
       Effect.gen(function*() {
-        const { userId } = yield* CurrentUser
-        const db = yield* DbClient
+        const { db, userId } = yield* userContext
         const accepted = and(
           eq(questions.examId, exams.id),
           sql`(${exams.status} = 'draft' or ${eq(questions.status, "accepted")})`
@@ -74,296 +74,131 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
       }))
     .handle("getExam", ({ path, urlParams }) =>
       Effect.gen(function*() {
-        const { userId } = yield* CurrentUser
-        const { id } = path
-        const db = yield* DbClient
-
-        const examRows = yield* runDb(
-          db
-            .select()
-            .from(exams)
-            .where(eq(exams.id, id))
-            .limit(1)
+        const { db, userId } = yield* userContext
+        const examRow = yield* findOne(
+          db.select().from(exams).where(eq(exams.id, path.id)).limit(1),
+          "Exam not found"
         )
-
-        const examRow = examRows[0]
-        if (!examRow) {
-          return yield* Effect.fail(
-            new ApiNotFound({ error: "Exam not found", code: "NOT_FOUND" })
-          )
-        }
-
         const isOwner = examRow.userId === userId
-        const isPublicBankSheet = examRow.isPublic &&
-          examRow.status === "final" &&
-          examRow.bankedAt !== null
-
+        const isPublicBankSheet = examRow.isPublic && examRow.status === "final" && examRow.bankedAt !== null
         if (!isOwner && (!isPublicBankSheet || (yield* examHasActiveSession(examRow.id)))) {
-          return yield* Effect.fail(
-            new ApiNotFound({ error: "Exam not found", code: "NOT_FOUND" })
-          )
+          return yield* examNotFound
         }
 
-        const questionRows = yield* runDb(
-          db.select().from(questions).where(eq(questions.examId, id)).orderBy(questions.number)
-        )
-
-        const exam = toExam(examRow)
-        const includeInvalid = urlParams.includeInvalid === "true"
-        const mappedQuestions = includeInvalid ? questionRows.map((q) => mapQuestionRow(q)) : []
-        const questionsForExam = includeInvalid
-          ? mappedQuestions.flatMap((entry) => entry._tag === "question" ? [entry.question] : [])
+        const questionRows = yield* fetchQuestionRows(path.id)
+        const mapped = urlParams.includeInvalid === "true" ? questionRows.map((q) => mapQuestionRow(q)) : undefined
+        const list = mapped
+          ? mapped.flatMap((entry) => entry._tag === "question" ? [entry.question] : [])
           : questionRows.map((q) => rowToQuestion(q))
-        const invalidQuestions = includeInvalid
-          ? mappedQuestions.flatMap((entry) => entry._tag === "invalid" ? [entry.invalid] : [])
-          : []
-        if (!isOwner) {
-          const { userId: _ownerId, ...redacted } = exam
-          const result: ExamWithQuestions = {
-            ...redacted,
-            questions: questionsForExam,
-            ...(invalidQuestions.length > 0 ? { invalidQuestions } : {})
-          }
-          return result
-        }
-        const failedQuestionNumbers = questionsForExam
-          .filter((q) => q.generationFailed === true)
-          .map((q) => q.number)
+        const invalidQuestions = mapped?.flatMap((entry) => entry._tag === "invalid" ? [entry.invalid] : []) ?? []
+        const exam = toExam(examRow)
+        const { userId: _, ...redacted } = exam
         const result: ExamWithQuestions = {
-          ...exam,
-          questions: questionsForExam,
+          ...(isOwner ? exam : redacted),
+          questions: list,
           ...(invalidQuestions.length > 0 ? { invalidQuestions } : {}),
-          ...(failedQuestionNumbers.length > 0
-            ? { generationIncomplete: true, failedQuestionNumbers }
-            : {})
+          ...(isOwner ? generationGaps(list) : {})
         }
         return result
       }))
     .handle("patchExam", ({ path, payload, urlParams }) =>
       Effect.gen(function*() {
-        const { userId } = yield* CurrentUser
-        const { id } = path
-        const db = yield* DbClient
-
+        const { db, userId } = yield* userContext
         const input = yield* decodeOrFail422(UpdateExamInputSchema, payload)
-
-        const current = yield* requireOwnedExam(id, userId)
-
-        const updateData: Record<string, unknown> = { updatedAt: new Date(), ...buildExamUpdateData(input, current) }
-
-        const updatedRows = yield* runDb(
-          db.update(exams).set(updateData).where(and(eq(exams.id, id), eq(exams.userId, userId))).returning()
-        )
-
-        const updatedRow = updatedRows[0]
-        if (!updatedRow) {
-          return yield* Effect.fail(
-            new ApiNotFound({ error: "Exam not found", code: "NOT_FOUND" })
+        const current = yield* requireOwnedExam(path.id)
+        const exam = toExam(
+          yield* findOne(
+            db.update(exams).set({ updatedAt: new Date(), ...buildExamUpdateData(input, current) })
+              .where(ownedExam(path.id, userId)).returning(),
+            "Exam not found"
           )
-        }
-
-        if (urlParams.excludeQuestions === "true") return toExam(updatedRow)
-
-        const questionRows = yield* runDb(
-          db.select().from(questions).where(eq(questions.examId, id)).orderBy(questions.number)
         )
-
-        return {
-          ...toExam(updatedRow),
-          questions: questionRows.map((q) => rowToQuestion(q))
-        }
+        if (urlParams.excludeQuestions === "true") return exam
+        return { ...exam, questions: yield* fetchQuestions(path.id) }
       }))
     .handle("deleteExam", ({ path }) =>
       Effect.gen(function*() {
-        const { userId } = yield* CurrentUser
-        const { id } = path
-        const db = yield* DbClient
-
-        yield* requireOwnedExam(id, userId)
-
-        yield* runDb(
-          db.delete(exams).where(and(eq(exams.id, id), eq(exams.userId, userId)))
+        const { db, userId } = yield* userContext
+        yield* findOne(
+          db.delete(exams).where(ownedExam(path.id, userId)).returning({ id: exams.id }),
+          "Exam not found"
         )
-        return undefined
       }))
     .handle("duplicateExam", ({ path }) =>
       Effect.gen(function*() {
-        const { userId } = yield* CurrentUser
-        const { id } = path
-        const db = yield* DbClient
-
-        const examRow = yield* requireOwnedExam(id, userId)
-
-        const sourceQuestions = yield* runDb(
-          db.select().from(questions).where(eq(questions.examId, id)).orderBy(questions.number)
-        )
-
-        const newExamId = yield* cloneExam(examRow, sourceQuestions, {
-          ownerId: userId,
+        const examRow = yield* requireOwnedExam(path.id)
+        const newExamId = yield* cloneExam(examRow, yield* fetchQuestionRows(path.id), {
+          ownerId: examRow.userId,
           copy: COPIED_EXAM_FIELDS,
           overrides: { title: duplicateExamTitle(examRow) },
           questionStatus: "keep"
         })
-
-        const newExamWithQuestions = yield* fetchExamWithQuestions(newExamId)
-        if (!newExamWithQuestions) {
-          return yield* Effect.fail(
-            new ApiDatabaseError({
-              error: "Failed to retrieve duplicated exam",
-              code: "DATABASE_ERROR"
-            })
-          )
-        }
-        return newExamWithQuestions
+        return yield* reloadExam(newExamId, "Failed to retrieve duplicated exam")
       }))
     .handle("shareExam", ({ path }) =>
       Effect.gen(function*() {
-        const { userId } = yield* CurrentUser
-        const { id } = path
         const db = yield* DbClient
-
-        const examRow = yield* requireOwnedExam(id, userId)
-
+        const examRow = yield* requireOwnedExam(path.id)
         const slug = examRow.publicShareSlug ?? crypto.randomUUID()
         const publishedAt = examRow.publishedAt ?? new Date()
-
         yield* runDb(
-          db
-            .update(exams)
-            .set({
-              isPublic: true,
-              publicShareSlug: slug,
-              publishedAt,
-              updatedAt: new Date()
-            })
-            .where(and(eq(exams.id, id), eq(exams.userId, userId)))
+          db.update(exams)
+            .set({ isPublic: true, publicShareSlug: slug, publishedAt, updatedAt: new Date() })
+            .where(ownedExam(path.id, examRow.userId))
         )
-
-        const result: ExamShareResponse = {
-          slug,
-          publicUrlPath: `/share/${slug}`,
-          publishedAt: publishedAt.toISOString()
-        }
-        return result
+        return { slug, publicUrlPath: `/share/${slug}`, publishedAt: publishedAt.toISOString() }
       }))
     .handle("unshareExam", ({ path }) =>
       Effect.gen(function*() {
-        const { userId } = yield* CurrentUser
-        const { id } = path
-        const db = yield* DbClient
-
-        yield* requireOwnedExam(id, userId)
-
-        yield* runDb(
-          db
-            .update(exams)
-            .set({
-              publicShareSlug: null,
-              publishedAt: null,
-              updatedAt: new Date()
-            })
-            .where(and(eq(exams.id, id), eq(exams.userId, userId)))
+        const { db, userId } = yield* userContext
+        yield* findOne(
+          db.update(exams).set({ publicShareSlug: null, publishedAt: null, updatedAt: new Date() })
+            .where(ownedExam(path.id, userId)).returning({ id: exams.id }),
+          "Exam not found"
         )
       }))
     .handle("validateCurriculum", ({ path }) =>
       Effect.gen(function*() {
-        const { userId } = yield* CurrentUser
-        const { id } = path
         const aiService = yield* AiClient
-
-        const result = yield* traceOperation("exam.validate", validateExamCurriculum(id, userId, aiService), {
+        const result = yield* traceOperation("exam.validate", validateExamCurriculum(path.id, aiService), {
           retrieval: true
-        }).pipe(
-          Effect.mapError(
-            () =>
-              new ApiDatabaseError({
-                error: "Curriculum lookup failed",
-                code: "DATABASE_ERROR"
-              })
-          )
-        )
-        if (!result) {
-          return yield* Effect.fail(
-            new ApiNotFound({ error: "Exam not found", code: "NOT_FOUND" })
-          )
-        }
-        return result
+        }).pipe(Effect.catchAll(() => databaseError("Curriculum lookup failed")))
+        return result ?? (yield* examNotFound)
       }))
-    .handle("finalizeExam", ({ path }) =>
+    .handle("finalizeExam", ({ path: { id } }) =>
       Effect.gen(function*() {
-        const { userId } = yield* CurrentUser
-        const { id } = path
-        const db = yield* DbClient
-
-        const [examRows, questionRows] = yield* Effect.all([
-          runDb(
-            db.select().from(exams).where(and(eq(exams.id, id), eq(exams.userId, userId))).limit(1)
-          ),
-          runDb(db.select().from(questions).where(eq(questions.examId, id)))
-        ])
-
-        if (!examRows[0]) {
-          return yield* Effect.fail(
-            new ApiNotFound({ error: "Exam not found", code: "NOT_FOUND" })
-          )
-        }
-
-        if (questionRows.length === 0) {
-          return yield* Effect.fail(
-            new ApiFinalizeNotAllowed({
-              error: "Exam has no questions to finalize",
-              code: "FINALIZE_NOT_ALLOWED",
-              details: { pendingCount: 0, rejectedCount: 0 }
-            })
-          )
-        }
+        const { db, userId } = yield* userContext
+        const examRow = yield* requireOwnedExam(id)
+        const questionRows = yield* fetchQuestionRows(id)
+        if (questionRows.length === 0) return yield* cannotFinalize("Exam has no questions to finalize")
 
         const mapped = questionRows.map((q) => rowToQuestion(q))
-        const failedQuestionNumbers = mapped
-          .filter((q) => q.generationFailed === true)
-          .map((q) => q.number)
-          .sort((a, b) => a - b)
-        if (failedQuestionNumbers.length > 0) {
-          return yield* Effect.fail(
-            new ApiFinalizeNotAllowed({
-              error: `Soal nomor ${
-                failedQuestionNumbers.join(", ")
-              } belum berhasil dibuat. Buat ulang atau tulis soal itu sebelum finalisasi.`,
-              code: "FINALIZE_NOT_ALLOWED",
-              details: { pendingCount: 0, rejectedCount: 0, failedQuestionNumbers }
-            })
+        const failed = failedNumbers(mapped)
+        if (failed.length > 0) {
+          return yield* cannotFinalize(
+            `Soal nomor ${failed.join(", ")} belum berhasil dibuat. Buat ulang atau tulis soal itu sebelum finalisasi.`,
+            0,
+            0,
+            failed
           )
         }
 
         const pendingCount = questionRows.filter((q) => q.status === "pending").length
         const rejectedCount = questionRows.filter((q) => q.status === "rejected").length
-
         if (pendingCount > 0 || rejectedCount > 0) {
+          if (examRow.reviewMode !== "fast") {
+            return yield* cannotFinalize("Not all questions are accepted", pendingCount, rejectedCount)
+          }
           const flaggedCount = mapped.filter((q) =>
             q.status !== "accepted" && (q.qualityFindings?.length ?? 0) > 0
           ).length
-          if (examRows[0]?.reviewMode === "fast" && flaggedCount > 0) {
-            return yield* Effect.fail(
-              new ApiFinalizeNotAllowed({
-                error: "Terima atau ganti soal yang perlu ditinjau sebelum finalisasi.",
-                code: "FINALIZE_NOT_ALLOWED",
-                details: { pendingCount: flaggedCount, rejectedCount: 0 }
-              })
+          if (flaggedCount > 0) {
+            return yield* cannotFinalize(
+              "Terima atau ganti soal yang perlu ditinjau sebelum finalisasi.",
+              flaggedCount
             )
           }
-          if (examRows[0]?.reviewMode === "fast") {
-            yield* runDb(
-              db.update(questions).set({ status: "accepted" }).where(eq(questions.examId, id))
-            )
-          } else {
-            return yield* Effect.fail(
-              new ApiFinalizeNotAllowed({
-                error: "Not all questions are accepted",
-                code: "FINALIZE_NOT_ALLOWED",
-                details: { pendingCount, rejectedCount }
-              })
-            )
-          }
+          yield* runDb(db.update(questions).set({ status: "accepted" }).where(eq(questions.examId, id)))
         }
 
         yield* writeBatch(
@@ -371,10 +206,8 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
             db.update(questions).set({ payload: withoutSnapshot(row.payload) }).where(eq(questions.id, row.id))
           )
         )
-
         yield* runDb(
-          db
-            .update(exams)
+          db.update(exams)
             .set({
               status: "final",
               schoolName: sql<
@@ -384,62 +217,37 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
               isPublic: true,
               updatedAt: new Date()
             })
-            .where(and(eq(exams.id, id), eq(exams.userId, userId)))
+            .where(ownedExam(id, userId))
         )
-
-        const result = yield* fetchExamWithQuestions(id)
-        if (!result) {
-          return yield* Effect.fail(
-            new ApiDatabaseError({
-              error: "Failed to retrieve finalized exam",
-              code: "DATABASE_ERROR"
-            })
-          )
-        }
-        return result
+        return yield* reloadExam(id, "Failed to retrieve finalized exam")
       }))
     .handle("saveDiscussion", ({ path, payload }) => saveDiscussion(path.id, payload))
-    .handleRaw("discussionExam", ({ path, urlParams }) =>
+    .handleRaw("discussionExam", ({ path: { id }, urlParams }) =>
       Effect.gen(function*() {
-        const { userId } = yield* CurrentUser
-        const { id } = path
+        const { db, userId } = yield* userContext
         const aiService = yield* AiClient
-        const db = yield* DbClient
-
-        const exam = yield* requireOwnedExam(id, userId)
-
+        const exam = yield* requireOwnedExam(id)
         if (exam.status !== "final") {
-          return yield* Effect.fail(
-            new ApiExamNotFinal({
-              error: "Exam must be finalized before generating discussion",
-              code: "EXAM_NOT_FINAL"
-            })
-          )
+          return yield* new ApiExamNotFinal({
+            error: "Exam must be finalized before generating discussion",
+            code: "EXAM_NOT_FINAL"
+          })
         }
-
         if (exam.discussionMd !== null && urlParams.replace !== "true") {
-          return yield* Effect.fail(
-            new ApiDiscussionExists({
-              error: "Discussion already exists for this exam",
-              code: "DISCUSSION_ALREADY_EXISTS"
-            })
-          )
+          return yield* new ApiDiscussionExists({
+            error: "Discussion already exists for this exam",
+            code: "DISCUSSION_ALREADY_EXISTS"
+          })
         }
 
-        const questionRows = yield* runDb(
-          db.select().from(questions).where(eq(questions.examId, id)).orderBy(questions.number)
-        )
-
+        const list = yield* fetchQuestions(id)
         const { system, user } = buildPembahasanPrompt({
           exam: {
-            subject: resolveExamSubjectLabel({
-              subject: exam.subject,
-              subjectLabel: exam.subjectLabel
-            }),
+            subject: resolveExamSubjectLabel({ subject: exam.subject, subjectLabel: exam.subjectLabel }),
             grade: exam.grade,
             examType: exam.examType ?? "formatif"
           },
-          questions: questionRows.map((q) => rowToQuestion(q))
+          questions: list
         })
 
         return HttpServerResponse.fromWeb(runDiscussionSse(
@@ -447,10 +255,9 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
           (discussionMd) =>
             Effect.gen(function*() {
               yield* runDb(
-                db
-                  .update(exams)
+                db.update(exams)
                   .set({ discussionMd, discussionStale: false, updatedAt: new Date() })
-                  .where(and(eq(exams.id, id), eq(exams.userId, userId)))
+                  .where(ownedExam(id, userId))
               )
               const updated = yield* fetchExamWithQuestions(id)
               return JSON.stringify(updated ?? { error: "Failed to retrieve updated exam" })
@@ -459,7 +266,7 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
             subject: exam.subject ?? "custom",
             grade: exam.grade,
             exam_type: exam.examType,
-            questions_count: questionRows.length,
+            questions_count: list.length,
             replaces: exam.discussionMd !== null
           })
         ))
@@ -467,12 +274,5 @@ export const ExamsLive = HttpApiBuilder.group(TeacherExamApi, "exams", (handlers
     .handle("generateStream", ({ path }: { path: { id: string } }) =>
       Effect.gen(function*() {
         const { userId } = yield* CurrentUser
-        const { id } = path
-        const payload = yield* getGenerateStreamResponse(userId, id)
-        if (!payload) {
-          return yield* Effect.fail(
-            new ApiNotFound({ error: "Exam not found", code: "NOT_FOUND" })
-          )
-        }
-        return payload
+        return (yield* getGenerateStreamResponse(userId, path.id)) ?? (yield* examNotFound)
       })))
