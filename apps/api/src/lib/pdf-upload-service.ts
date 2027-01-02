@@ -16,7 +16,7 @@ import { writeBatch } from "../api/lib/write-batch"
 import { DbClient } from "../api/services/db"
 import type { ObjectStorageError } from "../api/services/object-storage"
 import { ObjectStorage } from "../api/services/object-storage"
-import { enqueueIngestJob, runIngestJob } from "../jobs/ingest-worker"
+import { enqueueIngestJob, runIngestJob, tryIngestNow } from "../jobs/ingest-worker"
 import {
   deletePdfWrites,
   guardUploadedFile,
@@ -209,10 +209,12 @@ export function softDeletePdfUpload(
   })
 }
 
+/** Stores an upload and queues its ingest. With `ingestNow` the response is `ready` when ingest succeeds at once. */
 export function createPdfUpload(
   userId: string,
   file: File | ReceivedPdf,
-  pageCountSpeed: ParseSpeeds = ParseSpeeds.Slow
+  pageCountSpeed: ParseSpeeds = ParseSpeeds.Slow,
+  ingestNow = false
 ): Effect.Effect<
   PdfUploadResponse,
   PdfUploadValidationError | ObjectStorageError | ApiDatabaseError,
@@ -246,7 +248,7 @@ export function createPdfUpload(
 
     const jobId = yield* enqueueIngestJob(docId)
 
-    const syncIngest = process.env["DEV_INGEST_SYNC"] === "1" || process.env["NODE_ENV"] === "test"
+    const syncIngest = !ingestNow && (process.env["DEV_INGEST_SYNC"] === "1" || process.env["NODE_ENV"] === "test")
     if (syncIngest) {
       const ingestResult = yield* Effect.either(runIngestJob(docId, jobId))
       if (ingestResult._tag === "Left") {
@@ -266,9 +268,11 @@ export function createPdfUpload(
       }
     }
 
+    const ready = ingestNow && (yield* tryIngestNow(docId, jobId, bytes))
+
     return {
       id: brandedId,
-      status: "processing" as const,
+      status: ready ? "ready" as const : "processing" as const,
       filename: file.name,
       createdAt: now.toISOString()
     }

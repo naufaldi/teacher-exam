@@ -145,6 +145,18 @@ describe("pending PDFs sharing the upload quota", () => {
     expect(mockApi.ai.generate).toHaveBeenCalledWith(expect.objectContaining({ pdfUploadId: "baru" }))
   })
 
+  it("notices a PDF ready after 6.5 seconds within two seconds", async () => {
+    const start = Date.now()
+    mockApi.pdfUploads.get.mockImplementation(async () =>
+      Either.right(
+        Date.now() - start >= 6_500 ? detail("baru", 2) : { status: "processing" }
+      )
+    )
+    await uploadAndGenerate()
+    await flush(6_500)
+    expect(mockApi.ai.generate).toHaveBeenCalledOnce()
+  })
+
   it("ignores an in-flight ready response after leaving the form", async () => {
     const read = pendingApiOk(detail("baru", 2))
     mockApi.pdfUploads.get.mockReturnValueOnce(read.promise)
