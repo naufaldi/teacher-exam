@@ -5,7 +5,7 @@ import { makeExamWithQuestions } from "../../../test/fixtures/exam"
 import { getLoader, mockExamsGet } from "./setup"
 
 it("requests the profile while the exam is loading", async () => {
-  const exam = pendingApiOk(makeExamWithQuestions(["Bab 1"]))
+  const exam = pendingApiOk({ ...makeExamWithQuestions(["Bab 1"]), status: "final" })
   mockExamsGet.mockReturnValueOnce(exam.promise)
   const me = vi.spyOn(api.me, "get")
   mockApiResolvedValueOnce(me, { school: "SD 1" })

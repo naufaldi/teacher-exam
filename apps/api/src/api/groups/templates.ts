@@ -3,6 +3,7 @@ import * as HttpApiGroup from "@effect/platform/HttpApiGroup"
 import * as HttpApiSchema from "@effect/platform/HttpApiSchema"
 import {
   CreateTemplateInputSchema,
+  ExamGenerateConfigSchema,
   ExamTemplateSchema,
   TemplateApplyResponseSchema,
   UpdateTemplateInputSchema
@@ -38,6 +39,11 @@ export const TemplatesGroup = HttpApiGroup.make("templates")
   .add(
     HttpApiEndpoint.post("applyTemplate")`/templates/${idParam}/apply`
       .addSuccess(TemplateApplyResponseSchema)
+      .addError(ApiNotFound, { status: 404 })
+  )
+  .add(
+    HttpApiEndpoint.get("getExamGenerateConfig")`/exams/${idParam}/generate-config`
+      .addSuccess(ExamGenerateConfigSchema)
       .addError(ApiNotFound, { status: 404 })
   )
   .middleware(Authorization)

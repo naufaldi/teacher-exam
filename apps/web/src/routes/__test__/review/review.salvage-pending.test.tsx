@@ -125,7 +125,7 @@ describe("ReviewPage — generation salvage", () => {
     renderReviewPage()
     await screen.findByTestId("fast-regenerate-1")
 
-    const previewBtn = screen.getByRole("button", { name: /preview lembar/i })
+    const previewBtn = screen.getByRole("button", { name: /finalisasi & preview/i })
     expect(previewBtn).toBeDisabled()
   })
 })

@@ -126,6 +126,12 @@ Updated by `scripts/sync-github-progress.mjs` on merged PRs; edit rows here when
 | Extra | — | #397 | Immediate PDF ingest on Workers | open | apps/api/src/__test__/ingest-immediate-workerd.test.ts | — |
 | Extra | — | #398 | Smaller question images | open | apps/web/src/lib/__test__/soal-image-resize.test.ts | — |
 | Extra | — | #399 | Faster page loads | open | apps/web/public/_headers | — |
+| Extra | — | #371 | Let teachers remove, add, reorder and hand-write questions in Review | open | apps/api/src/api/handlers/__test__/questions-compose.test.ts | — |
+| Extra | — | #373 | Fix "Pakai lembar" and make saved sheets easier to find and name | open | apps/web/src/routes/__test__/bank-soal-reuse.test.tsx | — |
+| Extra | — | #374 | Let teachers fix a finalized sheet and keep pembahasan in sync | open | apps/api/src/api/handlers/__test__/discussion-lifecycle.test.ts | — |
+| Extra | — | #376 | Reuse Generate settings: working templates, regenerate with the same setup, profile defaults | open | apps/web/src/routes/__test__/templates-reuse.test.tsx | — |
+| Extra | — | #394 | Deliver pembahasan to the page and stream it as it is written | open | apps/api/src/api/handlers/__test__/discussion-stream.sqlite.test.ts | — |
+| Extra | — | #396 | Make multi-row writes D1-safe and cut sequential D1 round trips | open | apps/api/src/api/handlers/__test__/exam-copy-d1.test.ts | — |
 | M7 | #204 | — | M7 PRD v8 + RFC generate PDF enhancement docs | open | docs/PRD-v8-generate-pdf-enhancement.md | PR #203 |
 | M7 | #204 | #216 | M7.F0 corpus v2 richer text | open | apps/api/src/curriculum/md/ | — |
 | M7 | #204 | #207 | M7.F1 R2 upload + 3-mode schema + basic generate | open | apps/api/src/lib/pdf-upload-service.ts | PR #203 scaffold |

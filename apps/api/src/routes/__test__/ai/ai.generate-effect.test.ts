@@ -47,7 +47,9 @@ describe("generateExam Effect integration", () => {
     mockGenerateDbSelects({ examRow, questionRows, reviewMode: "slow" })
 
     const input = { ...VALID_BODY, reviewMode: "slow" as const }
-    const bankLayer = BankServiceLive.pipe(Layer.provide(Layer.succeed(DbClient, db as never)))
+    const bankLayer = BankServiceLive.pipe(
+      Layer.provide(Layer.merge(Layer.succeed(DbClient, db as never), TestSqlLayer))
+    )
     const result = await Effect.runPromise(
       generateExam("test-user-id", input, fakeAiService).pipe(
         Effect.provide(Layer.mergeAll(
@@ -69,7 +71,9 @@ describe("generateExam Effect integration", () => {
       totalSoal: 25,
       composition: { mcqSingle: 10, mcqMulti: 10, trueFalse: 10 }
     }
-    const bankLayer = BankServiceLive.pipe(Layer.provide(Layer.succeed(DbClient, db as never)))
+    const bankLayer = BankServiceLive.pipe(
+      Layer.provide(Layer.merge(Layer.succeed(DbClient, db as never), TestSqlLayer))
+    )
     const result = await Effect.runPromise(
       generateExam("test-user-id", input, fakeAiService).pipe(
         Effect.provide(Layer.mergeAll(

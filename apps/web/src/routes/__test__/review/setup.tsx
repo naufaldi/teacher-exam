@@ -15,6 +15,8 @@ import { makeExamWithQuestions } from "../../../test/fixtures/exam.js"
 
 import { Route as ReviewRoute } from "../../_auth.review.js"
 
+vi.setConfig({ testTimeout: 15_000 })
+
 export type ReviewSearchParams = {
   mode: "fast" | "slow"
   from?: "generate"

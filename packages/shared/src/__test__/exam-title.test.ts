@@ -23,7 +23,7 @@ describe("formatExamTitle", () => {
       examDate: null,
       topics: ["Bab 1"]
     })
-    expect(result).toBe("Bahasa Indonesia / Kelas 5 / Ulangan Harian")
+    expect(result).toBe("Bahasa Indonesia / Kelas 5 / Ulangan Harian / Bab 1")
   })
 
   it("uses single topic directly when only one provided", () => {

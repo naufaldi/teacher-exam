@@ -25,6 +25,7 @@ import {
 import { CheckSquare, Copy, Eye, Globe, Link2, Lock, MonitorPlay, MoreHorizontal, Pencil, Trash2 } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { subjectMetaFor } from "../../lib/subjects.js"
+import { RenameExam } from "../shared/rename-exam.js"
 import {
   getSheetActions,
   getSheetColumns,
@@ -108,6 +109,7 @@ function actionIcon(id: SheetActionId): ReactNode {
       return <Pencil size={13} />
     case "duplicate":
     case "duplicate-overflow":
+    case "reuse-settings":
     case "use-sheet":
       return <Copy size={14} />
     case "correction":
@@ -135,10 +137,12 @@ interface SheetTableRowViewProps {
   readOnly: boolean
   useSheetLoading: boolean
   handlers: SheetTableHandlers
+  onRenamed: SheetTableProps["onRenamed"]
 }
 
 function SheetTableRowView({
   handlers,
+  onRenamed,
   readOnly,
   row,
   useSheetLoading,
@@ -172,6 +176,9 @@ function SheetTableRowView({
       case "duplicate":
       case "duplicate-overflow":
         handlers.onDuplicate(row)
+        break
+      case "reuse-settings":
+        handlers.onReuseSettings?.(row)
         break
       case "correction":
         handlers.onCorrection(row)
@@ -306,6 +313,16 @@ function SheetTableRowView({
                   </TooltipContent>
                 </Tooltip>
               </div>
+              {onRenamed ?
+                (
+                  <RenameExam
+                    compact
+                    examId={row.id}
+                    title={row.title}
+                    onRenamed={(title) => onRenamed(row.id, title)}
+                  />
+                ) :
+                null}
             </div>
           </TableCell>
         )
@@ -387,7 +404,7 @@ function SheetTableRowView({
         )
       case "actions":
         return (
-          <TableCell key={column} className="hidden lg:table-cell px-5 py-3.5 align-middle">
+          <TableCell key={column} className="px-5 py-3.5 align-middle">
             <div className="flex items-center justify-end gap-1.5 whitespace-nowrap min-w-0">
               {primaryActions.map((action) => renderAction(action))}
               {iconActions.map((action) => renderAction(action))}
@@ -471,6 +488,7 @@ function SheetTableRowView({
 
 function SheetTable({
   handlers,
+  onRenamed,
   readOnly = false,
   rows,
   useSheetLoadingId = null,
@@ -489,9 +507,7 @@ function SheetTable({
                   key={column}
                   className={`${HEAD_CLS} ${COLUMN_WIDTHS[column] ?? ""} ${column === "soal" ? "tabular-nums" : ""} ${
                     column === "status" || column === "visibility" ? "hidden lg:table-cell text-center" : ""
-                  } ${column === "author" ? "hidden lg:table-cell" : ""} ${
-                    column === "actions" ? "hidden lg:table-cell text-right" : ""
-                  }`}
+                  } ${column === "author" ? "hidden lg:table-cell" : ""} ${column === "actions" ? "text-right" : ""}`}
                 >
                   {COLUMN_LABELS[column]}
                 </TableHead>
@@ -507,6 +523,7 @@ function SheetTable({
                 readOnly={readOnly}
                 useSheetLoading={useSheetLoadingId === row.id}
                 handlers={handlers}
+                onRenamed={onRenamed}
               />
             ))}
           </TableBody>

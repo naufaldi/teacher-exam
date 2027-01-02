@@ -259,6 +259,6 @@ describe("POST /api/ai/generate — composition & totalSoal", () => {
     })
 
     const examInsert = insertedValues[0] as Record<string, unknown>
-    expect(examInsert["title"]).toBe("Bahasa Indonesia / Kelas 6 / Ulangan Harian")
+    expect(examInsert["title"]).toBe("Bahasa Indonesia / Kelas 6 / Ulangan Harian / Teks Narasi")
   })
 })

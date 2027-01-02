@@ -1,14 +1,13 @@
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router"
-import type { ExamDetailResponse, ExamType } from "@teacher-exam/shared"
+import type { ExamType } from "@teacher-exam/shared"
 import { resolveExamSchoolName, resolveExamSubjectLabel } from "@teacher-exam/shared"
-import { Badge, Button, PageHeader } from "@teacher-exam/ui"
-import { BookOpen } from "lucide-react"
+import { Badge, PageHeader } from "@teacher-exam/ui"
 import { useState } from "react"
 import { type ExamSheetTab, ExamSheetTabs } from "../components/exam-sheet/exam-sheet-controls.js"
-import { PaperFrame } from "../components/exam-sheet/exam-sheet-sections.js"
 import { ExamSheetBody, ExamSheetPrintStyles, kopLabelFor } from "../components/exam-sheet/index.js"
 import { ExportSectionMenu } from "../components/export-section-menu.js"
-import { MarkdownMath } from "../components/markdown-math.js"
+import { EditExamButton } from "../components/preview/edit-exam-button.js"
+import { PembahasanSection } from "../components/preview/pembahasan-section.js"
 import { api, unwrapApiEither } from "../lib/api.js"
 import { examDraftStore, useExamDraft } from "../lib/exam-draft-store.js"
 
@@ -24,6 +23,9 @@ export const Route = createFileRoute("/_auth/preview")({
     const profileRequest = api.me.get()
     profileRequest.catch(() => undefined)
     const exam = unwrapApiEither(await api.exams.get(deps.examId))
+    if (exam.status === "draft") {
+      throw redirect({ to: "/review", search: { examId: exam.id, mode: exam.reviewMode }, replace: true })
+    }
     examDraftStore.setQuestions([...exam.questions])
     examDraftStore.setReviewMode(exam.reviewMode as "fast" | "slow")
     examDraftStore.setConfig({
@@ -80,9 +82,9 @@ function PreviewPage() {
         title="Preview Lembar"
         subtitle={`${kopLabelFor(metadata.examType)} · ${subjectLabel} — Kelas ${grade} SD`}
         onBack={() => {
-          void navigate({ to: "/review", search: { mode: draft.reviewMode } })
+          void navigate({ to: "/history" })
         }}
-        backLabel="Kembali ke Review"
+        backLabel="Kembali ke Riwayat"
       >
         <Badge variant="secondary">{questions.length} soal</Badge>
       </PageHeader>
@@ -94,6 +96,7 @@ function PreviewPage() {
       >
         <ExamSheetTabs tab={tab} onTabChange={setTab} />
         <div className="flex flex-wrap gap-2">
+          {exam?.userId ? <EditExamButton examId={exam.id} /> : null}
           <ExportSectionMenu
             activeTab={tab}
             hasPembahasan={pembahasanGenerated || Boolean(exam?.discussionMd?.trim())}
@@ -131,67 +134,9 @@ function PreviewPage() {
           topicsLabel={topicsLabel}
         />
         {exam ?
-          <PreviewPembahasanSection exam={exam} onGenerated={() => setPembahasanGenerated(true)} /> :
+          <PembahasanSection key={exam.id} exam={exam} onSaved={() => setPembahasanGenerated(true)} /> :
           null}
       </div>
-    </div>
-  )
-}
-
-function PreviewPembahasanSection({ exam, onGenerated }: { exam: ExamDetailResponse; onGenerated: () => void }) {
-  const [md, setMd] = useState<string | null>(exam.discussionMd)
-  const [isGenerating, setIsGenerating] = useState(false)
-  const [generateError, setGenerateError] = useState<string | null>(null)
-
-  const handleGenerate = () => {
-    setIsGenerating(true)
-    setGenerateError(null)
-    void api.exams.streamDiscussion(
-      exam.id,
-      (updated) => {
-        setMd(updated.discussionMd)
-        onGenerated()
-        setIsGenerating(false)
-      },
-      (message) => {
-        const isFetchError = message === "Failed to fetch" || message.toLowerCase().includes("failed to fetch")
-        setGenerateError(
-          isFetchError
-            ? "Koneksi terputus saat membuat pembahasan. Coba lagi sebentar."
-            : message || "Gagal membuat pembahasan. Coba lagi."
-        )
-        setIsGenerating(false)
-      }
-    )
-  }
-
-  return (
-    <div data-print-section="pembahasan" className="print-break-before">
-      <PaperFrame>
-        <div className="text-center border-b-2 border-black pb-3 mb-5">
-          <p className="text-base font-bold uppercase">PEMBAHASAN</p>
-        </div>
-        {md === null ?
-          (
-            <div className="flex flex-col items-center gap-4 py-8 text-center">
-              <p className="text-sm text-kertas-600">Pembahasan belum dibuat untuk ujian ini.</p>
-              {generateError ? <p className="text-sm text-danger-600">{generateError}</p> : null}
-              <Button onClick={handleGenerate} disabled={isGenerating}>
-                <BookOpen className="h-4 w-4 mr-2" />
-                {isGenerating
-                  ? "Membuat Pembahasan..."
-                  : generateError
-                  ? "Coba Lagi"
-                  : "Generate Pembahasan"}
-              </Button>
-            </div>
-          ) :
-          (
-            <div className="prose prose-sm max-w-none text-[13px] leading-relaxed">
-              <MarkdownMath markdown={md} />
-            </div>
-          )}
-      </PaperFrame>
     </div>
   )
 }

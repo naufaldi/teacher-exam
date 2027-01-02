@@ -107,7 +107,6 @@ export function persistedRateLimitsEnabled(): boolean {
 type D1RateLimit = {
   prepare: (query: string) => {
     bind: (...params: Array<unknown>) => {
-      run: () => Promise<unknown>
       first: <T = unknown>() => Promise<T | null>
     }
   }
@@ -180,16 +179,14 @@ async function writePersistedHit(
     throw new Error("takePersistedRateLimitHit requires at least one window")
   }
   if (d1 !== undefined) {
-    await d1.prepare(
-      `INSERT INTO rate_limit_counters (bucket_key, hits)
-       VALUES (?, '{}')
-       ON CONFLICT (bucket_key) DO NOTHING`
-    ).bind(key).run()
     // D1 has no transaction across awaits, so the read-decide-write is a compare-and-swap on the stored
     // hits: the update only lands if nobody wrote since this request read, otherwise it rereads and retries.
     for (let attempt = 0; attempt < D1_CAS_ATTEMPTS; attempt++) {
       const selected = await d1.prepare(
-        "SELECT hits FROM rate_limit_counters WHERE bucket_key = ?"
+        `INSERT INTO rate_limit_counters (bucket_key, hits)
+         VALUES (?, '{}')
+         ON CONFLICT (bucket_key) DO UPDATE SET hits = rate_limit_counters.hits
+         RETURNING hits`
       ).bind(key).first<{ hits: string }>()
       const current = selected?.hits ?? "{}"
       const decision = decideRateLimit(seriesFromStoredHits(current, windows), windows, nowMs)

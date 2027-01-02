@@ -8,7 +8,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle
 } from "@teacher-exam/ui"
-import { AlertTriangle, RefreshCw } from "lucide-react"
+import { RefreshCw } from "lucide-react"
 
 export interface RegenerateConfirmDialogProps {
   open: boolean
@@ -17,10 +17,7 @@ export interface RegenerateConfirmDialogProps {
   acceptedCount?: number
 }
 
-/**
- * Confirms a destructive regenerate of the entire 20-soal package.
- * Surfaces how many already-accepted/edited items will be lost.
- */
+/** Confirms starting a new package from the same settings; the current draft is kept. */
 export function RegenerateConfirmDialog({
   acceptedCount,
   onClose,
@@ -37,23 +34,17 @@ export function RegenerateConfirmDialog({
       <AlertDialogContent className="max-w-md">
         <AlertDialogHeader>
           <div className="flex items-start gap-3">
-            <div className="w-10 h-10 shrink-0 rounded-full bg-warning-bg border border-warning-border flex items-center justify-center">
-              <AlertTriangle className="text-warning-fg" size={18} />
+            <div className="w-10 h-10 shrink-0 rounded-full bg-primary-50 border border-primary-200 flex items-center justify-center">
+              <RefreshCw className="text-primary-600" size={18} />
             </div>
             <div className="space-y-1">
               <AlertDialogTitle>Regenerate seluruh paket?</AlertDialogTitle>
               <AlertDialogDescription>
-                Semua soal pada lembar ini akan dibuang dan AI akan membuat paket baru dengan konfigurasi yang sama.
+                Halaman Generate akan dibuka dengan pengaturan yang sama. Anda bisa mengubahnya sebelum membuat paket
+                baru. Draft ini tetap tersimpan di Riwayat
                 {typeof acceptedCount === "number" && acceptedCount > 0 ?
-                  (
-                    <>
-                      {" "}
-                      <span className="text-text-primary font-medium">
-                        {acceptedCount} soal yang sudah diterima/diedit akan hilang.
-                      </span>
-                    </>
-                  ) :
-                  null}
+                  `, termasuk ${acceptedCount} soal yang sudah diterima/diedit.` :
+                  "."}
               </AlertDialogDescription>
             </div>
           </div>

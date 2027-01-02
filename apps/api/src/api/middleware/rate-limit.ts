@@ -11,6 +11,7 @@ import {
   type RateLimitChecker,
   takePersistedRateLimitHit
 } from "../lib/rate-limit-core"
+import { oncePerRequest } from "../lib/request-session"
 
 export class GlobalRateLimit extends HttpApiMiddleware.Tag<GlobalRateLimit>()("GlobalRateLimit", {
   failure: ApiRateLimited
@@ -25,7 +26,7 @@ function makeRateLimitMiddleware(checker: RateLimitChecker): GlobalRateLimit["Ty
   return Effect.gen(function*() {
     const request = yield* HttpServerRequest.HttpServerRequest
     const session = yield* Effect.tryPromise({
-      try: () => auth.api.getSession({ headers: request.headers }),
+      try: () => oncePerRequest(request, () => auth.api.getSession({ headers: request.headers })),
       catch: () => null
     })
     if (!session?.user) {
@@ -48,7 +49,7 @@ function makeTestRateLimitMiddleware(checker: RateLimitChecker): AiGenerateRateL
   return Effect.gen(function*() {
     const request = yield* HttpServerRequest.HttpServerRequest
     const session = yield* Effect.tryPromise({
-      try: () => auth.api.getSession({ headers: request.headers }),
+      try: () => oncePerRequest(request, () => auth.api.getSession({ headers: request.headers })),
       catch: () => null
     })
     const userId = session?.user?.id ?? "test-user"
@@ -74,7 +75,7 @@ function makePersistedAiRateLimitMiddleware(): AiGenerateRateLimit["Type"] {
   return Effect.gen(function*() {
     const request = yield* HttpServerRequest.HttpServerRequest
     const session = yield* Effect.tryPromise({
-      try: () => auth.api.getSession({ headers: request.headers }),
+      try: () => oncePerRequest(request, () => auth.api.getSession({ headers: request.headers })),
       catch: () => null
     })
     if (!session?.user) {

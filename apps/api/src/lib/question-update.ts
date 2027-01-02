@@ -7,8 +7,12 @@ import { questionToRow, rowToQuestion } from "./question-mapper"
 type QuestionRow = typeof questions.$inferSelect
 
 export function hasQuestionChanges(input: UpdateQuestionInput): boolean {
+  return input.status !== undefined || hasContentEdit(input)
+}
+
+/** True when the update changes what the question asks or answers. */
+export function hasContentEdit(input: UpdateQuestionInput): boolean {
   return input.text !== undefined ||
-    input.status !== undefined ||
     ("options" in input && input.options !== undefined) ||
     ("correct" in input && input.correct !== undefined) ||
     ("statements" in input && input.statements !== undefined)
@@ -72,12 +76,8 @@ export function buildQuestionUpdate(row: QuestionRow, input: UpdateQuestionInput
     Match.exhaustive
   )
 
-  const contentEdited = input.text !== undefined ||
-    ("options" in input && input.options !== undefined) ||
-    ("correct" in input && input.correct !== undefined) ||
-    ("statements" in input && input.statements !== undefined)
   const { generationFailed: _generationFailed, ...withoutFailedMark } = mergedQuestion
-  const typeCols = questionToRow(contentEdited ? withoutFailedMark : mergedQuestion)
+  const typeCols = questionToRow(hasContentEdit(input) ? withoutFailedMark : mergedQuestion)
   const diagramReason = diagramValidationReason(mergedQuestion, "edit")
   const updateData: Record<string, unknown> = {
     type: typeCols.type,
@@ -90,6 +90,10 @@ export function buildQuestionUpdate(row: QuestionRow, input: UpdateQuestionInput
   }
   if (input.text !== undefined) updateData["text"] = input.text
   if (input.status !== undefined) updateData["status"] = input.status
+  if (hasContentEdit(input) && existingQuestion.generationFailed === true) {
+    updateData["validationStatus"] = null
+    updateData["validationReason"] = null
+  }
   if (diagramReason !== null) {
     updateData["validationStatus"] = "needs_review"
     updateData["validationReason"] = diagramReason

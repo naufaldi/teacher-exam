@@ -88,16 +88,16 @@ export function initState(question: Question): EditState {
 export function buildUpdated(question: Question, state: EditState): Question {
   return Match.value(state).pipe(
     Match.tag("mcq_single", (s) => {
-      const q = question as McqSingleQuestion
+      const q = { ...question, _tag: s._tag } as McqSingleQuestion
       return { ...q, text: s.text, options: s.options, correct: s.correct }
     }),
     Match.tag("mcq_multi", (s) => {
-      const q = question as McqMultiQuestion
+      const q = { ...question, _tag: s._tag } as McqMultiQuestion
       const correct = s.correct as McqMultiQuestion["correct"]
       return { ...q, text: s.text, options: s.options, correct }
     }),
     Match.tag("true_false", (s) => {
-      const q = question as TrueFalseQuestion
+      const q = { ...question, _tag: s._tag } as TrueFalseQuestion
       const statements = s.statements as TrueFalseQuestion["statements"]
       return { ...q, text: s.text, statements }
     }),

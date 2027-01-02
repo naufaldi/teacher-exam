@@ -62,20 +62,8 @@ function toExamTemplate(row: TemplateRow): ExamTemplate {
 }
 
 function toApplyResponse(row: TemplateRow): TemplateApplyResponse {
-  const config = row.config as TemplateConfig
   return {
-    subject: config.subject,
-    grade: config.grade,
-    difficulty: config.difficulty,
-    topics: config.topics,
-    reviewMode: config.reviewMode,
-    ...(config.examType !== undefined ? { examType: config.examType } : {}),
-    ...(config.classContext !== undefined ? { classContext: config.classContext } : {}),
-    ...(config.exampleQuestions !== undefined
-      ? { exampleQuestions: config.exampleQuestions }
-      : {}),
-    ...(config.totalSoal !== undefined ? { totalSoal: config.totalSoal } : {}),
-    ...(config.composition !== undefined ? { composition: config.composition } : {}),
+    ...(row.config as TemplateConfig),
     templateId: row.id as TemplateApplyResponse["templateId"]
   }
 }

@@ -30,7 +30,7 @@ test("explains which question still needs to be made when the server refuses to 
   await getLoader()({ deps: { examId: "E" } })
 
   renderReviewPage()
-  await user.click(screen.getByRole("button", { name: /preview lembar/i }))
+  await user.click(screen.getByRole("button", { name: /finalisasi & preview/i }))
 
   await waitFor(() => {
     expect(mockToast).toHaveBeenCalledWith(

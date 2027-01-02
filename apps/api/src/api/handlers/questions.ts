@@ -8,7 +8,7 @@ import { validateGeneratedQuestionLatex } from "../../lib/latex-validator.js"
 import { normalizeMatematikaLatexField } from "../../lib/normalize-matematika-latex.js"
 import { buildRegeneratePrompt } from "../../lib/prompt"
 import { rowToQuestion } from "../../lib/question-mapper"
-import { buildQuestionUpdate, hasQuestionChanges } from "../../lib/question-update"
+import { buildQuestionUpdate, hasContentEdit, hasQuestionChanges } from "../../lib/question-update"
 import { TeacherExamApi } from "../definition"
 import { ApiAiError, ApiDatabaseError, ApiNotFound, ApiValidationError422NoDetails } from "../errors/http"
 import { runDb } from "../lib/db-effect"
@@ -17,6 +17,8 @@ import { CurrentUser } from "../middleware/auth"
 import { AiClient } from "../services/ai"
 import { CurriculumService } from "../services/curriculum-service"
 import { DbClient } from "../services/db"
+import { questionsChanged } from "./discussion-effects"
+import { addQuestionEffect, deleteQuestionEffect, reorderQuestionsEffect } from "./question-compose-effects"
 import {
   loadOwnedQuestion,
   removeQuestionImageEffect,
@@ -59,7 +61,9 @@ export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (
         }
 
         yield* runDb(
-          db.update(exams).set({ updatedAt: new Date() }).where(eq(exams.id, row.examId))
+          db.update(exams)
+            .set(hasContentEdit(input) ? questionsChanged() : { updatedAt: new Date() })
+            .where(eq(exams.id, row.examId))
         )
 
         return rowToQuestion(updated)
@@ -195,11 +199,14 @@ export const QuestionsLive = HttpApiBuilder.group(TeacherExamApi, "questions", (
         }
 
         yield* runDb(
-          db.update(exams).set({ updatedAt: new Date() }).where(eq(exams.id, question.examId))
+          db.update(exams).set(questionsChanged()).where(eq(exams.id, question.examId))
         )
 
         return rowToQuestion(updatedRow)
       }))
     .handle("setQuestionImage", ({ path, payload }) => setQuestionImageEffect(path.id, payload))
     .handle("uploadQuestionImage", ({ path, payload }) => uploadQuestionImageEffect(path.id, payload))
-    .handle("removeQuestionImage", ({ path }) => removeQuestionImageEffect(path.id)))
+    .handle("removeQuestionImage", ({ path }) => removeQuestionImageEffect(path.id))
+    .handle("addQuestion", ({ path, payload }) => addQuestionEffect(path.id, payload))
+    .handle("reorderQuestions", ({ path, payload }) => reorderQuestionsEffect(path.id, payload))
+    .handle("deleteQuestion", ({ path }) => deleteQuestionEffect(path.id)))

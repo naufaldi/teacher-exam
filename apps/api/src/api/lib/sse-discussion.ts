@@ -29,10 +29,15 @@ export function runDiscussionSse<A>(
 ): Response {
   const encoder = new TextEncoder()
 
+  let cancelled = false
+
   const body = new ReadableStream<Uint8Array>({
+    cancel() {
+      cancelled = true
+    },
     start(controller) {
       const writeSse = (event: string, data: string) => {
-        controller.enqueue(encoder.encode(`event: ${event}\ndata: ${data}\n\n`))
+        if (!cancelled) controller.enqueue(encoder.encode(`event: ${event}\ndata: ${data}\n\n`))
       }
 
       const heartbeat = setInterval(() => {
@@ -65,7 +70,7 @@ export function runDiscussionSse<A>(
             }
           }),
           Effect.ensuring(Effect.sync(() => {
-            controller.close()
+            if (!cancelled) controller.close()
           }))
         )
       )
@@ -75,8 +80,7 @@ export function runDiscussionSse<A>(
   return new Response(body, {
     headers: {
       "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache",
-      Connection: "keep-alive"
+      "Cache-Control": "no-cache, no-transform"
     }
   })
 }

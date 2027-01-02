@@ -374,30 +374,52 @@ function parseSseEvents(body: string): ReadonlyArray<OpenAiStreamEvent> {
   return events
 }
 
+/** Yields provider SSE events as they arrive. */
+async function* readSseEvents(body: ReadableStream<Uint8Array> | null): AsyncGenerator<OpenAiStreamEvent> {
+  if (body === null) return
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ""
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      buffer += done ? `${decoder.decode()}\n\n` : decoder.decode(value, { stream: true })
+      const blocks = buffer.split(/\r?\n\r?\n/)
+      buffer = blocks.pop() ?? ""
+      yield* parseSseEvents(blocks.join("\n\n"))
+      if (done) return
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined)
+  }
+}
+
 export async function* streamOpenAiParts(
   request: OpenAiCompletionRequest
 ): AsyncGenerator<OpenAiStreamPart | OpenAiFinishPart> {
   const response = await postResponses(request, { stream: true })
-  const events = parseSseEvents(await response.text())
-  const failure = events.find((event) => event.type === "error" || event.type === "response.failed")
-  if (failure !== undefined) {
-    throw new Error(`OpenAI Responses stream reported ${failure.type}`)
-  }
-  if (!events.some((event) => event.type === "response.completed" || event.type === "response.incomplete")) {
-    throw new Error("OpenAI Responses stream ended before the response completed")
-  }
   const id = "openai-text"
   let usage: OpenAiFinishPart["usage"] = { inputTokens: 0, outputTokens: 0, totalTokens: 0 }
   let reason: OpenAiFinishPart["reason"] = "stop"
+  let completed = false
   yield { type: "text-start", id }
-  for (const event of events) {
+  for await (const event of readSseEvents(response.body)) {
+    if (event.type === "error" || event.type === "response.failed") {
+      throw new Error(`OpenAI Responses stream reported ${event.type}`)
+    }
     if (event.type === "response.output_text.delta" && event.delta !== undefined) {
       yield { type: "text-delta", id, delta: event.delta }
     }
-    if ((event.type === "response.completed" || event.type === "response.incomplete") && event.response !== undefined) {
-      usage = readUsage(event.response)
-      reason = event.type === "response.incomplete" ? "length" : "stop"
+    if (event.type === "response.completed" || event.type === "response.incomplete") {
+      completed = true
+      if (event.response !== undefined) {
+        usage = readUsage(event.response)
+        reason = event.type === "response.incomplete" ? "length" : "stop"
+      }
     }
+  }
+  if (!completed) {
+    throw new Error("OpenAI Responses stream ended before the response completed")
   }
   yield { type: "text-end", id }
   yield { type: "finish", reason, usage }

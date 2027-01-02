@@ -407,11 +407,10 @@ describe("PATCH /api/exams/:id", () => {
     ;(db.select as Mock).mockImplementation(() => {
       callCount++
       if (callCount === 1) return makeChain([examRow])
-      if (callCount === 2) return makeChain([updatedExamRow])
       return makeChain([questionRow])
     })
 
-    const updateChain = makeChain([])
+    const updateChain = makeChain([updatedExamRow])
     ;(updateChain.set as Mock).mockImplementation((data: Record<string, unknown>) => {
       sets.push(data)
       return updateChain
@@ -455,13 +454,11 @@ describe("PATCH /api/exams/:id", () => {
     let callCount = 0
     ;(db.select as Mock).mockImplementation(() => {
       callCount++
-      // 1: ownership check; 2: fetch updated exam; 3: fetch questions
       if (callCount === 1) return makeChain([examRow])
-      if (callCount === 2) return makeChain([updatedExamRow])
       return makeChain([questionRow])
     })
 
-    const updateChain = makeChain([])
+    const updateChain = makeChain([updatedExamRow])
     ;(db.update as Mock).mockReturnValue(updateChain)
 
     const app = buildTestApp()
@@ -539,9 +536,9 @@ describe("POST /api/exams/:id/duplicate", () => {
     expect(Array.isArray(body["questions"])).toBe(true)
   })
 
-  it("uses formatExamTitle for the cloned title, not the source verbatim title", async () => {
+  it("uses formatExamTitle for the clone of an automatic title", async () => {
     const examRow = makeExamRow({
-      title: "Test Exam",
+      title: "Bahasa Indonesia / Kelas 5 / Ulangan Harian",
       subject: "bahasa_indonesia",
       grade: 5,
       examType: "formatif",
@@ -575,6 +572,6 @@ describe("POST /api/exams/:id/duplicate", () => {
 
     // The first insert is the exam row — its title must NOT be the source verbatim title
     const examInsert = insertedValues[0] as Record<string, unknown>
-    expect(examInsert["title"]).toBe("Bahasa Indonesia / Kelas 5 / Ulangan Harian")
+    expect(examInsert["title"]).toBe("Bahasa Indonesia / Kelas 5 / Ulangan Harian / Ide Pokok")
   })
 })

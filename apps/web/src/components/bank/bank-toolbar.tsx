@@ -4,7 +4,7 @@ import { SELECT_CLASS } from "../shared/filter-select-styles.js"
 import { FilterSearchInput, FilterSegmentedTabs, FilterSelect, FilterToolbar } from "../shared/filter-toolbar.js"
 
 export type BankSubjectFilter = "" | ExamSubject
-export type BankGradeFilter = "" | "5" | "6"
+export type BankGradeFilter = "" | "1" | "2" | "3" | "4" | "5" | "6"
 export type BankDifficultyFilter = "" | ExamDifficulty
 export type BankSortFilter = BankSort
 export type BankTab = "mine" | "public"
@@ -41,8 +41,7 @@ const SUBJECT_FILTER_OPTIONS: Array<{ value: BankSubjectFilter; label: string }>
 
 const GRADE_OPTIONS: Array<{ value: BankGradeFilter; label: string }> = [
   { value: "", label: "Semua kelas" },
-  { value: "5", label: "Kelas 5" },
-  { value: "6", label: "Kelas 6" }
+  ...(["1", "2", "3", "4", "5", "6"] as const).map((value) => ({ value, label: `Kelas ${value}` }))
 ]
 
 const DIFFICULTY_OPTIONS: Array<{ value: BankDifficultyFilter; label: string }> = [
@@ -55,7 +54,6 @@ const DIFFICULTY_OPTIONS: Array<{ value: BankDifficultyFilter; label: string }> 
 
 const SORT_OPTIONS: Array<{ value: BankSortFilter; label: string }> = [
   { value: "terbaru", label: "Terbaru" },
-  { value: "terpopuler", label: "Terpopuler" },
   { value: "kesulitan", label: "Kesulitan" }
 ]
 

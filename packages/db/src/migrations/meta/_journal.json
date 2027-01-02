@@ -50,6 +50,13 @@
       "when": 1798439074448,
       "tag": "0006_file_deletions",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1798882318458,
+      "tag": "0007_discussion_stale",
+      "breakpoints": true
     }
   ]
 }

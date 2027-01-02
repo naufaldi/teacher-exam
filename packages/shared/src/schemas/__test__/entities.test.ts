@@ -272,10 +272,10 @@ describe("ExamSchema public-bank redaction", () => {
     expect(Either.isRight(result)).toBe(true)
   })
 
-  it("rejects discussionMd longer than 20000 characters", () => {
+  it("rejects discussionMd longer than 100000 characters", () => {
     const result = Schema.decodeUnknownEither(ExamSchema)({
       ...VALID_EXAM,
-      discussionMd: "x".repeat(20001)
+      discussionMd: "x".repeat(100001)
     })
     expect(Either.isLeft(result)).toBe(true)
   })

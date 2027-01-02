@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { ExamIdSchema, UserIdSchema } from "./entities.js"
-import { ExamDifficultySchema, ExamSubjectSchema } from "./primitives.js"
+import { ExamDifficultySchema, ExamSubjectSchema, ReviewModeSchema } from "./primitives.js"
 
 export const BankSortSchema = Schema.Literal("terbaru", "terpopuler", "kesulitan")
 export type BankSort = typeof BankSortSchema.Type
@@ -89,6 +89,7 @@ export const UseBankSheetInputSchema = Schema.Struct({
 export type UseBankSheetInput = typeof UseBankSheetInputSchema.Type
 
 export const UseBankSheetResponseSchema = Schema.Struct({
-  examId: ExamIdSchema
+  examId: ExamIdSchema,
+  reviewMode: Schema.optional(ReviewModeSchema)
 })
 export type UseBankSheetResponse = typeof UseBankSheetResponseSchema.Type

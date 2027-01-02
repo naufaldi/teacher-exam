@@ -27,6 +27,9 @@ function useSheetTableHandlers(handlers: {
     },
     onDuplicate: handlers.onDuplicate,
     onDelete: handlers.onDelete,
+    onReuseSettings: (row) => {
+      void navigate({ to: "/generate", search: { from: row.id } })
+    },
     onCorrection: (row) => {
       void navigate({ to: "/correction/$examId", params: { examId: row.id } })
     },

@@ -32,6 +32,7 @@ export function toExam(row: ExamRow): Exam & Pick<ExamWithQuestions, "discussion
     instructions: row.instructions ?? null,
     classContext: row.classContext ?? null,
     discussionMd: row.discussionMd ?? null,
+    ...(row.discussionStale ? { discussionStale: true } : {}),
     createdAt: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt),
     updatedAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : String(row.updatedAt),
     bankedAt: row.bankedAt instanceof Date ? row.bankedAt.toISOString() : row.bankedAt ?? null,

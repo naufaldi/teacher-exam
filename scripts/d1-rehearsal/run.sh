@@ -102,6 +102,15 @@ step "password super admin bootstrap on D1 (single admin rules)"
 REHEARSAL_ADMIN_PASSWORD="$admin_password" REHEARSAL_D1_DATABASE="$database" \
   node scripts/d1-rehearsal/admin-bootstrap.mjs "$work/state" "$admin_email" "$google_email"
 
+step "seed a 25-question sheet for the large copy"
+"$wrangler" d1 execute "$database" --local --persist-to "$work/state" --yes --command "
+  INSERT INTO exams (id, user_id, title, subject, grade, difficulty, status, topics)
+  VALUES ('10000000-0000-4000-8000-000000000025', 'u-other', 'Lembar 25 Soal', 'matematika', 5, 'sedang', 'draft', '[\"Pecahan\"]');
+  WITH RECURSIVE n(i) AS (VALUES (1) UNION ALL SELECT i + 1 FROM n WHERE i < 25)
+  INSERT INTO questions (id, exam_id, number, text, option_a, option_b, option_c, option_d, correct_answer, status)
+  SELECT 'large-' || i, '10000000-0000-4000-8000-000000000025', i, 'Soal ' || i, '1', '2', '3', '4', 'a', 'accepted' FROM n;
+" >/dev/null
+
 step "web build + local fake OpenAI + wrangler dev (local D1 + R2, dev auth off)"
 VITE_API_URL=/api VITE_DELIVERY_ENABLED=true pnpm --silent --filter @teacher-exam/web build:bundle >"$work/web-build.log" 2>&1
 node scripts/d1-rehearsal/fake-openai.mjs "$ai_port" "$work/fake-openai.jsonl" &

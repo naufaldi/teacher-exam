@@ -1,5 +1,7 @@
+import type * as HttpServerRequest from "@effect/platform/HttpServerRequest"
 import { Context, Data, Effect, Layer } from "effect"
 import { getAuth } from "../../lib/auth"
+import { oncePerRequest } from "../lib/request-session"
 import type { AppDb } from "./db"
 import { DbClient } from "./db"
 
@@ -15,7 +17,7 @@ export interface AuthSession {
 export interface AuthServiceApi {
   readonly getSession: (
     headers: Headers,
-    options?: { readonly fresh?: boolean }
+    options?: { readonly fresh?: boolean; readonly request?: HttpServerRequest.HttpServerRequest }
   ) => Effect.Effect<AuthSession | null, AuthError>
   readonly signInEmail: (input: {
     email: string
@@ -69,11 +71,14 @@ export const AuthServiceLive = Layer.sync(AuthService, () => {
   return {
     getSession: (headers, options) =>
       Effect.tryPromise({
-        try: () =>
-          auth.api.getSession({
-            headers: headersToRecord(headers),
-            ...(options?.fresh === true ? { query: { disableCookieCache: true } } : {})
-          }),
+        try: () => {
+          const load = () =>
+            auth.api.getSession({
+              headers: headersToRecord(headers),
+              ...(options?.fresh === true ? { query: { disableCookieCache: true } } : {})
+            })
+          return options?.request && options.fresh !== true ? oncePerRequest(options.request, load) : load()
+        },
         catch: (cause) => new AuthError({ cause })
       }),
 

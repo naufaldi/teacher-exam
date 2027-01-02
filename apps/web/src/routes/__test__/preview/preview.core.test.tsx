@@ -65,6 +65,7 @@ describe("PreviewPage loader", () => {
     const exam: ExamWithQuestions = {
       ...makeExamWithQuestions(["Nilai Pancasila", "Gotong Royong"]),
       id: brandExamId("exam-loaded"),
+      status: "final",
       subject: "pendidikan_pancasila",
       grade: 5,
       examType: "sas",
@@ -97,7 +98,11 @@ describe("PreviewPage loader — school letterhead", () => {
   }
 
   it("prints the school typed for this exam, matching the share page", async () => {
-    mockApiResolvedValueOnce(mockExamsGet, { ...makeExamWithQuestions(["Bab 1"]), schoolName: "SD Negeri 3 Cempaka" })
+    mockApiResolvedValueOnce(mockExamsGet, {
+      ...makeExamWithQuestions(["Bab 1"]),
+      status: "final",
+      schoolName: "SD Negeri 3 Cempaka"
+    })
     const meSpy = vi.spyOn(api.me, "get")
     mockApiResolvedValueOnce(meSpy, profileWithSchool("SD Negeri 1 Melati"))
 
@@ -117,14 +122,10 @@ describe("PreviewPage loader — school letterhead", () => {
     expect(examDraftStore.getSnapshot().metadata.schoolName).toBe("")
   })
 
-  it("falls back to the profile school while the exam is a draft", async () => {
+  it("sends a draft to Review", async () => {
     mockApiResolvedValueOnce(mockExamsGet, { ...makeExamWithQuestions(["Bab 1"]), schoolName: null })
-    const meSpy = vi.spyOn(api.me, "get")
-    mockApiResolvedValueOnce(meSpy, profileWithSchool("SD Negeri 1 Melati"))
 
-    await getLoader()({ deps: { examId: "exam-1" } })
-
-    expect(examDraftStore.getSnapshot().metadata.schoolName).toBe("SD Negeri 1 Melati")
+    await expect(getLoader()({ deps: { examId: "exam-1" } })).rejects.toThrow("Redirect to /review")
   })
 })
 

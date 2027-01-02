@@ -1,3 +1,4 @@
+import { SqlClient } from "@effect/sql/SqlClient"
 import { exams, questions, user } from "@teacher-exam/db"
 import type {
   BankSheet,
@@ -10,15 +11,10 @@ import type {
   UseBankSheetInput,
   UseBankSheetResponse
 } from "@teacher-exam/shared"
-import {
-  ExamIdSchema,
-  formatExamTitle,
-  normalizeExamType,
-  resolveExamSubjectLabel,
-  UserIdSchema
-} from "@teacher-exam/shared"
+import { duplicateExamTitle, ExamIdSchema, normalizeExamType, UserIdSchema } from "@teacher-exam/shared"
 import { and, desc, eq, inArray, isNotNull, ne, or, sql, type SQLWrapper } from "drizzle-orm"
 import { Context, Data, Effect, Layer, Schema } from "effect"
+import { cloneExam, COPIED_EXAM_FIELDS } from "../../lib/exam-clone"
 import { examHasActiveSession } from "../../lib/exams-query"
 import type { ApiDatabaseError } from "../errors/http"
 import { runDb } from "../lib/db-effect"
@@ -115,7 +111,7 @@ function appendSheetBrowseFilters(
   }
   if (query.topic) {
     conditions.push(
-      sql`EXISTS (SELECT 1 FROM json_each(${exams.topics}) WHERE json_each.value = ${query.topic})`
+      sql`EXISTS (SELECT 1 FROM json_each(${exams.topics}) WHERE instr(LOWER(json_each.value), LOWER(${query.topic.trim()})) > 0)`
     )
   }
   if (query.search) {
@@ -187,6 +183,7 @@ export const BankServiceLive = Layer.effect(
   BankService,
   Effect.gen(function*() {
     const db = yield* DbClient
+    const sqlClient = yield* SqlClient
 
     const loadQuestionCounts = (
       examIds: ReadonlyArray<string>
@@ -430,70 +427,17 @@ export const BankServiceLive = Layer.effect(
           )
         }
 
-        const now = new Date()
-        const newExamId = crypto.randomUUID()
-        const newTitle = formatExamTitle({
-          subjectLabel: resolveExamSubjectLabel({
-            subject: sourceExam.subject,
-            subjectLabel: sourceExam.subjectLabel
-          }),
-          grade: sourceExam.grade,
-          examType: sourceExam.examType ?? "",
-          examDate: sourceExam.examDate ?? null,
-          topics: (sourceExam.topics as Array<string>) ?? []
+        const newExamId = yield* cloneExam(sourceExam, sourceQuestions, {
+          ownerId: userId,
+          copy: COPIED_EXAM_FIELDS,
+          overrides: sourceExam.userId === userId
+            ? { title: duplicateExamTitle(sourceExam) }
+            : { schoolName: null, examDate: null, classContext: null },
+          questionStatus: "accepted"
         })
 
-        yield* runDb(
-          db.insert(exams).values({
-            id: newExamId,
-            userId,
-            title: newTitle,
-            subject: sourceExam.subject,
-            subjectLabel: sourceExam.subjectLabel,
-            grade: sourceExam.grade,
-            difficulty: sourceExam.difficulty,
-            topics: (sourceExam.topics as Array<string>) ?? [],
-            reviewMode: sourceExam.reviewMode,
-            status: "draft",
-            schoolName: sourceExam.schoolName,
-            academicYear: sourceExam.academicYear,
-            examType: sourceExam.examType,
-            examDate: sourceExam.examDate,
-            durationMinutes: sourceExam.durationMinutes,
-            instructions: sourceExam.instructions,
-            classContext: sourceExam.classContext,
-            discussionMd: sourceExam.discussionMd,
-            createdAt: now,
-            updatedAt: now
-          })
-        )
-
-        yield* runDb(
-          db.insert(questions).values(
-            sourceQuestions.map((q) => ({
-              id: crypto.randomUUID(),
-              examId: newExamId,
-              number: q.number,
-              text: q.text,
-              type: q.type,
-              optionA: q.optionA,
-              optionB: q.optionB,
-              optionC: q.optionC,
-              optionD: q.optionD,
-              correctAnswer: q.correctAnswer,
-              payload: q.payload,
-              topic: q.topic,
-              difficulty: q.difficulty,
-              status: "accepted" as const,
-              validationStatus: q.validationStatus,
-              validationReason: q.validationReason,
-              createdAt: now
-            }))
-          )
-        )
-
-        return { examId: newExamId as UseBankSheetResponse["examId"] }
-      }).pipe(Effect.provideService(DbClient, db))
+        return { examId: newExamId as UseBankSheetResponse["examId"], reviewMode: sourceExam.reviewMode }
+      }).pipe(Effect.provideService(DbClient, db), Effect.provideService(SqlClient, sqlClient))
 
     const fetchBankedSheetRow = (
       examId: string,

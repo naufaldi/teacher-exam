@@ -21,7 +21,8 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
     ...orig,
     createFileRoute: () => (opts: { component: React.ComponentType }) => ({
       options: opts,
-      useSearch: () => ({ simulate: undefined })
+      useSearch: () => ({ simulate: undefined }),
+      useRouteContext: () => ({})
     }),
     useNavigate: () => vi.fn(async () => undefined),
     useLocation: () => ({

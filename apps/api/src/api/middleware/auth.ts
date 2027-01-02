@@ -23,7 +23,7 @@ export const AuthorizationLive = Layer.effect(
           headers.set(key, value)
         }
       }
-      const session = yield* authService.getSession(headers).pipe(
+      const session = yield* authService.getSession(headers, { request }).pipe(
         Effect.mapError(() => new ApiUnauthorizedSimple({ error: "Unauthorized" }))
       )
       if (!session?.user) {

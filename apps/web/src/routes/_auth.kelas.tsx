@@ -518,7 +518,7 @@ function KelasPageImpl() {
     <div className="space-y-6">
       <PageHeader
         title="Kelas"
-        subtitle="Template Kelas = header sekolah (nama SDN, tahun, semester, petunjuk). Beda dari menu Template = preset Generate (Coming Soon)."
+        subtitle="Template Kelas = header sekolah (nama SDN, tahun, semester, petunjuk). Beda dari menu Template = preset Generate."
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-6">

@@ -1,5 +1,6 @@
 import { Schema } from "effect"
 import { ExamDateInputSchema } from "../exam-date.js"
+import { EXAM_TITLE_MAX_LENGTH } from "../exam-title.js"
 import { SubjectCatalogItemSchema } from "./catalog.js"
 import { PdfUploadIdSchema, SchoolAddressSchema, SchoolLogoDataUrlSchema } from "./entities.js"
 import type { Exam, ExamWithQuestions, PublicExamWithQuestions, Question, UserProfile } from "./entities.js"
@@ -48,7 +49,7 @@ export const CurriculumCatalogResponseSchema = Schema.Array(SubjectCatalogItemSc
 export type CurriculumCatalogResponse = typeof CurriculumCatalogResponseSchema.Type
 
 export const UpdateExamInputSchema = Schema.Struct({
-  title: Schema.optional(Schema.String),
+  title: Schema.optional(Schema.Trim.pipe(Schema.minLength(1), Schema.maxLength(EXAM_TITLE_MAX_LENGTH))),
   schoolName: Schema.optional(Schema.String),
   academicYear: Schema.optional(Schema.String),
   semester: Schema.optional(SemesterSchema),
