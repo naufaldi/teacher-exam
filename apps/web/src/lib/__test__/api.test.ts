@@ -1,544 +1,366 @@
+import { brandQuestionId } from "@teacher-exam/shared"
 import { Either } from "effect"
-import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest"
-import { makeExamWithQuestions, makeMcqSingle } from "../../test/fixtures/exam.js"
-import { api, ApiError, apiFetch, apiFetchEither, RateLimitedError, unwrapApiEither } from "../api.js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { bankPage, makeBankSheet, makeCatalogItem, NOW, TIPS } from "../../routes/__test__/pages-fixtures.js"
+import { makeClass, makeExam, makeExamWithQuestions, makeMcqSingle, makeProfile } from "../../test/fixtures/exam.js"
+import type { ApiClientFailure } from "../api-errors.js"
+import {
+  api,
+  ApiError,
+  apiFetch,
+  apiFetchEither,
+  RateLimitedError,
+  setUnauthorizedHandler,
+  unwrapApiEither
+} from "../api.js"
+import { clearSessionCache } from "../api/cache.js"
+import { downloadExport, prefetchApi } from "../api/core.js"
+import { questionComposeApi } from "../api/question-compose.js"
+import { clientErrorPayload } from "../client-log.js"
 
-// Make apiFetch testable by exporting it — see implementation
+const fetchMock = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>()
+const reply = (body: unknown, status = 200) => fetchMock.mockResolvedValueOnce(Response.json(body, { status }))
+const status = (code: number, headers: Record<string, string> = {}, statusText = "") =>
+  fetchMock.mockResolvedValueOnce(new Response(code === 204 ? null : "oops", { status: code, headers, statusText }))
+const offline = () => fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+const lastCall = () => fetchMock.mock.calls.at(-1)!
+const callsTo = (part: string) => fetchMock.mock.calls.filter(([url]) => url.includes(part)).length
+const failure = async (result: Promise<Either.Either<unknown, ApiClientFailure>>) =>
+  Either.getOrThrow(Either.flip(await result))
 
-const mockFetch = vi.fn()
+const exam = makeExam({ id: "e1" })
+const sheet = makeExamWithQuestions("e1", { questionCount: 2 })
+const question = makeMcqSingle(1)
 
-function toJson<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T
-}
-
-const VALID_EXAM_WITH_QUESTIONS = toJson(makeExamWithQuestions("exam_1"))
-
-const VALID_CURRICULUM_CATALOG = [
-  {
-    key: "bahasa_indonesia",
-    label: "Bahasa Indonesia",
-    family: "bahasa",
-    optional: false,
-    grades: [
-      { grade: 5, phase: "C", availability: "ready" },
-      { grade: 6, phase: "C", availability: "ready" }
-    ]
-  }
-]
+const info = vi.fn()
 
 beforeEach(() => {
-  globalThis.fetch = mockFetch
-  mockFetch.mockReset()
+  clearSessionCache()
+  fetchMock.mockReset()
+  vi.stubGlobal("fetch", fetchMock)
+  vi.spyOn(console, "info").mockImplementation((...args) => info(...args))
 })
 
-describe("apiFetch", () => {
-  it("returns parsed JSON on a successful response", async () => {
-    const data = { id: "exam_1", title: "Math Test" }
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: () => Promise.resolve(data)
-    })
+afterEach(() => {
+  setUnauthorizedHandler(null)
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
-    const result = await apiFetch<typeof data>("/exams")
-    expect(result).toEqual(data)
+describe("core client", () => {
+  it("sends credentials and reads JSON and empty successes", async () => {
+    reply({ id: 1 })
+    expect(await apiFetch("/exams")).toEqual({ id: 1 })
+    expect(lastCall()).toEqual(["/api/exams", {
+      credentials: "include",
+      headers: { "Content-Type": "application/json" }
+    }])
+    expect(info).toHaveBeenCalledWith(expect.stringMatching(/^\[dev\] \{"scope":"api.fetch","path":"\/exams"/))
+    status(204)
+    expect(await apiFetchEither("/exams/e1", { method: "DELETE" })).toEqual(Either.right(undefined))
   })
 
-  it("throws ApiError with correct code, status and message on error response", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: false,
-      status: 404,
-      statusText: "Not Found",
-      json: () => Promise.resolve({ error: "Exam not found", code: "EXAM_NOT_FOUND" })
+  const transports = [
+    ["apiFetchEither", () => failure(apiFetchEither("/x"))],
+    ["downloadExport", () => downloadExport("/x", "a.pdf").catch((err: ApiClientFailure) => err as ApiClientFailure)]
+  ] as const
+
+  describe.each(transports)("%s failures", (_, fail) => {
+    it.each([
+      [{ error: "Umum", message: "Rinci", code: "X" }, { message: "Rinci", code: "X" }],
+      [{ error: "Umum" }, { message: "Umum", code: "UNKNOWN" }]
+    ])("maps error body %o", async (body, expected) => {
+      reply(body, 502)
+      expect(await fail()).toMatchObject({ _tag: "ApiClientError", status: 502, ...expected })
     })
 
-    await expect(apiFetch("/exams/missing")).rejects.toSatisfy((err: unknown) => {
-      if (!(err instanceof ApiError)) return false
-      return (
-        err.status === 404 &&
-        err.code === "EXAM_NOT_FOUND" &&
-        err.message === "Exam not found"
-      )
-    })
-  })
-
-  it("prefers detailed message when error response includes one", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: false,
-      status: 502,
-      statusText: "Bad Gateway",
-      json: () =>
-        Promise.resolve({
-          error: "AI generation failed",
-          message: "Expected 40 questions, got 20",
-          code: "AI_GENERATION_ERROR"
-        })
+    it("maps unreadable bodies, rate limits and network errors", async () => {
+      status(502, {}, "Bad Gateway")
+      expect(await fail()).toMatchObject({ message: "Bad Gateway", code: "UNKNOWN", status: 502 })
+      for (const [header, retryAfterSec] of [["30", 30], ["soon", 60], ["", 60]] as const) {
+        status(429, { "Retry-After": header })
+        expect(await fail()).toMatchObject({ _tag: "RateLimitedClientError", retryAfterSec })
+      }
+      offline()
+      expect(await fail()).toMatchObject({ _tag: "NetworkClientError", message: "Failed to fetch" })
     })
 
-    await expect(apiFetch("/ai/generate")).rejects.toSatisfy((err: unknown) => {
-      if (!(err instanceof ApiError)) return false
-      return (
-        err.status === 502 &&
-        err.code === "AI_GENERATION_ERROR" &&
-        err.message === "Expected 40 questions, got 20"
-      )
+    it("drops cached data and notifies the handler on 401", async () => {
+      const handler = vi.fn()
+      setUnauthorizedHandler(handler)
+      reply([])
+      await api.curriculum.catalog()
+      status(401)
+      expect(await fail()).toMatchObject({ _tag: "UnauthorizedClientError" })
+      expect(handler).toHaveBeenCalledTimes(1)
+      reply([])
+      await api.curriculum.catalog()
+      expect(callsTo("/curriculum/catalog")).toBe(2)
     })
   })
 
-  it("defaults to UNKNOWN code when error body has no code field", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: false,
+  it("throws legacy errors from apiFetch and unwrapApiEither", async () => {
+    const details = { field: "title" }
+    reply({ message: "Oops", code: "ERR", details }, 422)
+    const error = await apiFetch("/x").catch((err: unknown) => err)
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ name: "ApiError", message: "Oops", code: "ERR", status: 422, details })
+
+    status(429, { "Retry-After": "30" })
+    const limited = await apiFetch("/x").catch((err: unknown) => err)
+    expect(limited).toBeInstanceOf(RateLimitedError)
+    expect(limited).toMatchObject({ retryAfterSec: 30, message: "Terlalu banyak permintaan. Coba lagi sebentar." })
+
+    status(401)
+    await expect(apiFetch("/x")).rejects.toMatchObject({ name: "UnauthorizedError" })
+    offline()
+    await expect(apiFetch("/x")).rejects.toThrow("Failed to fetch")
+
+    reply({ invalid: true })
+    const invalid = await api.bank.getSheet("e1")
+    expect(invalid).toMatchObject({ left: { _tag: "DecodeClientError", message: "Invalid response from server" } })
+    expect(() => unwrapApiEither(invalid)).toThrow(expect.objectContaining({ code: "DECODE_ERROR", status: 0 }))
+  })
+
+  it("builds a log payload per failure", async () => {
+    status(401)
+    expect(clientErrorPayload(await failure(apiFetchEither("/x")))).toEqual({
+      tag: "UnauthorizedClientError",
+      message: ""
+    })
+    status(429)
+    expect(clientErrorPayload(await failure(apiFetchEither("/x")))).toEqual({
+      tag: "RateLimitedClientError",
+      retryAfterSec: 60,
+      message: ""
+    })
+    reply({ message: "boom", code: "X" }, 500)
+    expect(clientErrorPayload(await failure(apiFetchEither("/x")))).toStrictEqual({
+      tag: "ApiClientError",
+      code: "X",
       status: 500,
-      statusText: "Internal Server Error",
-      json: () => Promise.resolve({ error: "Something blew up" })
+      message: "boom",
+      details: undefined
     })
-
-    await expect(apiFetch("/exams")).rejects.toSatisfy((err: unknown) => {
-      if (!(err instanceof ApiError)) return false
-      return err.code === "UNKNOWN" && err.status === 500
+    reply({})
+    expect(clientErrorPayload(await failure(api.exams.list()))).toEqual({
+      tag: "DecodeClientError",
+      message: "Invalid response from server"
     })
   })
 
-  it("treats a 204 empty body as success for void endpoints", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      status: 204,
-      json: () => Promise.reject(new SyntaxError("Unexpected end of JSON input"))
+  it.each([
+    [() => api.exams.export("e1", "pdf", "soal"), "/api/exams/e1/export?format=pdf&variant=soal", "a.pdf", "a.pdf"],
+    [
+      () => api.publicExams.export("s", "docx", "soal"),
+      "/api/public/exams/s/export?format=docx&variant=soal",
+      "",
+      "ujian.docx"
+    ]
+  ])("downloads an export (%#)", async (run, url, served, saved) => {
+    URL.createObjectURL = vi.fn(() => "blob:x")
+    URL.revokeObjectURL = vi.fn()
+    const names: Array<string> = []
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function(this: HTMLAnchorElement) {
+      names.push(this.download)
     })
-
-    const result = await apiFetchEither<void>("/exams/exam-1/unshare", { method: "POST" })
-    expect(Either.isRight(result)).toBe(true)
-  })
-
-  it("falls back to statusText when JSON parsing fails", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: false,
-      status: 502,
-      statusText: "Bad Gateway",
-      json: () => Promise.reject(new SyntaxError("not json"))
-    })
-
-    await expect(apiFetch("/exams")).rejects.toSatisfy((err: unknown) => {
-      if (!(err instanceof ApiError)) return false
-      return err.message === "Bad Gateway" && err.code === "UNKNOWN" && err.status === 502
-    })
+    status(200, served ? { "content-disposition": `attachment; filename="${served}"` } : {})
+    await run()
+    expect(lastCall()).toEqual([url, { credentials: "include" }])
+    expect(names).toEqual([saved])
   })
 })
 
-describe("ApiError", () => {
-  it("has correct name and properties", () => {
-    const err = new ApiError({ message: "Oops", code: "ERR_TEST", status: 400 })
-    expect(err.name).toBe("ApiError")
-    expect(err.code).toBe("ERR_TEST")
-    expect(err.status).toBe(400)
-    expect(err.message).toBe("Oops")
+describe("endpoint wrappers", () => {
+  const students = [{ id: "s1", classId: "cls-1", name: "Ani", identifier: null, createdAt: NOW }]
+  const pdf = { id: "p1", status: "uploaded", filename: "materi.pdf", createdAt: NOW }
+  const invalidQuestions = [{ id: "q-9", number: 9, reason: "Kunci tidak valid" }]
+  const ids = [brandQuestionId("q-2"), brandQuestionId("q-1")]
+  const body = { _tag: "mcq_single", text: "Soal", options: question.options, correct: "a" } as const
+  const klass = { name: "5A", schoolName: "SD 1", academicYear: "2026/2027", defaultExamType: "formatif" } as const
+  const answers = { token: "tok", answers: {} }
+
+  type Row = [string, () => Promise<Either.Either<unknown, ApiClientFailure>>, unknown, unknown?]
+  const rows: Array<Row> = [
+    ["GET /exams", () => api.exams.list(), [{ ...exam, discussionMd: undefined }]],
+    ["GET /exams/e1", () => api.exams.get("e1"), sheet],
+    ["GET /exams/e1?includeInvalid=true", () => api.exams.getForCorrection("e1"), { ...sheet, invalidQuestions }],
+    ["PATCH /exams/e1?excludeQuestions=true", () => api.exams.patch("e1", { title: "B" }), exam, { title: "B" }],
+    ["DELETE /exams/e1", () => api.exams.remove("e1"), undefined],
+    ["POST /exams/e1/duplicate", () => api.exams.duplicate("e1"), exam],
+    ["POST /exams/e1/finalize", () => api.exams.finalize("e1"), sheet],
+    ["POST /exams/e1/validate-curriculum", () => api.exams.validateCurriculum("e1"), sheet],
+    ["POST /exams/e1/share", () => api.exams.share("e1"), { slug: "s", publicUrlPath: "/share/s", publishedAt: NOW }],
+    ["POST /exams/e1/unshare", () => api.exams.unshare("e1"), undefined],
+    ["PUT /exams/e1/discussion", () => api.exams.saveDiscussion("e1", "Isi"), sheet, { discussionMd: "Isi" }],
+    ["GET /public/exams/s", () => api.publicExams.get("s"), { ...sheet, status: "final", publishedAt: NOW }],
+    ["PATCH /questions/q", () => api.questions.patch("q", { status: "accepted" }), question, { status: "accepted" }],
+    ["POST /questions/q/regenerate", () => api.questions.regenerate("q"), question, {}],
+    ["POST /questions/q/regenerate", () => api.questions.regenerate("q", { hint: "h" }), question, { hint: "h" }],
+    ["POST /questions/q/undo-regenerate", () => api.questions.undoRegenerate("q"), question],
+    ["DELETE /questions/q/image", () => api.questions.removeImage("q"), question],
+    ["POST /exams/e1/questions", () => questionComposeApi.add("e1", body), sheet, body],
+    ["DELETE /questions/q", () => questionComposeApi.remove("q"), sheet],
+    ["PUT /exams/e1/questions/order", () => questionComposeApi.reorder("e1", ids), sheet, { questionIds: ids }],
+    ["GET /curriculum/catalog", () => api.curriculum.catalog(), [makeCatalogItem("matematika")]],
+    [
+      "GET /bank/sheets?subject=ipas&grade=6&page=2",
+      () => api.bank.browseSheets({ subject: "ipas", grade: 6, page: 2 }),
+      bankPage()
+    ],
+    ["GET /bank/sheets/public", () => api.bank.browsePublicSheets(), bankPage()],
+    ["GET /bank/sheets/e1", () => api.bank.getSheet("e1"), makeBankSheet()],
+    ["PATCH /bank/sheets/e1", () => api.bank.updateSheet("e1", { isPublic: false }), makeBankSheet(), {
+      isPublic: false
+    }],
+    ["POST /bank/use-sheet", () => api.bank.useSheet({ sourceExamId: exam.id }), { examId: "e2" }, {
+      sourceExamId: "e1"
+    }],
+    ["GET /classes?withStudents=true", () => api.classes.list(true), [{ ...makeClass(), students }]],
+    ["POST /classes", () => api.classes.create(klass), makeClass(), klass],
+    ["PATCH /classes/c", () => api.classes.update("c", klass), makeClass(), klass],
+    ["DELETE /classes/c", () => api.classes.remove("c"), undefined],
+    ["GET /classes/c/students", () => api.classes.students.list("c"), students],
+    ["POST /classes/c/students", () => api.classes.students.bulkCreate("c", { students: [] }), students, {
+      students: []
+    }],
+    [
+      "PUT /sessions/S1/answers",
+      () => api.sessions.public.saveAnswers("S1", answers),
+      { ok: true, savedAt: NOW },
+      answers
+    ],
+    ["GET /pdf-uploads/p1", () => api.pdfUploads.get("p1"), { ...pdf, status: "ready", pageCount: 134, readyAt: NOW }],
+    ["GET /me", () => api.me.get(), makeProfile()],
+    ["GET /templates", () => api.templates.list(), []],
+    ["DELETE /templates/t", () => api.templates.remove("t"), undefined]
+  ]
+
+  it.each(rows)("%s", async (request, run, response, sent) => {
+    if (response === undefined) status(204)
+    else reply(response)
+    const result = unwrapApiEither(await run())
+    const [url, init] = lastCall()
+    expect(`${init?.method ?? "GET"} ${url.replace("/api", "")}`).toBe(request)
+    expect(init?.credentials).toBe("include")
+    expect(init?.body).toBe(sent === undefined ? undefined : JSON.stringify(sent))
+    if (Array.isArray(response)) expect(result).toHaveLength(response.length)
   })
 
-  it("stores optional details", () => {
-    const details = { field: "title", issue: "required" }
-    const err = new ApiError({ message: "Validation failed", code: "VALIDATION", status: 422, details })
-    expect(err.details).toEqual(details)
+  it("keeps decoded extras for correction and class rosters", async () => {
+    reply({ ...sheet, invalidQuestions })
+    expect(unwrapApiEither(await api.exams.getForCorrection("e1")).invalidQuestions).toEqual(invalidQuestions)
+    reply([{ ...makeClass(), students }])
+    expect(unwrapApiEither(await api.classes.list(true))[0]).toMatchObject({ students })
   })
-})
 
-const VALID_PUBLIC_EXAM_WITH_QUESTIONS = {
-  id: "exam_public_1",
-  title: "Bahasa Indonesia · Kelas 6 · Teks Narasi",
-  subject: "bahasa_indonesia",
-  subjectLabel: null,
-  grade: 6,
-  difficulty: "sedang",
-  topics: ["Teks Narasi"],
-  reviewMode: "fast",
-  status: "final",
-  schoolName: null,
-  academicYear: null,
-  semester: null,
-  examType: "formatif",
-  examDate: null,
-  durationMinutes: null,
-  instructions: null,
-  classContext: null,
-  discussionMd: null,
-  publishedAt: "2024-01-01T00:00:00.000Z",
-  createdAt: "2024-01-01T00:00:00.000Z",
-  updatedAt: "2024-01-01T00:00:00.000Z",
-  questions: []
-}
+  it("uploads a PDF as form data", async () => {
+    const file = new File(["hello"], "materi.pdf", { type: "application/pdf" })
+    reply(pdf)
+    expect(unwrapApiEither(await api.pdfUploads.create(file))).toEqual(pdf)
+    const [url, init] = lastCall()
+    expect(url).toBe("/api/pdf-uploads")
+    expect(init).toMatchObject({ method: "POST", credentials: "include", headers: {} })
+    expect((init?.body as FormData).get("file")).toBe(file)
+  })
 
-describe("api.ai.generate", () => {
-  it("POSTs to /api/ai/generate and returns decoded ExamWithQuestions", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: () => Promise.resolve(VALID_EXAM_WITH_QUESTIONS)
-    })
-
+  it("tells synchronous and queued generation apart", async () => {
     const input = {
-      subject: "bahasa_indonesia" as const,
-      grade: 6 as const,
-      difficulty: "sedang" as const,
-      topics: ["Teks Narasi"],
-      reviewMode: "fast" as const
-    }
-
-    const result = unwrapApiEither(await api.ai.generate(input))
-    expect(result.kind).toBe("sync")
-    if (result.kind === "sync") {
-      expect(result.exam.id).toBe("exam_1")
-      expect(result.exam.title).toBe("Bahasa Indonesia · Kelas 6 · Teks Narasi")
-      expect(result.exam.questions).toHaveLength(20)
-    }
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/ai/generate",
-      expect.objectContaining({ method: "POST" })
-    )
-  })
-
-  it("serializes matematika subject in generate request body", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: () => Promise.resolve({ ...VALID_EXAM_WITH_QUESTIONS, subject: "matematika" })
-    })
-
-    unwrapApiEither(
-      await api.ai.generate({
-        subject: "matematika",
-        grade: 5,
-        difficulty: "sedang",
-        topics: ["Pecahan, Desimal, dan Persen"],
-        reviewMode: "fast"
-      })
-    )
-
-    const init = mockFetch.mock.calls[0]?.[1] as RequestInit | undefined
-    expect(init?.body).toBe(JSON.stringify({
       subject: "matematika",
       grade: 5,
       difficulty: "sedang",
-      topics: ["Pecahan, Desimal, dan Persen"],
+      topics: ["Pecahan"],
       reviewMode: "fast"
-    }))
-  })
-
-  it("throws ApiError when server response fails schema decode", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: () => Promise.resolve({ invalid: "shape" })
-    })
-
-    await expect(async () =>
-      unwrapApiEither(
-        await api.ai.generate({
-          subject: "bahasa_indonesia" as const,
-          grade: 6,
-          difficulty: "sedang" as const,
-          topics: ["Teks Narasi"],
-          reviewMode: "fast" as const
-        })
-      )
-    ).rejects.toThrow()
-  })
-
-  it("rethrows RateLimitedError unchanged", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: false,
-      status: 429,
-      headers: { get: (h: string) => (h === "Retry-After" ? "30" : null) }
-    })
-
-    await expect(async () =>
-      unwrapApiEither(
-        await api.ai.generate({
-          subject: "bahasa_indonesia" as const,
-          grade: 6,
-          difficulty: "sedang" as const,
-          topics: ["Teks Narasi"],
-          reviewMode: "fast" as const
-        })
-      )
-    ).rejects.toSatisfy((err: unknown) => err instanceof RateLimitedError && err.retryAfterSec === 30)
-  })
-
-  it("gives the screen the rate-limit sentence", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: false,
-      status: 429,
-      headers: { get: () => null }
-    })
-
-    await expect(apiFetch("/exams")).rejects.toSatisfy((err: unknown) =>
-      err instanceof RateLimitedError && err.message === "Terlalu banyak permintaan. Coba lagi sebentar."
-    )
+    } as const
+    reply(sheet)
+    expect(unwrapApiEither(await api.ai.generate(input))).toEqual({ kind: "sync", exam: sheet })
+    expect(lastCall()).toMatchObject(["/api/ai/generate", { method: "POST", body: JSON.stringify(input) }])
+    reply({ examId: "e1", jobId: "j1" })
+    expect(unwrapApiEither(await api.ai.generate(input))).toEqual({ kind: "async", examId: "e1", jobId: "j1" })
+    reply({ invalid: true })
+    expect(await failure(api.ai.generate(input))).toMatchObject({ _tag: "DecodeClientError" })
+    reply({ examId: "e1", jobId: 1 })
+    expect(await failure(api.ai.generate(input))).toMatchObject({ _tag: "DecodeClientError" })
+    status(429)
+    expect(await failure(api.ai.generate(input))).toMatchObject({ _tag: "RateLimitedClientError" })
   })
 })
 
-describe("api.curriculum.catalog", () => {
-  it("GETs /api/curriculum/catalog and decodes the catalog response", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: () => Promise.resolve(VALID_CURRICULUM_CATALOG)
-    })
+describe("pembahasan stream", () => {
+  const event = (name: string, data: unknown) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`
+  const stream = (body: string) => fetchMock.mockResolvedValueOnce(new Response(body))
 
-    const result = unwrapApiEither(await api.curriculum.catalog())
+  it("forwards chunks and the finished exam", async () => {
+    stream(event("chunk", { text: "Halo " }) + event("chunk", { text: "guru" }) + event("done", sheet))
+    const [onChunk, onDone, onError] = [vi.fn(), vi.fn(), vi.fn()]
+    const result = await api.exams.streamDiscussion("e1", onDone, onError, { onChunk, replace: true })
+    expect(Either.isRight(result)).toBe(true)
+    expect(lastCall()[0]).toBe("/api/exams/e1/discussion?replace=true")
+    expect(onChunk.mock.calls).toEqual([["Halo "], ["guru"]])
+    expect(onDone).toHaveBeenCalledWith(sheet)
+    expect(onError).not.toHaveBeenCalled()
+  })
 
-    expect(result[0]?.key).toBe("bahasa_indonesia")
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/curriculum/catalog",
-      expect.objectContaining({ credentials: "include" })
-    )
+  const interrupted = "Pembahasan tidak selesai diterima. Coba lagi."
+  it.each([
+    [() => stream("{}"), interrupted],
+    [() => stream(event("chunk", { text: "Hal" })), interrupted],
+    [() => stream(event("done", { error: "x" })), interrupted],
+    [() => stream(event("error", { message: "AI sibuk" })), "AI sibuk"],
+    [() => reply({ error: "Terlalu banyak permintaan." }, 429), "Terlalu banyak permintaan."],
+    [offline, "Failed to fetch"]
+  ])("reports a failed stream once (%#)", async (arrange, message) => {
+    arrange()
+    const onError = vi.fn()
+    expect(Either.isLeft(await api.exams.streamDiscussion("e1", vi.fn(), onError))).toBe(true)
+    expect(onError.mock.calls).toEqual([[message]])
   })
 })
 
-function makeResponse(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" }
-  })
-}
-
-afterEach(() => {
-  vi.unstubAllGlobals()
-})
-
-function makeQuestionResponse(
-  overrides: Partial<ReturnType<typeof makeMcqSingle>> & { id?: string; examId?: string } = {}
-) {
-  return toJson({
-    ...makeMcqSingle(1, "a", { examId: "E", status: "accepted", now: "2026-04-23T00:00:00.000Z" }),
-    id: "Q",
-    examId: "E",
-    ...overrides
-  })
-}
-
-describe("api.exams.get / getForCorrection", () => {
-  test("default get keeps all questions for Review and Preview", async () => {
-    const exam = toJson({
-      ...makeExamWithQuestions("exam_1"),
-      questions: [
-        makeMcqSingle(1, "a", { examId: "exam_1" }),
-        makeMcqSingle(2, "a", { examId: "exam_1" }),
-        makeMcqSingle(3, "b", { examId: "exam_1" })
-      ]
-    })
-    mockFetch.mockResolvedValueOnce(makeResponse(exam))
-
-    const result = unwrapApiEither(await api.exams.get("exam_1"))
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/exams/exam_1",
-      expect.objectContaining({ credentials: "include" })
-    )
-    expect(result.questions.map((q) => q.number)).toEqual([1, 2, 3])
-  })
-
-  test("getForCorrection requests includeInvalid and decodes invalidQuestions", async () => {
-    const exam = toJson({
-      ...makeExamWithQuestions("exam_1"),
-      questions: [
-        makeMcqSingle(1, "a", { examId: "exam_1" }),
-        makeMcqSingle(3, "b", { examId: "exam_1" })
-      ],
-      invalidQuestions: [
-        { id: "q-2", number: 2, reason: "Kunci pilihan ganda tunggal tidak valid" }
-      ]
-    })
-    mockFetch.mockResolvedValueOnce(makeResponse(exam))
-
-    const result = unwrapApiEither(await api.exams.getForCorrection("exam_1"))
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/exams/exam_1?includeInvalid=true",
-      expect.objectContaining({ credentials: "include" })
-    )
-    expect(result.questions.map((q) => q.number)).toEqual([1, 3])
-    expect(result.invalidQuestions).toEqual([
-      { id: "q-2", number: 2, reason: "Kunci pilihan ganda tunggal tidak valid" }
-    ])
-  })
-})
-
-describe("api.exams.finalize", () => {
-  test("POSTs to /api/exams/:id/finalize with credentials", async () => {
-    mockFetch.mockResolvedValue(
-      makeResponse(toJson({ ...makeExamWithQuestions("E"), status: "final" }))
-    )
-    const result = unwrapApiEither(await api.exams.finalize("E"))
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/exams/E/finalize",
-      expect.objectContaining({ method: "POST", credentials: "include" })
-    )
-    expect(result.status).toBe("final")
-  })
-
-  test("throws ApiError on non-2xx response", async () => {
-    mockFetch.mockResolvedValue(makeResponse({ error: "Not all accepted", code: "FINALIZE_NOT_ALLOWED" }, 422))
-    await expect(async () => unwrapApiEither(await api.exams.finalize("E"))).rejects.toMatchObject({
-      code: "FINALIZE_NOT_ALLOWED",
-      status: 422
-    })
-  })
-})
-
-describe("api.exams.validateCurriculum", () => {
-  test("POSTs to /api/exams/:id/validate-curriculum", async () => {
-    mockFetch.mockResolvedValue(makeResponse(VALID_EXAM_WITH_QUESTIONS))
-    const result = unwrapApiEither(await api.exams.validateCurriculum("exam_1"))
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/exams/exam_1/validate-curriculum",
-      expect.objectContaining({ method: "POST", credentials: "include" })
-    )
-    expect(result.id).toBe("exam_1")
-  })
-})
-
-describe("api.questions.patch", () => {
-  test("PATCHes /api/questions/:id with body and credentials", async () => {
-    mockFetch.mockResolvedValue(makeResponse(makeQuestionResponse()))
-    const result = unwrapApiEither(await api.questions.patch("Q", { status: "accepted" }))
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/questions/Q",
-      expect.objectContaining({
-        method: "PATCH",
-        body: JSON.stringify({ status: "accepted" }),
-        credentials: "include"
-      })
-    )
-    expect(result.status).toBe("accepted")
-  })
-
-  test("throws ApiError on 404", async () => {
-    mockFetch.mockResolvedValue(makeResponse({ error: "Not found", code: "NOT_FOUND" }, 404))
-    await expect(async () => unwrapApiEither(await api.questions.patch("Q", { status: "accepted" }))).rejects
-      .toMatchObject({ status: 404 })
-  })
-})
-
-describe("api.questions.regenerate", () => {
-  test("POSTs to /api/questions/:id/regenerate with optional hint body", async () => {
-    mockFetch.mockResolvedValue(
-      makeResponse(makeQuestionResponse({ status: "pending", text: "New AI question", correct: "b" }))
-    )
-    const result = unwrapApiEither(await api.questions.regenerate("Q", { hint: "fokus sila ke-3" }))
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/questions/Q/regenerate",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ hint: "fokus sila ke-3" }),
-        credentials: "include"
-      })
-    )
-    expect(result.status).toBe("pending")
-    expect(result.text).toBe("New AI question")
-  })
-
-  test("POSTs with empty body when no hint provided", async () => {
-    mockFetch.mockResolvedValue(
-      makeResponse(makeQuestionResponse({ status: "pending", text: "New AI question", correct: "b" }))
-    )
-    unwrapApiEither(await api.questions.regenerate("Q"))
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/questions/Q/regenerate",
-      expect.objectContaining({ method: "POST", body: JSON.stringify({}) })
-    )
-  })
-})
-
-describe("api.exams.generateDiscussion", () => {
-  it("POSTs to /api/exams/:id/discussion and returns ExamWithQuestions", async () => {
-    const examWithDiscussion = {
-      ...VALID_EXAM_WITH_QUESTIONS,
-      status: "final",
-      discussionMd: "## 1. Soal\n**Jawaban Benar: B**\n\nPenjelasan.\n\n**Tip:** Kunci."
-    }
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: () => Promise.resolve(examWithDiscussion)
-    })
-
-    const result = unwrapApiEither(await api.exams.generateDiscussion("exam_1"))
-    expect(result.id).toBe("exam_1")
-    expect(result.discussionMd).toContain("Jawaban Benar")
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/exams/exam_1/discussion",
-      expect.objectContaining({ method: "POST" })
+describe("request cache", () => {
+  beforeEach(() => {
+    fetchMock.mockImplementation(async (url) =>
+      Response.json(url.includes("/tips") ? TIPS : url.endsWith("/me") ? makeProfile() : [])
     )
   })
 
-  it("propagates ApiError on 409 (discussion already exists)", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: false,
-      status: 409,
-      statusText: "Conflict",
-      json: () => Promise.resolve({ error: "Discussion already exists", code: "DISCUSSION_ALREADY_EXISTS" })
-    })
+  it("caches curriculum per key, skips failures and resets after a profile update", async () => {
+    reply({ error: "down" }, 500)
+    expect(Either.isLeft(await api.curriculum.catalog())).toBe(true)
+    const [first] = await Promise.all([api.curriculum.catalog(), api.curriculum.catalog()])
+    expect(await api.curriculum.catalog()).toEqual(first)
+    expect(callsTo("/catalog")).toBe(2)
+    await api.me.update({ school: "SD 1" })
+    await api.curriculum.catalog()
+    expect(callsTo("/catalog")).toBe(3)
 
-    await expect(async () => unwrapApiEither(await api.exams.generateDiscussion("exam_1"))).rejects.toSatisfy(
-      (err: unknown) => {
-        if (!(err instanceof ApiError)) return false
-        return err.status === 409 && err.code === "DISCUSSION_ALREADY_EXISTS"
-      }
-    )
+    for (const grade of [5, 5, 6] as const) await api.curriculum.tips({ subject: "matematika", grade })
+    expect(callsTo("/tips")).toBe(2)
   })
-})
 
-describe("api.exams.share", () => {
-  it("POSTs to /api/exams/:id/share and returns share metadata", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: () =>
-        Promise.resolve({
-          slug: "share-abc123",
-          publicUrlPath: "/share/share-abc123",
-          publishedAt: "2024-01-01T00:00:00.000Z"
-        })
-    })
+  it("hands a prefetch to the next caller only", async () => {
+    prefetchApi("/exams")
+    expect(callsTo("/exams")).toBe(1)
+    await api.exams.list()
+    expect(callsTo("/exams")).toBe(1)
+    await api.exams.list()
+    expect(callsTo("/exams")).toBe(2)
 
-    const result = unwrapApiEither(await api.exams.share("exam_1"))
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/exams/exam_1/share",
-      expect.objectContaining({ method: "POST", credentials: "include" })
-    )
-    expect(result.publicUrlPath).toBe("/share/share-abc123")
+    status(429)
+    prefetchApi("/exams")
+    expect(Either.isLeft(await api.exams.list())).toBe(true)
+    expect(callsTo("/exams")).toBe(3)
   })
-})
 
-describe("api.publicExams.get", () => {
-  it("GETs /api/public/exams/:slug and decodes the public exam payload", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: () => Promise.resolve(VALID_PUBLIC_EXAM_WITH_QUESTIONS)
-    })
-
-    const result = unwrapApiEither(await api.publicExams.get("share-abc123"))
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      "/api/public/exams/share-abc123",
-      expect.objectContaining({ credentials: "include" })
-    )
-    expect(result.publishedAt).toBe("2024-01-01T00:00:00.000Z")
-    expect(result.questions).toEqual([])
-  })
-})
-
-describe("api.exams.streamDiscussion", () => {
-  it("passes the rate-limit message to the pembahasan screen", async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: false,
-      status: 429,
-      json: () =>
-        Promise.resolve({
-          error: "Terlalu banyak permintaan. Silakan coba lagi sebentar.",
-          code: "RATE_LIMITED",
-          retryAfterSec: 60
-        })
-    })
-    const seen: Array<string> = []
-    await api.exams.streamDiscussion("exam-1", () => {}, (message) => {
-      seen.push(message)
-    })
-    expect(seen).toEqual(["Terlalu banyak permintaan. Silakan coba lagi sebentar."])
+  it("ignores a stale prefetch and one made before a write", async () => {
+    vi.useFakeTimers()
+    prefetchApi("/exams")
+    vi.advanceTimersByTime(60_000)
+    await api.exams.list()
+    prefetchApi("/exams")
+    await api.exams.remove("e1")
+    await api.exams.list()
+    expect(fetchMock.mock.calls.filter(([url]) => url === "/api/exams")).toHaveLength(4)
   })
 })
