@@ -3,7 +3,8 @@ import { Button } from "@teacher-exam/ui"
 import { HelpCircle, LogOut } from "lucide-react"
 import { useEffect, useState } from "react"
 import { setUnauthorizedHandler } from "../lib/api"
-import { authClient, signOut } from "../lib/auth-client"
+import { signOut } from "../lib/auth-client"
+import { getSessionForRoute } from "../lib/session-cache"
 import { useThrottle } from "../lib/use-throttle"
 
 const NAV_LINKS = [
@@ -28,9 +29,7 @@ type RouteUser = {
 
 export const Route = createFileRoute("/_auth")({
   beforeLoad: async ({ location }) => {
-    const session = await authClient.getSession({
-      query: { disableCookieCache: true }
-    })
+    const session = await getSessionForRoute(location.pathname)
     const user = session?.data?.user as RouteUser | undefined
     if (!user) {
       if (location.pathname === "/admin") throw redirect({ to: "/masuk-admin" })
@@ -86,7 +85,7 @@ function AuthLayout() {
       <nav className="sticky top-0 z-10 bg-bg-surface border-b border-border-default shadow-xs h-[56px]">
         <div className="max-w-[var(--container-app)] mx-auto px-6 h-full flex items-center">
           {/* Brand */}
-          <a href="/dashboard" className="flex items-center gap-2.5 shrink-0">
+          <Link to="/dashboard" preload="intent" className="flex items-center gap-2.5 shrink-0">
             <img
               src="/assets/logo-mark.svg"
               alt=""
@@ -95,7 +94,7 @@ function AuthLayout() {
             <span className="font-extrabold text-[17px] tracking-[-0.01em] text-text-primary">
               Ujian <span className="text-primary-600">Sekolah</span>
             </span>
-          </a>
+          </Link>
 
           {/* Nav links — hidden on small screens */}
           <div className="hidden md:flex items-center gap-1 ml-5">
@@ -103,6 +102,7 @@ function AuthLayout() {
               <Link
                 key={to}
                 to={to}
+                preload="intent"
                 className="px-3 py-2 text-body-sm font-medium text-text-tertiary rounded-sm transition-colors duration-[120ms] hover:bg-kertas-100 hover:text-text-primary"
                 activeProps={{
                   className: "bg-primary-50 text-primary-700 font-semibold"
@@ -125,6 +125,7 @@ function AuthLayout() {
             {/* Teacher pill -> /profile */}
             <Link
               to="/profile"
+              preload="intent"
               className="flex items-center gap-2.5 py-1 pl-3 pr-1.5 border border-border-default rounded-pill bg-bg-surface text-body-sm font-medium hover:border-kertas-300 hover:bg-kertas-50 transition-colors duration-[120ms]"
             >
               <span
@@ -160,6 +161,7 @@ function AuthLayout() {
 
             <Link
               to="/akun"
+              preload="intent"
               className="text-body-sm text-text-tertiary hover:text-text-primary transition-colors duration-[120ms]"
             >
               Akun

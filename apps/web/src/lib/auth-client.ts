@@ -1,5 +1,6 @@
 import { inferAdditionalFields } from "better-auth/client/plugins"
 import { createAuthClient } from "better-auth/react"
+import { clearSessionCache } from "./api/cache"
 
 export function authClientBaseUrl(origin: string | undefined, apiUrl: string | undefined): string {
   const host = origin ?? "http://127.0.0.1"
@@ -32,4 +33,14 @@ export const authClient = createAuthClient({
   ]
 })
 
-export const { getSession, signIn, signOut, useSession } = authClient
+export const { getSession, signIn, useSession } = authClient
+
+/** Signs out and forgets everything cached for the session. */
+export async function signOut() {
+  clearSessionCache()
+  try {
+    return await authClient.signOut()
+  } finally {
+    clearSessionCache()
+  }
+}

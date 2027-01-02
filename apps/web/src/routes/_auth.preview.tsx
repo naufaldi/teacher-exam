@@ -26,6 +26,8 @@ export const Route = createFileRoute("/_auth/preview")({
   loaderDeps: ({ search }) => ({ examId: search.examId }),
   loader: async ({ deps }) => {
     if (!deps.examId) throw redirect({ to: "/dashboard" })
+    const profileRequest = api.me.get()
+    profileRequest.catch(() => undefined)
     const exam = unwrapApiEither(await api.exams.get(deps.examId))
     examDraftStore.setQuestions([...exam.questions])
     examDraftStore.setReviewMode(exam.reviewMode as "fast" | "slow")
@@ -44,7 +46,7 @@ export const Route = createFileRoute("/_auth/preview")({
     let schoolAddress: string
     let schoolLogo: string | null
     try {
-      const profile = unwrapApiEither(await api.me.get())
+      const profile = unwrapApiEither(await profileRequest)
       schoolName = resolveExamSchoolName(exam, profile.school)
       schoolAddress = profile.schoolAddress?.trim() ?? ""
       schoolLogo = profile.schoolLogo ?? null

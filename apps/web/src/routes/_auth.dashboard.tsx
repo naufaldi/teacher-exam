@@ -43,8 +43,9 @@ import { DELIVERY_ENABLED, KOREKSI_DISABLED_TITLE, KOREKSI_ENABLED } from "../li
 
 export const Route = createFileRoute("/_auth/dashboard")({
   loader: async () => {
-    const exams = unwrapApiEither(await api.exams.list())
-    const catalog = unwrapApiEither(await api.curriculum.catalog())
+    const [examsResult, catalogResult] = await Promise.all([api.exams.list(), api.curriculum.catalog()])
+    const exams = unwrapApiEither(examsResult)
+    const catalog = unwrapApiEither(catalogResult)
     const lastExam = getRecentSheets(exams, 1)[0] ?? null
     const tipsContext = resolveTipsContext(
       catalog,

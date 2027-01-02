@@ -3,7 +3,7 @@ import * as HttpApiGroup from "@effect/platform/HttpApiGroup"
 import * as HttpApiSchema from "@effect/platform/HttpApiSchema"
 import {
   ExamDetailUrlParamsSchema,
-  ExamSchema,
+  ExamListItemSchema,
   ExamShareResponseSchema,
   ExamWithQuestionsSchema,
   GenerateStreamResponseSchema
@@ -25,7 +25,7 @@ const idParam = HttpApiSchema.param("id", Schema.String)
 
 export const ExamsGroup = HttpApiGroup.make("exams")
   .add(
-    HttpApiEndpoint.get("listExams", "/exams").addSuccess(Schema.Array(ExamSchema))
+    HttpApiEndpoint.get("listExams", "/exams").addSuccess(Schema.Array(ExamListItemSchema))
   )
   .add(
     HttpApiEndpoint.get("getExam")`/exams/${idParam}`

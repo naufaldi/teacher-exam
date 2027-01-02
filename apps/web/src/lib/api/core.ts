@@ -12,6 +12,7 @@ import {
 } from "../api-errors.js"
 import { logClientError } from "../client-log.js"
 import { devLog } from "../dev-log.js"
+import { clearSessionCache, dropCache, dropCachePrefix, readCache, writeCache } from "./cache.js"
 
 export const API_BASE = import.meta.env["VITE_API_URL"] ?? "/api"
 
@@ -62,7 +63,35 @@ export function unwrapApiEither<A>(result: Either.Either<A, ApiClientFailure>): 
   return result.right
 }
 
+const PREFETCH_PREFIX = "prefetch:"
+const PREFETCH_TTL_MS = 10_000
+
+/** Starts a GET early; the next GET of the same path reuses it once if it succeeded. */
+export function prefetchApi(path: string): void {
+  const key = PREFETCH_PREFIX + path
+  if (readCache(key)) return
+  const value = requestEither<unknown>(path)
+  writeCache(key, value, PREFETCH_TTL_MS)
+  value.catch(() => dropCache(key))
+}
+
 export async function apiFetchEither<T>(
+  path: string,
+  init?: RequestInit
+): Promise<Either.Either<T, ApiClientFailure>> {
+  if ((init?.method ?? "GET") !== "GET") {
+    dropCachePrefix(PREFETCH_PREFIX)
+    return requestEither<T>(path, init)
+  }
+  const key = PREFETCH_PREFIX + path
+  const prefetched = readCache<Either.Either<T, ApiClientFailure>>(key)
+  if (!prefetched) return requestEither<T>(path, init)
+  dropCache(key)
+  const result = await prefetched.catch(() => undefined)
+  return result && Either.isRight(result) ? result : requestEither<T>(path, init)
+}
+
+async function requestEither<T>(
   path: string,
   init?: RequestInit
 ): Promise<Either.Either<T, ApiClientFailure>> {
@@ -102,6 +131,7 @@ export async function apiFetchEither<T>(
   }
 
   if (res.status === 401) {
+    clearSessionCache()
     const err = new UnauthorizedClientError({})
     if (onUnauthorized) onUnauthorized(err)
     logClientError(err, { scope: "api.unauthorized", path, method })
@@ -165,6 +195,7 @@ export async function downloadExport(
   devLog("api.fetch", { path, method: "GET", status: res.status, ok: res.ok, durationMs })
 
   if (res.status === 401) {
+    clearSessionCache()
     const err = new UnauthorizedClientError({})
     if (onUnauthorized) onUnauthorized(err)
     logClientError(err, { scope: "api.unauthorized", path, method: "GET" })

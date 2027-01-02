@@ -1,5 +1,6 @@
 import type { UpdateProfileInput } from "@teacher-exam/shared"
 import { UserProfileSchema } from "@teacher-exam/shared"
+import { clearSessionCache } from "./cache.js"
 import { fetchDecoded } from "./core.js"
 
 export const meApi = {
@@ -8,5 +9,5 @@ export const meApi = {
     fetchDecoded("/me", UserProfileSchema, {
       method: "PATCH",
       body: JSON.stringify(body)
-    })
+    }).finally(() => clearSessionCache())
 }
