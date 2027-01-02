@@ -108,7 +108,7 @@ Custom free-text topics keep legacy directive behavior.
 | PPKN K1 — 4 Bab labels | API + browser screenshot `.agent-browser/ppkn-k1-bab-list.png` |
 | IPAS K5 — 4 Bab labels | API + `.agent-browser/ipas-k5-bab-list.png` |
 | No fallback topic in UI | Browser eval + unit tests |
-| Tests | `parse-bab.test.ts`, `curriculum.test.ts`, `_auth.generate.test.tsx`, `prompt.test.ts` |
+| Tests | `manifest.test.ts`, `curriculum.test.ts`, `_auth.generate.test.tsx`, `prompt.test.ts` |
 
 ---
 

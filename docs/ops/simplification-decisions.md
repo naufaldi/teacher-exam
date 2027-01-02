@@ -8,7 +8,7 @@ The owner's decisions on the optional subsystems listed in #384. Sizes are the e
 | Node runtime beside Workers | 1,500–2,500 | Keep | Both runtimes may be in use. Local development and tests also run on Node. |
 | MiniMax and Anthropic providers | 600–900 | Keep | Either provider may still be configured. |
 | Generate templates | 800–1,100 | Finish | #376 connects them to the Generate page. |
-| Old QA scripts | part of 600–2,300 | Retire `qa-phase1-smoke.ts`; keep the rest for now | `qa:phase1 -- --count 5` replaces the smoke script, which read a legacy `option_a` field. #386 replaces or marks `qa:phase1` and `qa:samples`. |
+| Old QA scripts | part of 600–2,300 | Retire | `qa-phase1-smoke.ts`, `qa:phase1`, `qa:samples` and the phase 1 validator were removed. The eval suite from #386 (`eval:offline`, `eval:live`) replaces them. |
 | Curriculum extraction tooling | about 1,800 | Keep | #216 may need the extractor, and `docs/pdf-parse/README.md` documents the scripts. |
 
 No stored user data is affected by these decisions.

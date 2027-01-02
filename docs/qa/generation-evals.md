@@ -147,4 +147,4 @@ The result gives raw agreement and Cohen's kappa per criterion, plus each disagr
 
 ## Legacy scripts
 
-`qa:phase1` and `qa:samples` are legacy and print a notice when run. Use this suite instead.
+This suite replaced `qa:phase1` and `qa:samples`, which were removed.
