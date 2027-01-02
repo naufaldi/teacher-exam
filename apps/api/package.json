@@ -15,8 +15,6 @@
     "eval:offline": "node --import tsx/esm evals/main.ts offline",
     "eval:live": "node --env-file-if-exists=../../.env --import tsx/esm evals/main.ts live",
     "eval:calibrate": "node --env-file-if-exists=../../.env --import tsx/esm evals/main.ts calibrate",
-    "qa:samples": "echo '[legacy] qa:samples is superseded by eval:live and eval:offline (see docs/qa/generation-evals.md)' >&2 && node --env-file-if-exists=../../.env --import tsx/esm scripts/qa-generate-samples.ts",
-    "qa:phase1": "echo '[legacy] qa:phase1 is superseded by eval:live and eval:offline (see docs/qa/generation-evals.md)' >&2 && node --env-file-if-exists=../../.env --import tsx/esm scripts/qa-phase1-sampling.ts",
     "bench:parallel": "node --env-file-if-exists=../../.env --import tsx/esm scripts/bench-parallel-generation.ts",
     "qa:live-ai": "node --env-file-if-exists=../../.env --import tsx/esm scripts/ai-provider-smoke.ts",
     "db:seed:dev": "node --env-file-if-exists=../../.env --import tsx/esm scripts/seed-dev-guru.ts",
